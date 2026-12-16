@@ -1128,6 +1128,13 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Wave-1 integration (lane130/int): catalog +18 and video +10 on 2053 add up. 2053 -> 2081.
     # Release 1.2.7: PR #22 (audio effects, 2053 -> 2073) and wave 1 (2053 -> 2081) on one head: 2053 + 20 + 28 = 2101.
     # Sample rollback on POSIX: +1 in projects/sample_1.py (_SAMPLE_TOMBSTONE_NAME). 2101 -> 2102.
+    # ComfyUI on another computer: +2, image/model_files_1.py _image_engine_model_lists and image/loras_1.py
+    # _image_engine_elsewhere. 2102 -> 2104.
+    # Review of that change: +1 image/model_files_1.py _image_engine_lists_origin (the engine's lists are kept per address).
+    # 2104 -> 2105.
+    # One mark for every kept engine list: -1 image/model_files_1.py _image_engine_lists_origin; +4 _IMAGE_ENGINE_LISTS_FROM,
+    # _image_engine_lists_from, _image_engine_lists_kept, _image_engine_lists_local. 2105 -> 2108.
+    # An engine that does not answer: +1 image/model_files_1.py _image_engine_lists_drop. 2108 -> 2109.
     # Delete a take: +55 generation/take_delete_1.py (its imports, the removed-mark store, the plan with its check file,
     # the two routes and the removed-ids route, and the wrappers that leave a removed take out of the Jobs list, the Media
     # feed, the take resolver and the comparison file lookup). No existing declaration changed. 2102 -> 2157.
@@ -1140,7 +1147,8 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # backend knows was confusing): -10 (the check file's four constants, its three helpers, TakeDeleteLeft, the secrets and
     # re imports), +6 (importlib.util, the os_trash load in three statements, _take_trash, _take_delete_still_planned).
     # 2171 -> 2167.
-    assert len(declarations) == 2167
+    # #41 (2102 -> 2109) and delete a take (2102 -> 2167) on one head: 2102 + 7 + 65 = 2174.
+    assert len(declarations) == 2174
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1597,6 +1605,27 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Release 1.2.7: PR #22 and wave 1 on one head; 00aeffbd.. / 62b0633b.. -> 6e1280f1..
     # Sample rollback on POSIX: +1 in projects/sample_1.py (_SAMPLE_TOMBSTONE_NAME); body changed _sample_owned (the
     # stores' own tombstones of a failed build go with it). 2101 -> 2102; 6e1280f1.. -> 8e5d4cd0..
+    # ComfyUI on another computer: +1 image/model_files_1.py _image_engine_model_lists (the engine's lists, read before
+    # "installed" is answered), called by image/producer_1.py image_producer_catalog; +1 image/loras_1.py
+    # _image_engine_elsewhere; bodies changed _image_lora_row, _image_lora_rows (a LoRA the engine on another computer
+    # lists is installed) and image_producer_lora_info (its row without the file's own details). 2102 -> 2104;
+    # 8e5d4cd0.. -> ac6b290b..
+    # Review of that change: +1 image/model_files_1.py _image_engine_lists_origin; bodies changed _image_live_model_files
+    # and image/loras_1.py _image_live_loras (the engine's lists are kept per address; another address reads them anew),
+    # _image_engine_model_lists (only for an engine on another computer) and _image_lora_rows (only names that pass
+    # name_ok count as listed); values changed _IMAGE_MODEL_FILES_CACHE, _IMAGE_LORA_CACHE (+origin).
+    # 2104 -> 2105; ac6b290b.. -> 4cd41664..
+    # One mark for every kept engine list (the model-file and LoRA caches and the availability lists change together):
+    # -1 image/model_files_1.py _image_engine_lists_origin; +4 _IMAGE_ENGINE_LISTS_FROM, _image_engine_lists_from,
+    # _image_engine_lists_kept (an answer of the old address is not kept after a switch), _image_engine_lists_local (lists
+    # from another computer are dropped on the local path without asking the engine); bodies changed
+    # _image_live_model_files, _image_engine_model_lists, image/loras_1.py _image_live_loras; values changed
+    # _IMAGE_MODEL_FILES_CACHE, _IMAGE_LORA_CACHE (no own origin). 2105 -> 2108; 4cd41664.. -> eada983b..
+    # An engine that does not answer drops every list kept from its address together, and only those (never the
+    # availability lists alone, never another engine's after a switch): +1 image/model_files_1.py _image_engine_lists_drop;
+    # bodies changed _image_engine_lists_from, _image_live_model_files, _image_engine_model_lists, _image_model_missing
+    # (the read that failed drops its own lists) and image/loras_1.py _image_live_loras. 2108 -> 2109;
+    # eada983b.. -> d39bfa22..
     # Delete a take: +55 in generation/take_delete_1.py; body changed generation/h3_lineage_1.py h3_take_lineage (a deleted
     # take is neither offered for a continuation nor named in a lineage). 2102 -> 2157; 8e5d4cd0.. -> 0c0be522..
     # After the independent review: +12 in generation/take_delete_1.py; body changed there _take_probe_sweep,
@@ -1605,8 +1634,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # another take of the place is not). 2169 -> 2171; ef96d58c.. -> f6e4932a..
     # The backend moves the files itself: body changed takes_delete, _take_delete_plan, TakeDeleteRequest and the header
     # comment block's neighbours. 2171 -> 2167; f6e4932a.. -> 245ffc07..
+    # #41 and delete a take on one head: d39bfa22.. / 245ffc07.. -> f1261a48..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '245ffc072b64b50d22072cb0e2de7eefb629a18234969323776e69de01e3a385'
+        'f1261a48a7492ac6c3b9e707a45c3895f156babeec696e5dca7ec97a117b7d97'
     )
 
 

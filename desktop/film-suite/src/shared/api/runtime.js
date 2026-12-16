@@ -6,6 +6,8 @@ import { FilmSuiteStatusItem } from "../../shoot/classic/film-suite-status-item.
 import { registerEngineSettings } from "../../settings/engine-settings-page.js";
 import { ID } from "../util/constants.js";
 import { canRequestFolder, canRevealPath, grantFor, os, pickOpenFile, readGrantedDataUrl, refreshGrants, requestFolder, setSdkDoors } from "./sdk-doors.js";
+import { shownProjectOf, withProjectReopen } from "./project-reopen.js";
+import { $shootContext } from "./state.js";
 import { PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA, host } from "@hermes/plugin-sdk";
 import { jsx } from "react/jsx-runtime";
 
@@ -47,7 +49,8 @@ export default {
   name: 'Continuo',
   description: 'Continuo film suite: Script, Image, Video, Cut, Audio and Deliver',
   register(ctx) {
-    rest = ctx.rest
+    // A backend that started again while the page stayed open has no project open: the page opens its own again.
+    rest = withProjectReopen(ctx.rest, () => shownProjectOf($shootContext.get()))
     // Bootstrap the in-process agent scope through the verified Desktop HTTP gate.
     // A refused or unavailable backend must never block plugin registration.
     Promise.resolve().then(() => rest('/projects/image-producer/session', { method: 'POST' })).catch(() => {})

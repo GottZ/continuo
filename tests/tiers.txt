@@ -121,6 +121,7 @@ tests/backend/test_image_edit.py | hermes | needs the Hermes Agent checkout (HER
 tests/backend/test_image_edit_klein.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_image_edit_klein2.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_image_edits.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_image_engine_elsewhere.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_image_export.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_image_export.py::ExportAgentToolTests::test_the_agent_tools_name_the_routes | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_image_film_composition_root.py::test_actual_hermes_constants_resolver_failure_maps_generic_unavailable[OSError] | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages

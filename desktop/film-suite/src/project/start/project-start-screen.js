@@ -436,6 +436,8 @@ function ProjectStartScreen({ onDropFiles = null } = {}) {
       jsxs('div', { className: 'fss-in', children: [
         ...body,
         !create && chooser.error ? jsxs('p', { className: 'fss-error', role: 'alert', children: [chooser.error, chooser.errorCode ? jsx('small', { children: ` (${chooser.errorCode})` }) : null] }, 'error') : null,
+        // The project the page showed is gone from its folder (project-session.js): its timing draft could not be saved there.
+        !create && chooser.draftLost ? jsx('p', { className: 'fss-error', role: 'alert', 'data-testid': 'start-draft-lost', children: 'Unsaved timing changes were not kept' }, 'draft') : null,
         dropNote ? jsx('p', { className: 'fss-error', role: 'alert', 'data-testid': 'start-drop-note', children: dropNote }, 'drop') : null
       ] }, 'in'),
       drag ? jsx('div', { className: 'fss-drop', 'data-testid': 'start-drop', 'aria-hidden': 'true', children: jsx('span', { className: 'fss-drop-t', children: 'Drop to open' }) }, 'drop') : null
