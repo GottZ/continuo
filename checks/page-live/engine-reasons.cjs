@@ -44,9 +44,12 @@ module.exports = PL => async () => {
   PL.step(!r1.inPlace.length && r1.dot && r1.dot.state === 'missing' && r1.row && r1.row.text.includes(FILE),
     `${at}: after the engine's file list changed, no text on the Image page says "in place" and the reason names ${FILE} ${JSON.stringify({ inPlace: r1.inPlace, dot: r1.dot, row: r1.row })}`)
 
-  // 2. Image case (b): engine answers, one file missing (fresh page).
+  // 2. Image case (b): engine answers, one file missing (fresh page). Krea 2 picked last keeps it on the page: without a
+  //    pick, an engine that cannot run the default but runs another family opens on that one (image-default-model.cjs).
+  await PL.page.evaluate(() => { if (window.__storage) window.__storage['filmSuite.image.modelRecents'] = ['krea2'] })
   await openImage('some')
   const b = await image()
+  await PL.page.evaluate(() => { if (window.__storage) delete window.__storage['filmSuite.image.modelRecents'] })
   PL.step(!b.inPlace.length && b.row && b.row.text === `Missing file: ${FILE}` && !b.row.cut && b.why === '' && b.gen && b.gen.off && b.gen.title === `Generate · Missing file: ${FILE}`,
     `${at}: Image (b) names the missing file once, whole, and Generate says "Generate · reason" ${JSON.stringify(b)}`)
 

@@ -3,37 +3,24 @@ import { IMAGE_PRESENTATION } from "../../../catalog/image-presentation.js";
 import { storageGet, storageSet } from "../../../shared/api/storage.js";
 import { rest } from "../../../shared/api/runtime.js";
 import { useEffect, useState } from "../../../shared/util/react.js";
-import { imageFamilyRows, imageVariantRunnable } from "../../model/fim-controls-open-key.js";
+import { imageVariantRunnable } from "../../model/fim-controls-open-key.js";
 import { imageModelRecents } from "../../panel/model-bridge.js";
 import { captionPrompt, captionPromptNote } from "./caption-json.js";
-
-// The family shown while nothing is picked: the default, unless the engine's answer says it cannot run the default
-// but can run another (a ComfyUI with other models, often on another computer); then the first one it can run.
-// Null while the engine's answer is not in, when the default runs or when nothing runs.
-export function imageFallbackTarget(modelCatalog) {
-  if (!modelCatalog || !Array.isArray(modelCatalog.families) || modelCatalog.engine?.reachable !== true) return null;
-  const byId = id => modelCatalog.families.find(f => f.id === id);
-  if (byId(IMAGE_PRESENTATION.family.id)?.variants.some(imageVariantRunnable)) return null;
-  for (const row of imageFamilyRows(modelCatalog)) {
-    const variants = row.runnable ? byId(row.id).variants.filter(v => v.workflow && imageVariantRunnable(v)) : [];
-    const v = variants.find(v => v.workflow.capabilities?.create) || variants[0];
-    if (v) return { familyId: row.id, variantId: v.id };
-  }
-  return null;
-}
+import { imageFallbackTarget } from "./image-fallback-target.js";
 
 // touchedRef.current: the artist has typed or clicked in Image.
 export function useImageTarget(modelCatalog, profile, ownerScope, touchedRef = null) {
   const [selection, setSelection] = useState(() => storageGet('filmSuite.image.target', null));
   const [drafts, setDrafts] = useState(() => storageGet('filmSuite.image.targetDrafts', {}));
   // Decided once and never saved: a pick (stored target, or the default picked last) always wins, and nothing moves
-  // once the artist has typed or clicked.
+  // once the artist has typed or clicked. The first catalog decides (it carries the engine's answer, also "no engine
+  // answers"): the model may change when Image opens, never while it is open, so a later read (window focus, the
+  // engine coming up) keeps the family shown.
   const [fallback, setFallback] = useState(null);
   useEffect(() => {
     if (fallback !== null || selection) return;
     if (!touchedRef || touchedRef.current || imageModelRecents()[0] === IMAGE_PRESENTATION.family.id) { setFallback(false); return; }
-    const next = imageFallbackTarget(modelCatalog);
-    if (next) setFallback(next);
+    if (modelCatalog) setFallback(imageFallbackTarget(modelCatalog) || false);
   }, [modelCatalog, selection, fallback]);
   const chosen = selection || fallback || null;
   const familyId = chosen?.familyId || IMAGE_PRESENTATION.family.id;

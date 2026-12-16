@@ -88486,18 +88486,27 @@ function captionPromptNote(grammar) {
   return grammar === "ideogram_json" ? "Reads JSON captions · plain words go out as a built caption" : "";
 }
 
-// desktop/film-suite/src/image/workbench/parts/use-image-target.js
+// desktop/film-suite/src/image/workbench/parts/image-fallback-target.js
 function imageFallbackTarget(modelCatalog) {
   if (!modelCatalog || !Array.isArray(modelCatalog.families) || modelCatalog.engine?.reachable !== true) return null;
   const byId2 = (id) => modelCatalog.families.find((f2) => f2.id === id);
   if (byId2(IMAGE_PRESENTATION.family.id)?.variants.some(imageVariantRunnable)) return null;
+  const proven = (v) => v.evidence?.state === "rendered";
+  const picks = [];
   for (const row2 of imageFamilyRows(modelCatalog)) {
-    const variants = row2.runnable ? byId2(row2.id).variants.filter((v2) => v2.workflow && imageVariantRunnable(v2)) : [];
-    const v = variants.find((v2) => v2.workflow.capabilities?.create) || variants[0];
-    if (v) return { familyId: row2.id, variantId: v.id };
+    const family = byId2(row2.id);
+    if (!row2.runnable || family.provider_group) continue;
+    const variants = family.variants.filter((v2) => v2.workflow && imageVariantRunnable(v2));
+    const creates = variants.filter((v2) => v2.workflow.capabilities?.create);
+    const pool = creates.length ? creates : variants;
+    const v = pool.find(proven) || pool[0];
+    if (v) picks.push({ familyId: row2.id, variantId: v.id, proven: proven(v) });
   }
-  return null;
+  const pick = picks.find((p) => p.proven) || picks[0];
+  return pick ? { familyId: pick.familyId, variantId: pick.variantId } : null;
 }
+
+// desktop/film-suite/src/image/workbench/parts/use-image-target.js
 function useImageTarget(modelCatalog, profile, ownerScope, touchedRef = null) {
   const [selection, setSelection] = useState(() => storageGet("filmSuite.image.target", null));
   const [drafts, setDrafts] = useState(() => storageGet("filmSuite.image.targetDrafts", {}));
@@ -88508,8 +88517,7 @@ function useImageTarget(modelCatalog, profile, ownerScope, touchedRef = null) {
       setFallback(false);
       return;
     }
-    const next = imageFallbackTarget(modelCatalog);
-    if (next) setFallback(next);
+    if (modelCatalog) setFallback(imageFallbackTarget(modelCatalog) || false);
   }, [modelCatalog, selection, fallback]);
   const chosen = selection || fallback || null;
   const familyId = chosen?.familyId || IMAGE_PRESENTATION.family.id;
