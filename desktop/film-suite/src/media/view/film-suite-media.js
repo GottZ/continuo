@@ -77,7 +77,7 @@ function compareJobTiles(x, y) {
 function FilmSuiteMedia({ col, ownerScope, feed, jobs = [], focus, backLabel, scopeText, onBack, onUseSettings, onOpenShoot, onOpenLarge, onUseShootSettings, onJobsChanged, narrow, openingFrame = null, onOpenFile = null, onFile = null, onWakeShoot = null, cutPick = null, onAddToCut = null, onOpenInImage = null, onAssignShot = null }) {
   const takeLabels = useValue($shootTakeLabels)
   // Lane p13-med (P3 f6): a right click in the library opens Continuo's item menu, never Chromium's.
-  const itemMenu = useItemMenuHost(ownerScope, onOpenLarge ? id => onOpenLarge(id, null, document.activeElement) : null)
+  const itemMenu = useItemMenuHost(ownerScope, onOpenLarge ? id => onOpenLarge(id, null, document.activeElement) : null, () => gridRef.current)
   // “Your folders” is a source (files on this PC), stored where the old one-chip filter was.
   const [filter, setFilterState] = useState(() => (storageGet(MEDIA_FILTER_KEY, 'all') === 'files' ? 'files' : 'all'))
   const setFilter = next => { const value = next === 'files' ? 'files' : 'all'; setFilterState(value); storageSet(MEDIA_FILTER_KEY, value) }

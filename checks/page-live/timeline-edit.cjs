@@ -452,13 +452,14 @@ module.exports = PL => async () => {
     if (W === 1600) {
       // 5b. The other take of the place deleted (shoot/takes/take-delete.js; POST /takes/removed names it): it stays listed
       // in Swap take, marked Deleted with the reason, and cannot be selected (the route refuses it too, test_take_delete.py).
-      await page.evaluate(alt => { const base = window.fakeRest; window.__tleRemoved = { base, alt }; window.fakeRest = async (u, o) => (u === '/takes/removed' ? { owner_scope: (o && o.body || {}).owner_scope, take_ids: [alt] } : base(u, o)); window.__emit('media.changed', {}) }, ALT)
-      await page.waitForTimeout(400)
+      await page.evaluate(alt => { const base = window.fakeRest; window.__tleRemoved = { base, alt, served: 0 }; window.fakeRest = async (u, o) => (u === '/takes/removed' ? (window.__tleRemoved.served += 1, { owner_scope: (o && o.body || {}).owner_scope, take_ids: [alt] }) : base(u, o)); window.__emit('media.changed', {}) }, ALT)
+      // The page has read the removed takes (the answer lands within the same task, before the next frame).
+      await page.waitForFunction(() => window.__tleRemoved.served > 0, null, { timeout: 3000 }).catch(() => {})
       await page.mouse.click(x(STARTS[0] + LENS[0] / 2), yV1(), { button: 'right' })
       await page.waitForSelector(TL + `[data-testid="tl-menu"] [data-cmd="swap:${ALT}"]`, { timeout: 3000 }).catch(() => {})
       const m5b = await page.evaluate(([s, alt]) => { const b = document.querySelector(s + `[data-testid="tl-menu"] [data-cmd="swap:${alt}"]`); return b ? { off: b.getAttribute('aria-disabled'), why: b.getAttribute('title'), hint: (b.querySelector('.fw-menu-k') || {}).textContent || '' } : null }, [TL, ALT])
       if (m5b) await page.evaluate(([s, alt]) => document.querySelector(s + `[data-testid="tl-menu"] [data-cmd="swap:${alt}"]`).click(), [TL, ALT])
-      await page.waitForTimeout(300)
+      await settle()
       const t5b = await T()
       await page.keyboard.press('Escape')
       await page.evaluate(() => { window.fakeRest = window.__tleRemoved.base; window.__emit('media.changed', {}) })

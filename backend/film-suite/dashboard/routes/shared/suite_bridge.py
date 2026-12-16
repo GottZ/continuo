@@ -604,6 +604,12 @@ _validate_action_before_delete_take = validate_action
 
 def validate_action(action: Any, payload: Any) -> dict[str, Any]:  # noqa: F811 - append-only extension
     if action == "delete_take":
+        # The same key check against ACTION_PAYLOADS as every other action (the w19 extension above runs after this one):
+        # Hermes reads "delete_take payload is invalid: delete_take {take_id: ...}" and learns the payload.
+        if isinstance(payload, dict):
+            spec = _action_keys(action)
+            if not {key for key, needed, _value in spec if needed} <= set(payload) or set(payload) - {key for key, _needed, _value in spec}:
+                _fail(f"{action} payload is invalid: {payload_spec(action)}")
         _keys(payload, "payload", {"take_id"})
         if not isinstance(payload["take_id"], str) or not _TAKE_DELETE_ID_RE.fullmatch(payload["take_id"]):
             _fail("take_id must be a take id (studio:… or local-…)")

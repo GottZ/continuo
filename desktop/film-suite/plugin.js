@@ -101546,10 +101546,25 @@ function projectOfScope2(ownerScope) {
   const m = /^film_owner:(prj_[0-9a-f]{32})$/.exec(String(ownerScope || ""));
   return m ? { project_id: m[1] } : null;
 }
-function useItemMenuHost(ownerScope, onOpenLarge = null) {
+var MEDIA_TILE = '[data-testid="media-tile"]';
+function deleteReturn(grid, deleting, deleted) {
+  if (!grid) return deleting.el && deleting.el.isConnected ? deleting.el : null;
+  const tiles = [...grid.querySelectorAll(MEDIA_TILE)];
+  if (!deleted) return tiles.find((tile) => tile.dataset.id === deleting.item.id) || null;
+  const rest2 = tiles.filter((tile) => tile.dataset.id !== deleting.item.id);
+  return rest2[Math.max(0, Math.min(deleting.at, rest2.length - 1))] || null;
+}
+function useItemMenuHost(ownerScope, onOpenLarge = null, gridOf = null) {
   const [menu, setMenu] = useState(null);
   const [namer, setNamer] = useState(null);
   const [deleting, setDeleting] = useState(null);
+  const deletedRef = useRef(false);
+  const grid = () => typeof gridOf === "function" ? gridOf() : null;
+  const startDelete = (item) => {
+    const tiles = grid() ? [...grid().querySelectorAll(MEDIA_TILE)] : [];
+    deletedRef.current = false;
+    setDeleting({ item, el: menu && menu.el, at: Math.max(0, tiles.findIndex((tile) => tile.dataset.id === item.id)) });
+  };
   const project = projectOfScope2(ownerScope);
   const script = useProjectScript(project);
   useProjectReferences(project);
@@ -101557,7 +101572,7 @@ function useItemMenuHost(ownerScope, onOpenLarge = null) {
     event.preventDefault();
     if (!item) return;
     event.stopPropagation();
-    setMenu({ item, x: event.clientX, y: event.clientY });
+    setMenu({ item, x: event.clientX, y: event.clientY, el: event.currentTarget || null });
   };
   const nodes = [
     menu || namer ? jsx110("style", { children: SHOT_PICKER_CSS + REFERENCE_CSS }, "host-css") : null,
@@ -101569,16 +101584,17 @@ function useItemMenuHost(ownerScope, onOpenLarge = null) {
       },
       onClose: () => setMenu(null),
       onReference: project && referenceKindOf(menu.item) && referenceIdOf(menu.item) ? (item) => setNamer({ item, x: menu.x, y: menu.y }) : null,
-      onDelete: ownerScope ? (item) => setDeleting(item) : null
+      onDelete: ownerScope ? startDelete : null
     }, "host-menu") : null,
     namer ? jsx110(ReferenceNamer, { at: namer, item: namer.item, project, script, onClose: () => setNamer(null), onNamed: () => setNamer(null) }, "host-namer") : null,
     deleting ? jsx110(TakeDeleteDialog, {
       ownerScope,
-      take: { id: deleting.id, label: deleting.label },
+      take: { id: deleting.item.id, label: deleting.item.label },
       onDeleted: () => {
+        deletedRef.current = true;
       },
       onClose: () => setDeleting(null),
-      returnTo: () => [...document.querySelectorAll('[data-testid="media-tile"]')].find((tile) => tile.dataset.id === deleting.id) || null
+      returnTo: () => deleteReturn(grid(), deleting, deletedRef.current)
     }, "host-delete") : null
   ];
   return { open, nodes };
@@ -104818,7 +104834,7 @@ function compareJobTiles(x, y) {
 }
 function FilmSuiteMedia({ col, ownerScope, feed, jobs = [], focus, backLabel, scopeText, onBack, onUseSettings, onOpenShoot, onOpenLarge, onUseShootSettings, onJobsChanged, narrow, openingFrame = null, onOpenFile = null, onFile = null, onWakeShoot = null, cutPick = null, onAddToCut = null, onOpenInImage = null, onAssignShot = null }) {
   const takeLabels = useValue28($shootTakeLabels);
-  const itemMenu = useItemMenuHost(ownerScope, onOpenLarge ? (id) => onOpenLarge(id, null, document.activeElement) : null);
+  const itemMenu = useItemMenuHost(ownerScope, onOpenLarge ? (id) => onOpenLarge(id, null, document.activeElement) : null, () => gridRef.current);
   const [filter, setFilterState] = useState(() => storageGet(MEDIA_FILTER_KEY, "all") === "files" ? "files" : "all");
   const setFilter = (next) => {
     const value = next === "files" ? "files" : "all";

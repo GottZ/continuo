@@ -129,10 +129,30 @@ function projectOfScope(ownerScope) {
   return m ? { project_id: m[1] } : null
 }
 
-function useItemMenuHost(ownerScope, onOpenLarge = null) {
+// Where the focus goes when the take's Delete… dialog closes: the tile the menu was opened on, found again in its own grid
+// (a tile re-renders); once the take is deleted its tile goes, and the tile that takes its place (else the last) gets it.
+// Without a grid (the large view), the element the menu was opened on.
+const MEDIA_TILE = '[data-testid="media-tile"]'
+function deleteReturn(grid, deleting, deleted) {
+  if (!grid) return deleting.el && deleting.el.isConnected ? deleting.el : null
+  const tiles = [...grid.querySelectorAll(MEDIA_TILE)]
+  if (!deleted) return tiles.find(tile => tile.dataset.id === deleting.item.id) || null
+  const rest = tiles.filter(tile => tile.dataset.id !== deleting.item.id)
+  return rest[Math.max(0, Math.min(deleting.at, rest.length - 1))] || null
+}
+
+// `gridOf`: the grid that holds the menu's tiles (the library), else null.
+function useItemMenuHost(ownerScope, onOpenLarge = null, gridOf = null) {
   const [menu, setMenu] = useState(null)
   const [namer, setNamer] = useState(null)
   const [deleting, setDeleting] = useState(null)
+  const deletedRef = useRef(false)
+  const grid = () => (typeof gridOf === 'function' ? gridOf() : null)
+  const startDelete = item => {
+    const tiles = grid() ? [...grid().querySelectorAll(MEDIA_TILE)] : []
+    deletedRef.current = false
+    setDeleting({ item, el: menu && menu.el, at: Math.max(0, tiles.findIndex(tile => tile.dataset.id === item.id)) })
+  }
   const project = projectOfScope(ownerScope)
   const script = useProjectScript(project)
   useProjectReferences(project)
@@ -140,16 +160,16 @@ function useItemMenuHost(ownerScope, onOpenLarge = null) {
     event.preventDefault()
     if (!item) return
     event.stopPropagation()
-    setMenu({ item, x: event.clientX, y: event.clientY })
+    setMenu({ item, x: event.clientX, y: event.clientY, el: event.currentTarget || null })
   }
   const nodes = [
     menu || namer ? jsx('style', { children: SHOT_PICKER_CSS + REFERENCE_CSS }, 'host-css') : null,
     menu ? jsx(ItemMenu, { menu, script: { has: false }, onOpenLarge: id => onOpenLarge && onOpenLarge(id), onAssign: () => {}, onClose: () => setMenu(null),
       onReference: project && referenceKindOf(menu.item) && referenceIdOf(menu.item) ? item => setNamer({ item, x: menu.x, y: menu.y }) : null,
-      onDelete: ownerScope ? item => setDeleting(item) : null }, 'host-menu') : null,
+      onDelete: ownerScope ? startDelete : null }, 'host-menu') : null,
     namer ? jsx(ReferenceNamer, { at: namer, item: namer.item, project, script, onClose: () => setNamer(null), onNamed: () => setNamer(null) }, 'host-namer') : null,
-    deleting ? jsx(TakeDeleteDialog, { ownerScope, take: { id: deleting.id, label: deleting.label }, onDeleted: () => {}, onClose: () => setDeleting(null),
-      returnTo: () => [...document.querySelectorAll('[data-testid="media-tile"]')].find(tile => tile.dataset.id === deleting.id) || null }, 'host-delete') : null
+    deleting ? jsx(TakeDeleteDialog, { ownerScope, take: { id: deleting.item.id, label: deleting.item.label }, onDeleted: () => { deletedRef.current = true },
+      onClose: () => setDeleting(null), returnTo: () => deleteReturn(grid(), deleting, deletedRef.current) }, 'host-delete') : null
   ]
   return { open, nodes }
 }

@@ -17,7 +17,8 @@ const MC = require('../lib/media-col.cjs')
 //  f) a running take's menu shows Delete disabled with its reason;
 //  h) Hermes (continuo_suite_action delete_take through the suite bridge) gets the same confirmation on the page: a
 //     refusal is answered at once, Cancel answers cancelled, Delete answers deleted (the artist decides each time);
-//  g) Media: the column's item menu and the library's (Shift+F10) offer "Delete…" for a generated take.
+//  g) Media: the column's item menu and the library's (Shift+F10) offer "Delete…" for a generated take; the library's
+//     dialog gives the focus back to the tile after Cancel, and to the tile that took its place after a delete.
 // The backend is the fake below (routes/generation/take_delete_1.py's answers); the disk is the fixture's.
 // 1600x1000 dark (video-take-delete-<step>).
 module.exports = PL => async () => {
@@ -298,4 +299,30 @@ module.exports = PL => async () => {
   const g4 = await page.evaluate(() => { const i = document.querySelector('[data-testid="media-col-menu-delete"]'); return i ? i.textContent : null })
   await page.keyboard.press('Escape')
   PL.step(g4 === 'Delete…', `${at} g: the library's item menu opens on Shift+F10 and offers Delete… for the take ${JSON.stringify({ g4 })}`)
+
+  // g) The library's Delete… gives the focus back to the tile: the tile itself after Cancel; after the take is deleted its
+  // tile is gone, and the tile that took its place has the focus.
+  const libTile = id => `${LIB} [data-testid="media-tile"][data-id="${id}"]`
+  const libFocus = () => page.evaluate(() => { const a = document.activeElement; return a && a.dataset && a.dataset.testid === 'media-tile' ? a.dataset.id : (a ? a.tagName : '') })
+  const libDelete = async () => {
+    await page.focus(libTile(CLIP)).catch(() => {})
+    await page.keyboard.press('Shift+F10')
+    await page.waitForSelector('[data-testid="media-col-menu-delete"]', { timeout: 3000 }).catch(() => {})
+    await page.click('[data-testid="media-col-menu-delete"]').catch(() => {})
+    await page.waitForSelector('[data-testid="take-delete"]', { timeout: 5000 }).catch(() => {})
+    await settled()
+  }
+  const order = await page.evaluate(s => [...document.querySelectorAll(s + ' [data-testid="media-grid"] [data-testid="media-tile"]')].map(t => t.dataset.id), LIB)
+  await libDelete()
+  await page.click('[data-testid="take-delete-cancel"]').catch(() => {})
+  await page.waitForSelector('[data-testid="take-delete"]', { state: 'detached', timeout: 3000 }).catch(() => {})
+  const g5 = await libFocus()
+  await libDelete()
+  await page.click('[data-testid="take-delete-yes"]').catch(() => {})
+  await page.waitForSelector('[data-testid="take-delete"]', { state: 'detached', timeout: 5000 }).catch(() => {})
+  await page.waitForSelector(libTile(CLIP), { state: 'detached', timeout: 8000 }).catch(() => {})
+  const g6 = await libFocus()
+  const i = order.indexOf(CLIP), next = order[i + 1] || order[i - 1] || null
+  PL.step(i >= 0 && Boolean(next) && g5 === CLIP && g6 === next,
+    `${at} g: after Cancel the library tile has the focus again; after Delete its tile is gone and the next tile has it ${JSON.stringify({ g5, g6, next, tiles: order.length })}`)
 }
