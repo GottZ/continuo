@@ -52,6 +52,15 @@ async def _image_live_model_files(refresh: bool = False) -> dict[str, list[str]]
     return lists
 
 
+async def _image_engine_model_lists() -> None:
+    """Read the engine's model lists (kept briefly) before answering which files are installed: a ComfyUI on another
+    computer keeps its model folders there. An engine that does not answer leaves this computer's folders to answer."""
+    try:
+        await _image_live_model_files()
+    except Exception:  # noqa: BLE001 - engine not answering: the folders answer
+        _image_model_availability().forget_live()
+
+
 def _image_model_availability() -> Any:
     """w24-models: the one answer to "can ComfyUI load this file" (live list, else its folders)."""
     from importlib import import_module
