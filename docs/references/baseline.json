@@ -6,7 +6,7 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "d9487c5592c31f66a56a40d4c075a34f7661283010c787b2b5cbdafd7bdafd17"
+      "sha256": "9b10eeef9e4ba5309dabe347f92958cff44876e70c0e61be9e805fb5d73428a3"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
@@ -736,7 +736,7 @@
         "generation/models_1.py": "49e8c54701685f0b5515bb2945b92e7c1a1004050709212ccd8623e9da27d7ca",
         "generation/recipe_1.py": "ba40281187860e1918e76f41667ee2cec58a770c781699a16be6a459b51a7d83",
         "generation/recipe_routes_1.py": "5cfb3bdb9199cdccee04267ac2905a5883f5c365378eb31ec8df885bc03f4a1b",
-        "generation/take_delete_1.py": "b694020ac8e961d494cdd1fd69e3d3fd54b88cfcb168d41c8dc0d7017fdc102e",
+        "generation/take_delete_1.py": "5661bdf0da4d65fd37493560e2e9f9b819575593857e82ec6a8e255269b43566",
         "generation/take_length_1.py": "4907f0175f412b6ed6c578018e603cc1a267f94acb51940c22c6aea387ca7c52",
         "generation/take_owners_1.py": "248d1e8fa9567e44ff8ec2f8a3c5715be32522ed7e94322ee584b34bacd44feb",
         "generation/video_line_1.py": "db93164f3ecc4fe9ab8e641a22f459811f28acb82a7d29ee7950e443db069184",
@@ -914,7 +914,7 @@
         "naming.py": "1f9073005e0786a440f2bb80e9e1d21d27051544a80b0b8dc373d5ddfa381449",
         "path_boundary.py": "2ffdc869755b484f9a914dea487b002f9a4f57ee0323e2566db1de86cb22aea9",
         "posix_rename.py": "96e06c59a0f363d48ff0d758d1bb5f5f1c9ec3e7644408d2f3f12a44d592cc10",
-        "private_operations.py": "3249d67cad934c85938ace1641bb1fe68020af5a38bc9e212db780fe69a2fe0f",
+        "private_operations.py": "dfb4383ad6c9e04748bf6dfa4de59150b80e7214c21a475d58e594bcc866b187",
         "project_store.py": "87c5b9d0ae658a38823e5bfce0babd994d9091dae7931f4b941875b1f98ad278",
         "refusal_text.py": "0af986759c4f02b1a511414071fabc26bb77477017215c143360c1b125a26769",
         "win_io.py": "e2c4a98a0b486478b57ef004239b4fdbedd9ad042370d673bba5ff6dc1f02548"
