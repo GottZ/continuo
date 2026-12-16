@@ -1131,7 +1131,8 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # 2104 -> 2105.
     # One mark for every kept engine list: -1 image/model_files_1.py _image_engine_lists_origin; +4 _IMAGE_ENGINE_LISTS_FROM,
     # _image_engine_lists_from, _image_engine_lists_kept, _image_engine_lists_local. 2105 -> 2108.
-    assert len(declarations) == 2108
+    # An engine that does not answer: +1 image/model_files_1.py _image_engine_lists_drop. 2108 -> 2109.
+    assert len(declarations) == 2109
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1604,8 +1605,13 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # from another computer are dropped on the local path without asking the engine); bodies changed
     # _image_live_model_files, _image_engine_model_lists, image/loras_1.py _image_live_loras; values changed
     # _IMAGE_MODEL_FILES_CACHE, _IMAGE_LORA_CACHE (no own origin). 2105 -> 2108; 4cd41664.. -> eada983b..
+    # An engine that does not answer drops every list kept from its address together, and only those (never the
+    # availability lists alone, never another engine's after a switch): +1 image/model_files_1.py _image_engine_lists_drop;
+    # bodies changed _image_engine_lists_from, _image_live_model_files, _image_engine_model_lists, _image_model_missing
+    # (the read that failed drops its own lists) and image/loras_1.py _image_live_loras. 2108 -> 2109;
+    # eada983b.. -> d39bfa22..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'eada983b9bb21eaa3b19572824487a2fcf0b79273a7f79a4e992c2b15983cf88'
+        'd39bfa228196a58c322cf7e3b45a1bc9d01f947bf602424c37297eeaaa3f888c'
     )
 
 

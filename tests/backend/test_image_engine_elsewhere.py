@@ -68,9 +68,10 @@ class EngineOnAnotherComputerTests(unittest.TestCase):
             if test.gate is not None and test.gate[0] == origin:
                 await test.gate[1].wait()
             engine = test.engines.get(origin, test.engine)
-            if engine is None:
+            entry = None if engine is None else engine.get(class_type)
+            if entry is None:  # the engine, or this one request, does not answer
                 raise OSError("the engine does not answer")
-            field, names = engine[class_type]
+            field, names = entry
             return {class_type: {"input": {"required": {field: [list(names)]}}}}
 
         address = mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": ELSEWHERE})
@@ -279,6 +280,69 @@ class EngineOnAnotherComputerTests(unittest.TestCase):
         for answer in (during, after):
             self.assertEqual((answer["krea2_raw_int8_convrot.safetensors"], answer["krea2_turbo_int8_convrot.safetensors"]),
                              (True, True), answer)
+
+    # --- an engine that does not answer --------------------------------------------------------------------------
+    # Every list kept from the engine that did not answer is dropped together: never the availability lists alone (the
+    # caches would answer for up to 30 s without restoring them), and never another engine's lists.
+    CATALOG = {"schema": SCHEMA, "kind": "image_producer_catalog"}
+
+    def failure_after_switch(self, path: str, body: dict) -> tuple[dict, dict, list[str]]:
+        """A request to the first engine is held open; the address moves to the second engine and its lists are read
+        (the catalog); then the held request fails. Returns that catalog, the next one and what the next one asked."""
+        self.engines[self.OTHER] = self.OTHER_ENGINE
+        files = lambda r: {i["name"]: i["installed"] for items in r.json()["render_spec_v2"]["files"].values() for i in items}
+
+        async def scene() -> tuple[dict, dict, list[str]]:
+            release = asyncio.Event()
+            self.gate = (ELSEWHERE, release)
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://t", timeout=60) as c:
+                held = asyncio.create_task(c.post(path, json=body))
+                while not self.asked:
+                    await asyncio.sleep(0.01)
+                os.environ["FILM_SUITE_COMFY_URL"] = self.OTHER
+                read = await c.post("/projects/image-producer/catalog", json=self.CATALOG)
+                self.engines[ELSEWHERE] = None
+                release.set()
+                await held
+                asked = len(self.asked)
+                after = await c.post("/projects/image-producer/catalog", json=self.CATALOG)
+            return files(read), files(after), self.asked[asked:]
+
+        with mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": ELSEWHERE}):
+            return asyncio.run(scene())
+
+    def assert_second_engines_files(self, answer: dict) -> None:
+        self.assertEqual((answer["krea2_raw_int8_convrot.safetensors"], answer["krea2_turbo_int8_convrot.safetensors"],
+                          answer["qwen3vl_4b_fp8_scaled.safetensors"]), (True, False, True), answer)
+
+    def test_the_old_engines_model_files_failing_after_a_switch_keep_the_new_engines_files(self) -> None:
+        """The held request reads the first engine's model files (the catalog): its failure leaves the second engine's
+        lists as read, so the next catalog still has that engine's files installed and asks nothing again."""
+        read, after, asked = self.failure_after_switch("/projects/image-producer/catalog", self.CATALOG)
+        self.assert_second_engines_files(read)
+        self.assert_second_engines_files(after)
+        self.assertEqual(asked, [])
+
+    def test_the_old_engines_loras_failing_after_a_switch_keep_the_new_engines_files(self) -> None:
+        """The held request reads the first engine's LoRAs: its failure leaves the second engine's lists as read."""
+        read, after, asked = self.failure_after_switch("/projects/image-producer/loras", {"schema": SCHEMA, "kind": "image_producer_loras"})
+        self.assert_second_engines_files(read)
+        self.assert_second_engines_files(after)
+        self.assertEqual(asked, [])
+
+    def test_an_engine_that_does_not_answer_the_loras_has_its_model_files_read_anew(self) -> None:
+        """No switch: the engine answered its model files, then does not answer the LoRA list. Its kept model-file list
+        is dropped with the availability lists, so the next catalog asks the engine again (here it answers) instead of
+        answering from this computer's empty folders while the kept list still names the engine's files."""
+        self.assertTrue(all(self.installed().values()))
+        self.assertEqual(self.loras(), sorted(ENGINE_LORAS))
+        self.engine["LoraLoader"] = None
+        failed = self.post("/projects/image-producer/loras", {"schema": SCHEMA, "kind": "image_producer_loras", "refresh": True})
+        self.assertEqual(failed.json()["state"], "unreachable")
+        asked = len(self.asked)
+        installed = self.installed()
+        self.assertIn("UNETLoader", self.asked[asked:])
+        self.assertEqual(installed, {name: True for _folder, names in KREA2_FILES.values() for name in names})
 
     def test_a_lora_neither_listed_nor_here_is_still_unknown(self) -> None:
         """Guard: the engine's list admits a name; anything else stays refused as before."""

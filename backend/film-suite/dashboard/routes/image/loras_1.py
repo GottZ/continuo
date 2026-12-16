@@ -74,7 +74,7 @@ async def _image_live_loras(refresh: bool = False) -> list[str]:
             body = await client.object_info(class_name)
         except Exception:
             if class_name == "LoraLoader":
-                _image_model_availability().forget_live()  # w24-models
+                _image_engine_lists_drop(origin)  # w24-models; only the lists of the address that failed
                 raise
             continue  # one loader class is enough
         for value in _image_loader_options(body, class_name, field):
