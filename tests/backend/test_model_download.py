@@ -636,7 +636,8 @@ class ModelFetchTests(unittest.TestCase):
         real_open = os.open
 
         def late(path, flags, *args):
-            if str(path) == str(dest):
+            # fetch() opens the destination in its long form on Windows (\\?\C:\...): the same file either way.
+            if str(path) in (str(dest), str(self.fetch.long_path(dest))):
                 dest.write_bytes(b"theirs")
             return real_open(path, flags, *args)
 
