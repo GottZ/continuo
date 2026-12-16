@@ -1,17 +1,17 @@
 {
   "schema": "studio.source-baseline/1",
-  "captured_at": "2026-12-10",
+  "captured_at": "2026-12-16",
   "installed_plugin_id": "film-suite",
   "sources": {
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "70e7ee1fbb805070a952fdbe30676db43109c1e47ebb81d7600de17feda625a2"
+      "sha256": "d9487c5592c31f66a56a40d4c075a34f7661283010c787b2b5cbdafd7bdafd17"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
       "live_path_relative_to_hermes_home": "plugins/film-suite/dashboard/plugin_api.py",
-      "sha256": "bba29fb78efd4910773724de3730433353563d69759ce75c6fd12fbf31375c5a"
+      "sha256": "c45e6ccf7e189843a00e30d516d840832a2e41aa08bc16faa3a740262ab368c0"
     },
     "agent_plugin": {
       "repository_path": "backend/film-suite/__init__.py",
@@ -716,7 +716,7 @@
         "generation/gmi_submit_1.py": "a1bdc1fb1e263b5387a2087fec18285f305f9481f92f8e2ff0137e33850e170b",
         "generation/h3_controls_1.py": "5f5423ca9e49f50ef13b0a580fad0d923435e4aac3df704e9b640d002363dcda",
         "generation/h3_finish_1.py": "93bd4bbe5fe3346aa58285922db5b809433ea7e0f7062d3bcf44212eca49cef4",
-        "generation/h3_lineage_1.py": "1cbd47d8ff598ed6d2586c0d05dce163cd7e00ba62575c3cdb0007bf71f2734c",
+        "generation/h3_lineage_1.py": "1577de66502fdb35144ec73aba43299bd6d649c4824db1f7334e8722ec2bc040",
         "generation/h3_sound_1.py": "1a599dd2d4c5fc112bf1e21d39fe43a48d7800e12d02e3550a521452e0a0bbd7",
         "generation/health_scope_1.py": "18cd8daa7e9f7041e3e7160bcaea2a6c6f5deb528d05ea84cb2d200af3e55068",
         "generation/job_authors_1.py": "757a00c8105a09042712f09d0dff744960195a1c2834c437a64c351eeeb08703",
@@ -736,6 +736,7 @@
         "generation/models_1.py": "49e8c54701685f0b5515bb2945b92e7c1a1004050709212ccd8623e9da27d7ca",
         "generation/recipe_1.py": "ba40281187860e1918e76f41667ee2cec58a770c781699a16be6a459b51a7d83",
         "generation/recipe_routes_1.py": "5cfb3bdb9199cdccee04267ac2905a5883f5c365378eb31ec8df885bc03f4a1b",
+        "generation/take_delete_1.py": "b694020ac8e961d494cdd1fd69e3d3fd54b88cfcb168d41c8dc0d7017fdc102e",
         "generation/take_length_1.py": "4907f0175f412b6ed6c578018e603cc1a267f94acb51940c22c6aea387ca7c52",
         "generation/take_owners_1.py": "248d1e8fa9567e44ff8ec2f8a3c5715be32522ed7e94322ee584b34bacd44feb",
         "generation/video_line_1.py": "db93164f3ecc4fe9ab8e641a22f459811f28acb82a7d29ee7950e443db069184",
@@ -913,7 +914,7 @@
         "naming.py": "1f9073005e0786a440f2bb80e9e1d21d27051544a80b0b8dc373d5ddfa381449",
         "path_boundary.py": "2ffdc869755b484f9a914dea487b002f9a4f57ee0323e2566db1de86cb22aea9",
         "posix_rename.py": "96e06c59a0f363d48ff0d758d1bb5f5f1c9ec3e7644408d2f3f12a44d592cc10",
-        "private_operations.py": "2cd58a5e248e099807ca989da9e2aff5d5fbee4c6005e5b5abdfef826741307c",
+        "private_operations.py": "3249d67cad934c85938ace1641bb1fe68020af5a38bc9e212db780fe69a2fe0f",
         "project_store.py": "87c5b9d0ae658a38823e5bfce0babd994d9091dae7931f4b941875b1f98ad278",
         "refusal_text.py": "0af986759c4f02b1a511414071fabc26bb77477017215c143360c1b125a26769",
         "win_io.py": "e2c4a98a0b486478b57ef004239b4fdbedd9ad042370d673bba5ff6dc1f02548"
