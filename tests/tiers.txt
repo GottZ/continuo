@@ -397,6 +397,7 @@ tests/backend/test_suite_frame.py::GpuLineTests::test_missing_program_answers_no
 tests/backend/test_suite_frame.py::GpuLineTests::test_no_gpu_is_not_an_error | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_suite_frame.py::GpuLineTests::test_parses_nvidia_smi_lines | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_suite_frame.py::GpuLineTests::test_route_answers_used_and_total_with_the_exact_command | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_take_delete.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_take_ids.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_take_review.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_timeline_agent_retry.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages

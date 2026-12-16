@@ -110,6 +110,55 @@ async function readGrantedDataUrl(path) {
 }
 
 
+// The host's answers that mean "no access to this folder" (plugin-files.ts), as against a file that is not there.
+const NO_ACCESS = /^(not-granted|folder-missing|folder-changed|protected|outside-folder)$/
+
+/** Whether the host can move a file to the OS trash (ctx.files.trash; older hosts have no trash and no stat). */
+const canTrash = () => Boolean(files && typeof files.trash === 'function' && typeof files.stat === 'function' && typeof files.readText === 'function')
+
+/** Whether `path` is the file the backend measured, inside a granted folder: same size and the same modification time
+ *  to the millisecond (the folder itself is proven the backend's by sameFolderCheck). Resolves { ok, grant } or
+ *  { ok: false, code }. */
+async function trashCheck(path, bytes, mtimeMs) {
+  if (!canTrash()) return { ok: false, code: 'no_trash' }
+  const grant = grantFor(path) || (await refreshGrants(), grantFor(path))
+  if (!grant) return { ok: false, code: 'no_access' }
+  const st = await Promise.resolve(files.stat(grant.id, grant.rel)).catch(() => null)
+  if (!st || !st.ok) return { ok: false, code: st && NO_ACCESS.test(String(st.error)) ? 'no_access' : 'other_machine' }
+  if (!st.exists || st.isDirectory || Number(st.size) !== Number(bytes) || !(Math.abs(Number(st.mtimeMs) - Number(mtimeMs)) <= 2)) return { ok: false, code: 'other_machine' }
+  return { ok: true, grant }
+}
+
+/** Whether this page sees the backend's folder: the backend wrote a short-lived check file with a random text beside
+ *  the take; reading the same text back through the grant proves the same folder on the same computer (a copy of the
+ *  project elsewhere, even with equal sizes and times, has no such file). Resolves { ok } or { ok: false, code }. */
+async function sameFolderCheck(probe) {
+  if (!probe || typeof probe.path !== 'string' || typeof probe.nonce !== 'string') return { ok: false, code: 'other_machine' }
+  if (!files || typeof files.readText !== 'function') return { ok: false, code: 'no_trash' }
+  const readVia = grant => Promise.resolve(files.readText(grant.id, grant.rel)).catch(() => null)
+  let grant = grantFor(probe.path) || (await refreshGrants(), grantFor(probe.path))
+  if (!grant) return { ok: false, code: 'no_access' }
+  let read = await readVia(grant)
+  // A grant taken back in Settings since the last read: read the list again before deciding.
+  if (read && !read.ok && NO_ACCESS.test(String(read.error))) {
+    await refreshGrants()
+    grant = grantFor(probe.path)
+    read = grant ? await readVia(grant) : null
+    if (!read || (!read.ok && NO_ACCESS.test(String(read.error)))) return { ok: false, code: 'no_access' }
+  }
+  return read && read.ok && read.text === probe.nonce ? { ok: true } : { ok: false, code: 'other_machine' }
+}
+
+/** Move one checked file to the OS trash; { ok } or { ok: false, error, message } (the host never deletes instead). */
+async function trashGranted(grant) {
+  try {
+    const result = await files.trash(grant.id, grant.rel)
+    return result && result.ok ? { ok: true } : { ok: false, error: (result && result.error) || 'io-error', message: (result && result.message) || '' }
+  } catch (error) {
+    return { ok: false, error: 'io-error', message: String((error && error.message) || error) }
+  }
+}
+
 /** Whether the host's SDK can show a file in the OS file manager (ctx.os.revealPath, w39-p2-tester item 3). */
 const canRevealPath = () => Boolean(os && typeof os.revealPath === 'function')
 
@@ -122,4 +171,4 @@ function setSdkDoors(ctx) {
   if (files && typeof files.folders === 'function') watchGrants()
 }
 
-export { canRequestFolder, canRevealPath, grantFor, leafRest, os, pickOpenFile, readGrantedDataUrl, refreshGrants, requestFolder, setSdkDoors };
+export { canRequestFolder, canRevealPath, canTrash, grantFor, leafRest, os, pickOpenFile, readGrantedDataUrl, refreshGrants, requestFolder, sameFolderCheck, setSdkDoors, trashCheck, trashGranted };

@@ -33,7 +33,7 @@ import { AssetField } from "../keyframes/asset-field.js";
 import { KeyframeEditor } from "../keyframes/keyframe-editor.js";
 import { catalogRatioKey } from "../../catalog/targets/catalog-keyframes.js";
 import { FshFadeScroll, FshMediaSlots } from "../media-slots/fsh-bin-drag.js";
-import { fshFailureLine, fshLiveLine, fshMeasured, FSH_OOM, FSH_STRIP_MAX, FSH_TAKES_LIMIT, FshField, FshPlayer, FshPoster, FshQueueRow, FshTake, fshArgs, fshOrdinal, fshClip, fshConcurrentJobs, fshControlsMatch, fshEntry, fshMs, fshPrompt, fshRatio, fshTakeLine, fshTakeState, fshStateWord, useFshPoster } from "../takes/fsh-takes-limit.js";
+import { fshFailureLine, fshLiveLine, fshMeasured, FSH_OOM, FSH_STRIP_MAX, FSH_TAKES_LIMIT, FshField, FshPlayer, FshPoster, FshQueueRow, FshTake, fshArgs, fshOrdinal, fshClip, fshConcurrentJobs, fshControlsMatch, fshEntry, fshMs, fshPrompt, fshRatio, fshTakeLine, fshTakeState, fshStateWord, useFshPoster } from "../takes/fsh-takes-limit.js"; import { useRemovedTakes } from "../takes/take-delete.js";
 import { FSH_CSS } from "./fsh-css.js"; import { useFieldFocusLanding } from "./field-focus.js"; import { argsSeconds, keptFromArgs, secondsText } from "../parts/take-length.js";
 import { FshNextLine, binDropHintFor, fshModelHead } from "./fsh-model-head.js";
 import { useKeyframeFolders } from "./use-keyframe-folders.js";
@@ -101,16 +101,16 @@ function FilmSuiteShootView({ wb, suite }) {
   const typed = isCat ? wb.catalogPrompt : wb.prompt
   const setTyped = isCat ? wb.setCatalogPrompt : wb.setPrompt
 
-  // Takes, newest first: what waits, what is being sent, what ran. Each gets
-  // a stable "Take N" by submission order.
-  const takes = useMemo(() => {
+  // Takes, newest first: what waits, what is being sent, what ran. "Take N" counts the whole list: a deleted take keeps
+  // its place in the count and leaves every view (take-delete.js), so no other take is renumbered.
+  const removed = useRemovedTakes(ownerScope), counted = useMemo(() => {
     const list = [
       ...wb.pending.map((entry, index) => ({ id: 'queued:' + entry.key, kind: 'queued', entry, position: index + 1 })).reverse(),
       ...(wb.outgoing ? [{ id: 'sending:' + wb.outgoing.key, kind: 'sending', entry: wb.outgoing }] : []),
       ...wb.jobs.map(job => ({ id: job.id, kind: 'job', job }))
     ]
     return list.map((take, index) => ({ ...take, label: `Take ${list.length - index}` }))
-  }, [wb.pending, wb.outgoing, wb.jobs])
+  }, [wb.pending, wb.outgoing, wb.jobs]), takes = useMemo(() => counted.filter(take => take.kind !== 'job' || !removed.has(take.id)), [counted, removed])
   useEffect(() => {
     const labels = {}
     for (const take of takes) labels[take.id] = take.label
@@ -538,7 +538,7 @@ function FilmSuiteShootView({ wb, suite }) {
 
   // F3b D-C: what Generate makes next — a placeholder card where the take
   // lands (same card as K-B) and a block on top of the Take dock.
-  const nextLabel = `Take ${takes.length + 1}`
+  const nextLabel = `Take ${counted.length + 1}` // a deleted take still counts: the next take never reuses its number
   const nextPlace = wb.pending.length + (wb.outgoing ? 1 : 0) + (wb.activeJobs.length ? 1 : 0)
   const nextShown = canGenerate && Boolean(String(typed || '').trim())
   const nextWhen = nextPlace ? `waits · ${fshOrdinal(nextPlace)} in line` : 'next'
@@ -759,7 +759,7 @@ function FilmSuiteShootView({ wb, suite }) {
           // Lane w10-video item 5 (board E12): under Generate × N one line "Local · about 2 min · Take 7"
           // (where it runs, the usual time, the next take number); what is unknown is left out.
           takeFoot ? null : jsx(FshNextLine, { where: model ? (model.group === 'Local' ? 'Local' : model.where) : providerName, price: runsLocal ? '' : (cost.kind !== 'free' && !/\bfree\b/i.test(costText) ? costText : ''), priceTitle: costFull,
-            eta: busyNow ? 'after the current take' : timeHint ? timeHint.replace(/(\d)-(\d)/, '$1–$2') : etaSeconds ? `~${Math.round(etaSeconds / 60)} min` : '', etaTitle: etaFull || (etaSeconds ? `Usually about ${Math.round(etaSeconds / 60)} min` : ''), next: contLine || (genCount > 1 ? `Takes ${takes.length + 1}–${takes.length + genCount}` : `Take ${takes.length + 1}`), lock: noStop ? cancelNotice : '' }, 'line'),
+            eta: busyNow ? 'after the current take' : timeHint ? timeHint.replace(/(\d)-(\d)/, '$1–$2') : etaSeconds ? `~${Math.round(etaSeconds / 60)} min` : '', etaTitle: etaFull || (etaSeconds ? `Usually about ${Math.round(etaSeconds / 60)} min` : ''), next: contLine || (genCount > 1 ? `Takes ${counted.length + 1}–${counted.length + genCount}` : `Take ${counted.length + 1}`), lock: noStop ? cancelNotice : '' }, 'line'),
         ] }, 'foot')
       ] }, 'insp'),
       // ---- viewer bar ----

@@ -1289,6 +1289,16 @@ class PrivateOperations:
             _verify_output(state.destination, digest)
             return str(state.destination)
 
+    def published_output(self, op: OperationHandle) -> tuple[str, str, int]:
+        """The file a ready record published and its recorded sha256 and size, without reading the file: deleting a
+        take names its file from the record, also after an interrupted delete already moved it to the trash."""
+        state = self._state_for_handle(op)
+        with state.mutex:
+            payload = self._read_record(state.record_path)
+            if payload.get("phase") != "ready":
+                raise PrivateOperationError("ready private record is unavailable")
+            return str(state.destination), str(payload.get("output_sha256")), int(payload.get("output_bytes"))
+
     def sweep(self, *, now: float | None = None, row_exists: Callable[[dict[str, Any]], bool] | None = None) -> int:
         return self.sweep_orphan_reservations(now=now, row_exists=row_exists)
 

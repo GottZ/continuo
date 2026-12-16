@@ -10,6 +10,7 @@ import { usePluginEvent } from "../../shared/api/plugin-events.js";
 import { useEffect, useRef, useState } from "../../shared/util/react.js";
 import { jsx, jsxs } from "react/jsx-runtime";
 import { ItemMenu, SHOT_PICKER_CSS, useProjectScript } from "./media-shot-picker.js";
+import { TakeDeleteDialog } from "../../shoot/takes/take-delete.js";
 
 const NAME_MAX = 60
 const EMPTY = { projectId: null, revision: 0, references: [], issue: '' }
@@ -131,6 +132,7 @@ function projectOfScope(ownerScope) {
 function useItemMenuHost(ownerScope, onOpenLarge = null) {
   const [menu, setMenu] = useState(null)
   const [namer, setNamer] = useState(null)
+  const [deleting, setDeleting] = useState(null)
   const project = projectOfScope(ownerScope)
   const script = useProjectScript(project)
   useProjectReferences(project)
@@ -143,8 +145,11 @@ function useItemMenuHost(ownerScope, onOpenLarge = null) {
   const nodes = [
     menu || namer ? jsx('style', { children: SHOT_PICKER_CSS + REFERENCE_CSS }, 'host-css') : null,
     menu ? jsx(ItemMenu, { menu, script: { has: false }, onOpenLarge: id => onOpenLarge && onOpenLarge(id), onAssign: () => {}, onClose: () => setMenu(null),
-      onReference: project && referenceKindOf(menu.item) && referenceIdOf(menu.item) ? item => setNamer({ item, x: menu.x, y: menu.y }) : null }, 'host-menu') : null,
-    namer ? jsx(ReferenceNamer, { at: namer, item: namer.item, project, script, onClose: () => setNamer(null), onNamed: () => setNamer(null) }, 'host-namer') : null
+      onReference: project && referenceKindOf(menu.item) && referenceIdOf(menu.item) ? item => setNamer({ item, x: menu.x, y: menu.y }) : null,
+      onDelete: ownerScope ? item => setDeleting(item) : null }, 'host-menu') : null,
+    namer ? jsx(ReferenceNamer, { at: namer, item: namer.item, project, script, onClose: () => setNamer(null), onNamed: () => setNamer(null) }, 'host-namer') : null,
+    deleting ? jsx(TakeDeleteDialog, { ownerScope, take: { id: deleting.id, label: deleting.label }, onDeleted: () => {}, onClose: () => setDeleting(null),
+      returnTo: () => [...document.querySelectorAll('[data-testid="media-tile"]')].find(tile => tile.dataset.id === deleting.id) || null }, 'host-delete') : null
   ]
   return { open, nodes }
 }

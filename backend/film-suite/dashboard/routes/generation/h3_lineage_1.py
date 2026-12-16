@@ -38,7 +38,9 @@ async def h3_take_lineage(request: H3TakeLineageRequest) -> dict[str, Any]:
         records = _comfy_store().list_recent(project_id=request.project_id, limit=_H3_LINEAGE_LIMIT)
     except Exception:  # noqa: BLE001 - the ledger is unreadable: say so, never guess
         return _v4_error("private_state_unavailable")
-    takes = [record for record in records if _h3_is_take(record) and getattr(record, "state", None) == "ready"]
+    # A deleted take (take_delete_1.py) is neither offered for a continuation nor named as a parent or child.
+    takes = [record for record in records if _h3_is_take(record) and getattr(record, "state", None) == "ready"
+             and not _take_removed(record.studio_job_id, request.owner_scope)]
     by_id = {record.studio_job_id: record for record in takes}
     record = by_id.get(request.studio_job_id)
     if record is None:

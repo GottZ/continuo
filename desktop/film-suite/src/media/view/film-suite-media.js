@@ -405,7 +405,8 @@ function FilmSuiteMedia({ col, ownerScope, feed, jobs = [], focus, backLabel, sc
       draggable: take ? true : undefined,
       onDragStart: take ? event => { event.dataTransfer.setData('application/x-fs-take', JSON.stringify({ ref: item.id, label: shootTakeOf(takeLabels, item.id) || item.label })); event.dataTransfer.effectAllowed = 'copy' } : undefined,
       onDoubleClick: event => { if (!onOpenLarge) return; const id = dblTarget(item.id); onOpenLarge(id, shownIds(), (gridRef.current && gridRef.current.querySelector(`[data-id="${CSS.escape(id)}"]`)) || event.currentTarget) },
-      onKeyDown: event => { if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && onOpenLarge) { event.preventDefault(); event.stopPropagation(); onOpenLarge(item.id, shownIds(), event.currentTarget) } }
+      onKeyDown: event => { if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && onOpenLarge) { event.preventDefault(); event.stopPropagation(); onOpenLarge(item.id, shownIds(), event.currentTarget) }
+        else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { const r = event.currentTarget.getBoundingClientRect(); itemMenu.open({ preventDefault: () => event.preventDefault(), stopPropagation: () => event.stopPropagation(), clientX: r.left + 12, clientY: r.top + 12 }, item) } }
     }
     const after = [item.kind === 'audio' && !asList ? jsx(SoundPlay, { id: item.id, path: generatedSoundPath(item), name: item.label, className: 'is-tile' }, 'pl') : null, cutPick ? cutAction(item) : null]
     return jsx(asList ? LibraryRow : LibraryTile, { cell, button, after }, item.id)

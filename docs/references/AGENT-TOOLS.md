@@ -216,10 +216,19 @@ write with a mounted renderer acknowledgement.
 - **Discard a held Shoot queue item:** read state, remove only the requested
   `heldQueue` record, revisioned state-write, read back. No resubmission,
   cancellation of other jobs or deletion of paid output files is implied.
-- **Unkeep/delete a picture, or destructive take discard:** no backend/UI
-  service exists on this baseline. Do not fake this with ledger/file deletion
-  or claim support. Keep exists; the Media UI explicitly says unkeeping is not
-  available yet. A future discard service must be shared by UI and agent.
+- **Delete a take:** the artist's decision, in the page only (right click on a
+  take in the Video take strip or on a generated take in Media > Delete...).
+  The page moves the take's own files to the operating system's trash through
+  the host and then records the take as removed (`POST /takes/delete`, which
+  refuses an agent call with `artist_decision`, and refuses while the take file
+  is still in place). There is no agent tool: Hermes cannot reach the trash
+  (it lives on the machine that shows the page), and a mark without the move
+  would be the faked delete this rule excludes. Hermes sees the result through
+  the existing reads (`continuo_jobs_list`, the Media feed, Cut), which leave a
+  removed take out; nothing is erased and the ledger row stays.
+- **Unkeep/delete a picture:** no backend/UI service exists on this baseline.
+  Do not fake this with ledger/file deletion or claim support. Keep exists;
+  the Media UI explicitly says unkeeping is not available yet.
 
 The project-state route also enforces the metadata's approved-root snapshot;
 state-write is not a folder-approval escape hatch. No agent tool exposes

@@ -1130,6 +1130,8 @@ class TopLevelRouteLoaderTests(unittest.TestCase):
                 "/projects/script/review",  # lane w14-scr: Hermes' changes under review (SCR-071)
                 "/projects/script/page-size",  # lane p5-scr: US Letter / A4 (SCR-041/047), merged by the owner (the lane's branch missed this pin)
                 "/scene/camera",
+                # Delete a take: the plan, the artist's delete after the page moved the files to the OS trash, removed ids
+                "/takes/delete/plan", "/takes/delete", "/takes/removed",
             },
         )
         included = [route for route in module.router.routes if route.path in project_paths]

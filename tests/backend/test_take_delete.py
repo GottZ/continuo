@@ -1,0 +1,395 @@
+"""Delete a take (Video take strip and Media: right click > Delete...).
+
+- POST /takes/delete/plan names the take's own files (the take file by its recorded sha256, the recipe by its job id,
+  the H3 context by the take it pairs with), only inside the project's output folder and never through a link, where
+  the take is used, and what stops a delete (running, used in a cut, a changed or misplaced file). It changes nothing.
+- The page moves those files to the OS trash; POST /takes/delete then records the take as removed. It refuses while the
+  take file is still in place, refuses an agent call (the artist's decision), and a second call is harmless.
+- The ledger row stays as it was. Every reader leaves a removed take out: the Jobs list, the Media feed, the take
+  resolver behind Cut and posters, comparisons, the H3 lineage; POST /takes/removed names it for the Video page.
+- An unreadable mark removes nothing and never blocks another take.
+- The plan writes a short-lived check file beside the take that only the page on the same computer can read back; a
+  folder that cannot be reached is never taken for "the file is gone".
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import httpx
+from fastapi import FastAPI
+
+from tests.backend.helpers import load_repository_plugin_api
+
+PROJECT_ID = "prj_" + "a" * 32
+SCOPE = "film_owner:" + PROJECT_ID
+TAKE = "studio:" + "1" * 32
+OTHER = "studio:" + "2" * 32
+
+
+def _row(take_id: str, path: Path | None, *, state: str = "ready", sha256: str | None = None, prompt: str = "Harbour crane at dusk",
+         project_id: str | None = PROJECT_ID, args: dict | None = None) -> SimpleNamespace:
+    request = {"args": {"prompt": prompt, **(args or {})}, "project_id": project_id}
+    return SimpleNamespace(
+        studio_job_id=take_id, client_request_id="c-" + take_id[-6:], provider_id="comfyui-local", target_id="minimax-h3-t2v",
+        provider_job_id=None, connection_id="local-loopback", request_json=json.dumps(request), request_hash="0" * 64,
+        project_id=project_id, row_contract=3, destination_identity=None, published_identity=None,
+        frozen_destination=str(path.parent) if path else None, requested_basename=path.name if path else "take.mp4", state=state,
+        created_at=1_000.0, updated_at=1_000.0, queued_at=None, running_at=None, completed_at=1_010.0 if state == "ready" else None,
+        reason_code=None, provider_output_identity_json=None, publication_state="published" if path else "none",
+        publication_lease_owner=None, publication_lease_token=None, publication_lease_expires_at=None,
+        published_path=str(path) if path else None, source_media_sha256=sha256, published_file_sha256=sha256,
+        stamp_state="none", stamp_attempt_count=0, request=request, is_terminal=state in ("ready", "failed", "cancelled"))
+
+
+class _Ledger:
+    """The ledger reads the service uses: one row by id and the newest rows of a project."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.rows: dict[str, SimpleNamespace] = {}
+
+    def get_record(self, studio_job_id: str):
+        if studio_job_id not in self.rows:
+            raise self.not_found()
+        return self.rows[studio_job_id]
+
+    def get_job(self, studio_job_id: str):
+        return self.get_record(studio_job_id)
+
+    def list_recent(self, *, project_id, limit=50):
+        return [row for row in self.rows.values() if row.project_id == project_id][:limit]
+
+
+class _ProjectStore:
+    def __init__(self) -> None:
+        self.chains: list[dict] = []
+
+    def list_chains(self, directory, *, project_id):
+        return self.chains
+
+
+class _Reviews:
+    def __init__(self) -> None:
+        self.rows: list[dict] = []
+
+    def records(self, project_id):
+        return self.rows
+
+
+class TakeDeleteTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.api = load_repository_plugin_api()
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.project = self.root / "Harbour film"
+        self.output = self.project / "output"
+        self.output.mkdir(parents=True)
+        self.trash = self.root / "trash"
+        self.trash.mkdir()
+        self.ledger = _Ledger(self.root / "plugin-data" / "generation-jobs.sqlite3")
+        self.ledger.path.parent.mkdir(parents=True)
+        self.ledger.not_found = self.api._comfy_job_store_module.JobNotFoundError
+        self.timeline = {"timelines": [{"id": "tl-1", "name": "Main cut", "tracks": [{"id": "v1", "items": []}]}]}
+        self.store = _ProjectStore()
+        self.reviews = _Reviews()
+        patches = [
+            mock.patch.object(self.api, "_comfy_store", return_value=self.ledger),
+            mock.patch.object(self.api, "_recent_directory", return_value=str(self.project)),
+            mock.patch.object(self.api, "_project_output_dir", side_effect=lambda directory, project_id, create=False: Path(directory) / "output"),
+            mock.patch.object(self.api, "_project_store_factory", return_value=self.store),
+            mock.patch.object(self.api, "_timeline_current", side_effect=lambda store, directory, project_id: (1, self.timeline)),
+            mock.patch.object(self.api, "_review_store", return_value=self.reviews),
+            mock.patch.object(self.api, "_h3_facts_root", return_value=self.root / "facts"),
+            mock.patch.dict(os.environ, {"HERMES_HOME": str(self.root / "hermes-home"), "LOCALAPPDATA": str(self.root / "la")}),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.take = self.output / "harbour_0001.mp4"
+        self.take.write_bytes(b"take one picture bytes")
+        digest = hashlib.sha256(self.take.read_bytes()).hexdigest()
+        (self.output / "harbour_0001.flux3.json").write_text(json.dumps({"schema": "studio.recipe/1", "job_id": TAKE}), encoding="utf-8")
+        self.ledger.rows[TAKE] = _row(TAKE, self.take, sha256=digest)
+
+    def post(self, path: str, body: dict, *, hermes: bool = False) -> dict:
+        app = FastAPI()
+        app.include_router(self.api.router)
+
+        async def call() -> httpx.Response:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                return await client.post(path, json=body)
+
+        token = self.api._FILM_CALLER.set("hermes") if hermes else None
+        try:
+            response = asyncio.run(call())
+        finally:
+            if token is not None:
+                self.api._FILM_CALLER.reset(token)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def plan(self, take_id: str = TAKE) -> dict:
+        return self.post("/takes/delete/plan", {"owner_scope": SCOPE, "take_id": take_id})
+
+    def to_trash(self, *names: str) -> None:
+        for name in names:
+            shutil.move(str(self.output / name), str(self.trash / name))
+
+    def test_plan_names_the_takes_own_files_and_changes_nothing(self) -> None:
+        (self.output / "harbour_0002.flux3.json").write_text(json.dumps({"job_id": OTHER}), encoding="utf-8")
+        before = sorted(os.listdir(self.output))
+        plan = self.plan()
+        # The one new file is the check file the page reads back; the backend removes it again.
+        probe = Path(plan["probe"]["path"])
+        self.assertEqual((probe.parent, probe.read_text(encoding="ascii")), (self.output, plan["probe"]["nonce"]))
+        self.api._take_probe_remove(probe, plan["probe"]["nonce"])
+        self.assertTrue(plan["ok"], plan)
+        self.assertIsNone(plan["blocked"])
+        self.assertEqual([(f["name"], f["role"], f["present"]) for f in plan["files"]],
+                         [("harbour_0001.mp4", "take", True), ("harbour_0001.flux3.json", "recipe", True)])
+        self.assertEqual(plan["files"][0]["bytes"], len(b"take one picture bytes"))
+        self.assertEqual(Path(plan["folder"]), self.output)
+        self.assertEqual(plan["engine_copy"], "comfyui")
+        self.assertEqual(plan["used"]["cuts"], [])
+        self.assertEqual(sorted(os.listdir(self.output)), before)
+        self.assertFalse((self.ledger.path.parent / "take-removals").exists())
+
+    def test_delete_refuses_while_the_take_file_is_in_place(self) -> None:
+        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertEqual((answer["ok"], answer["reason_code"]), (False, "files_present"))
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
+
+    def test_trashed_take_is_recorded_removed_and_every_reader_leaves_it_out(self) -> None:
+        self.ledger.rows[OTHER] = _row(OTHER, None, state="failed", prompt="Gulls over the quay")
+        self.to_trash("harbour_0001.mp4", "harbour_0001.flux3.json")
+        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE, "trashed": ["harbour_0001.mp4", "harbour_0001.flux3.json"]})
+        self.assertEqual((answer["ok"], answer["removed"], answer["left"]), (True, True, []), answer)
+        again = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE, "trashed": []})
+        self.assertEqual((again["ok"], again["removed"]), (True, True))
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [TAKE])
+        self.assertEqual(self.plan()["reason_code"], "take_removed")
+        # The ledger row is untouched; the readers leave the take out by id.
+        self.assertIs(self.ledger.rows[TAKE].state, "ready")
+        with mock.patch.object(self.api, "_job_refusals_for_scope", return_value=[]):
+            listed = [job["job_id"] for job in self.api._video_jobs_for_scope(PROJECT_ID, 50)]
+        self.assertEqual(listed, [OTHER])
+        with mock.patch.object(self.api, "_take_delete_base_video_media",
+                               return_value=[{"item_id": TAKE, "kind": "video"}, {"item_id": OTHER, "kind": "video"}]):
+            self.assertEqual([item["item_id"] for item in self.api._video_media_for_scope(PROJECT_ID, 50)], [OTHER])
+        with mock.patch.object(self.api, "_take_delete_base_shoot_take", return_value=self.ledger.rows[TAKE]):
+            with self.assertRaises(self.api._comfy_job_store_module.JobNotFoundError):
+                self.api._shoot_take(TAKE, PROJECT_ID)
+            with self.assertRaises(self.api._comfy_job_store_module.JobNotFoundError):
+                self.api._shoot_take(TAKE)
+        with self.assertRaises(self.api._review_module().ReviewError) as caught:
+            self.api._review_take_file(SimpleNamespace(id=TAKE, path=None), PROJECT_ID, [])
+        self.assertEqual(caught.exception.code, "take_removed")
+        # The mark is one file beside the ledger, in the scope's folder.
+        marks = list((self.ledger.path.parent / "take-removals" / PROJECT_ID).iterdir())
+        self.assertEqual(len(marks), 1)
+        mark = json.loads(marks[0].read_text(encoding="utf-8"))
+        self.assertEqual((mark["take_id"], mark["owner_scope"], mark["by"], mark["trashed"]),
+                         (TAKE, SCOPE, "artist", ["harbour_0001.mp4", "harbour_0001.flux3.json"]))
+
+    def test_an_interrupted_delete_finishes_with_the_files_left(self) -> None:
+        self.to_trash("harbour_0001.mp4")
+        plan = self.plan()
+        self.assertEqual([(f["name"], f["present"]) for f in plan["files"]], [("harbour_0001.mp4", False), ("harbour_0001.flux3.json", True)])
+        self.assertIsNone(plan["blocked"])
+        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE, "left": [{"name": "harbour_0001.flux3.json", "reason": "io-error"}]})
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(answer["left"], ["harbour_0001.flux3.json"])
+
+    def test_a_take_used_in_a_cut_is_refused_with_the_cut_named(self) -> None:
+        self.timeline["timelines"][0]["tracks"][0]["items"] = [
+            {"type": "clip", "id": "c1", "source": {"kind": "take", "ref": TAKE}},
+            {"type": "clip", "id": "c2", "source": {"kind": "take", "ref": TAKE}},
+        ]
+        plan = self.plan()
+        self.assertEqual(plan["blocked"]["reason_code"], "take_in_cut")
+        self.assertEqual(plan["used"]["cuts"], [{"name": "Main cut", "clips": 2}])
+        self.to_trash("harbour_0001.mp4")
+        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertEqual((answer["ok"], answer["reason_code"]), (False, "take_in_cut"))
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
+
+    def test_unreadable_cuts_refuse_instead_of_deleting_blind(self) -> None:
+        with mock.patch.object(self.api, "_timeline_current", side_effect=OSError("locked")):
+            self.assertEqual(self.plan()["blocked"]["reason_code"], "cuts_unreadable")
+
+    def test_a_running_take_is_refused_until_it_is_stopped(self) -> None:
+        self.ledger.rows[OTHER] = _row(OTHER, None, state="running")
+        plan = self.plan(OTHER)
+        self.assertEqual((plan["ok"], plan["state"], plan["blocked"]["reason_code"]), (True, "running", "take_running"))
+        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": OTHER})
+        self.assertEqual(answer["reason_code"], "take_running")
+
+    def test_a_take_still_rendering_from_it_is_refused(self) -> None:
+        self.ledger.rows[OTHER] = _row(OTHER, None, state="queued", args={"source_job": TAKE})
+        self.assertEqual(self.plan()["blocked"]["reason_code"], "take_in_use")
+
+    def test_comparisons_references_and_chains_are_named_but_do_not_stop_it(self) -> None:
+        self.reviews.rows = [{"kind": "comparison", "a": {"id": TAKE}, "b": {"id": OTHER}},
+                             {"kind": "decision", "take_ids": [TAKE, OTHER], "chosen": OTHER}]
+        (self.project / "state").mkdir()
+        (self.project / "state" / "references.json").write_text(json.dumps(
+            {"schema": "studio.references/1", "revision": 1, "references": [{"name": "FERRY", "key": "ferry", "items": [{"id": TAKE, "kind": "video"}]}]}),
+            encoding="utf-8")
+        self.store.chains = [{"chain": {"label": "Quay chain", "takes": [{"studio_job_id": TAKE}]}}]
+        used = self.plan()["used"]
+        self.assertEqual((used["comparisons"], used["decided"], used["references"], used["chains"]), (1, 1, ["FERRY"], ["Quay chain"]))
+        self.assertIsNone(self.plan()["blocked"])
+
+    def test_a_file_outside_the_output_folder_changed_or_linked_is_never_offered(self) -> None:
+        elsewhere = self.project / "footage" / "harbour_0001.mp4"
+        elsewhere.parent.mkdir()
+        elsewhere.write_bytes(b"take one picture bytes")
+        self.ledger.rows[TAKE] = _row(TAKE, elsewhere, sha256=hashlib.sha256(elsewhere.read_bytes()).hexdigest())
+        plan = self.plan()
+        self.assertEqual((plan["blocked"]["reason_code"], plan["files"]), ("file_outside_output", []))
+        self.ledger.rows[TAKE] = _row(TAKE, self.take, sha256="f" * 64)
+        self.assertEqual(self.plan()["blocked"]["reason_code"], "file_changed")
+        if hasattr(os, "symlink"):
+            link = self.output / "linked.mp4"
+            try:
+                os.symlink(elsewhere, link)
+            except OSError:
+                return
+            self.ledger.rows[TAKE] = _row(TAKE, link, sha256=hashlib.sha256(elsewhere.read_bytes()).hexdigest())
+            self.assertIn(self.plan()["blocked"]["reason_code"], ("file_link", "file_outside_output"))
+
+    def test_another_scopes_take_or_one_without_a_record_is_not_found(self) -> None:
+        answer = self.post("/takes/delete/plan", {"owner_scope": "film_owner:scratch", "take_id": TAKE})
+        self.assertEqual((answer["ok"], answer["reason_code"]), (False, "take_not_found"))
+        # A take the ledger here does not hold (a copied project): no files are vouched for, nothing is recorded.
+        self.assertEqual(self.plan("studio:" + "9" * 32)["reason_code"], "take_not_found")
+        self.assertEqual(self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": "studio:" + "9" * 32})["reason_code"], "take_not_found")
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
+
+    def test_hermes_cannot_delete_a_take(self) -> None:
+        self.to_trash("harbour_0001.mp4")
+        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE}, hermes=True)
+        self.assertEqual((answer["ok"], answer["reason_code"]), (False, "artist_decision"))
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
+
+    def test_a_failed_take_the_page_never_sent_is_removed_without_files(self) -> None:
+        local = "local-1765900000000-abc123"
+        plan = self.plan(local)
+        self.assertEqual((plan["ok"], plan["state"], plan["files"], plan["blocked"]), (True, "failed", [], None))
+        self.assertTrue(self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": local})["ok"])
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [local])
+
+    def test_an_unreadable_mark_removes_nothing_and_blocks_no_other_take(self) -> None:
+        self.ledger.rows[OTHER] = _row(OTHER, None, state="failed")
+        self.assertTrue(self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": OTHER})["ok"])
+        bad = self.api._take_removal_file(SCOPE, TAKE)
+        bad.write_text("{not json", encoding="utf-8")
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [OTHER])
+        self.assertFalse(self.api._take_removed(TAKE, SCOPE))
+        self.assertTrue(self.plan()["ok"])
+
+    def test_a_folder_that_cannot_be_reached_is_never_taken_for_a_deleted_file(self) -> None:
+        offline = self.root / "offline-drive" / "output"
+        self.ledger.rows[TAKE] = _row(TAKE, offline / "harbour_0001.mp4", sha256="a" * 64)
+        with mock.patch.object(self.api, "_project_output_dir", return_value=offline):
+            plan = self.plan()
+            self.assertEqual((plan["blocked"]["reason_code"], plan["files"]), ("folder_unavailable", []))
+            answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertEqual(answer["reason_code"], "folder_unavailable")
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
+
+    def test_the_same_bytes_as_footage_in_a_cut_count_as_used(self) -> None:
+        digest = hashlib.sha256(self.take.read_bytes()).hexdigest()
+        self.timeline["timelines"][0]["tracks"][0]["items"] = [{"type": "clip", "id": "c1", "source": {"kind": "media", "ref": "file:" + digest}}]
+        plan = self.plan()
+        self.assertEqual((plan["blocked"]["reason_code"], plan["used"]["cuts"]), ("take_in_cut", [{"name": "Main cut", "clips": 1}]))
+
+    def test_a_link_above_the_project_folder_is_fine(self) -> None:
+        linked = self.root / "linked-home"
+        try:
+            os.symlink(self.root, linked, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("no symbolic links here")
+        via = linked / "Harbour film" / "output" / "harbour_0001.mp4"
+        self.ledger.rows[TAKE] = _row(TAKE, via, sha256=hashlib.sha256(self.take.read_bytes()).hexdigest())
+        with mock.patch.object(self.api, "_recent_directory", return_value=str(linked / "Harbour film")):
+            plan = self.plan()
+        self.assertIsNone(plan["blocked"], plan)
+        self.assertEqual([f["role"] for f in plan["files"]], ["take", "recipe"])
+
+    def test_the_check_file_is_removed_and_old_leftovers_are_swept(self) -> None:
+        old = self.output / (self.api._TAKE_PROBE_PREFIX + "0123456789abcdef.tmp")
+        old.write_text("b" * 32, encoding="ascii")
+        os.utime(old, (1_000_000, 1_000_000))
+        art = self.output / (self.api._TAKE_PROBE_PREFIX + "notes.tmp")
+        art.write_text("the artist's own file", encoding="utf-8")
+        plan = self.plan()
+        self.assertFalse(old.exists())
+        self.assertTrue(art.exists())
+        probe = Path(plan["probe"]["path"])
+        self.api._take_probe_remove(probe, "x" * 32)  # another content: not ours, kept
+        self.assertTrue(probe.exists())
+        self.api._take_probe_remove(probe, plan["probe"]["nonce"])
+        self.assertFalse(probe.exists())
+        # Delete itself writes no check file.
+        self.to_trash("harbour_0001.mp4", "harbour_0001.flux3.json")
+        self.assertTrue(self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})["ok"])
+        self.assertEqual(sorted(os.listdir(self.output)), [art.name])
+
+    def test_hand_made_marks_never_break_the_lists(self) -> None:
+        folder = self.api._take_removal_file(SCOPE, TAKE).parent
+        folder.mkdir(parents=True)
+        (folder / ("d" * 64 + ".json")).write_text("[" * 100_000, encoding="utf-8")
+        (folder / ("e" * 64 + ".json")).write_text(json.dumps({"schema": "studio.take-removal/1", "take_id": "\ud800", "owner_scope": SCOPE}), encoding="utf-8")
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
+        with mock.patch.object(self.api, "_take_delete_base_video_media", return_value=[{"item_id": TAKE, "kind": "video"}]):
+            self.assertEqual([item["item_id"] for item in self.api._video_media_for_scope(PROJECT_ID, 50)], [TAKE])
+        # A ledger that cannot name its folder (a stand-in without a path) removes nothing either.
+        with mock.patch.object(self.api, "_comfy_store", return_value=object()):
+            self.assertEqual(self.api._takes_removed(SCOPE), set())
+            self.assertFalse(self.api._take_removed(TAKE, SCOPE))
+
+
+class TakeDeleteContract4Tests(unittest.TestCase):
+    """A Contract-4 take names its file only in its private record: the plan reads it from there, also once the file is
+    already in the trash (an interrupted delete), through the real PrivateOperations."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.api = load_repository_plugin_api()
+
+    def test_the_record_names_the_published_file_without_reading_it(self) -> None:
+        from tests.backend.test_r128_fresh_profile_key import _ready_take
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        output = base / "output"
+        output.mkdir()
+        ops = self.api.PrivateOperations(hermes_home=base / "hermes-home")
+        row = _ready_take(ops, output, client="cr-delete", studio="studio:" + "c" * 32, data=b"contract four take")
+        row.state, row.row_contract = "ready", 4
+        digest = hashlib.sha256(b"contract four take").hexdigest()
+        with mock.patch.object(self.api, "_private_ops", return_value=ops):
+            self.assertEqual(self.api._take_delete_main(row), (output / "take.mp4", digest, len(b"contract four take")))
+            (output / "take.mp4").rename(base / "take-in-trash.mp4")
+            self.assertEqual(self.api._take_delete_main(row), (output / "take.mp4", digest, len(b"contract four take")))
+            with self.assertRaises(self.api.PrivateOperationError):
+                ops.saved_path_for_receipt(ops.load_for_job(row))  # the verifying read refuses a missing file
+
+
+if __name__ == "__main__":
+    unittest.main()

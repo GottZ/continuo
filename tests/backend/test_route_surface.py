@@ -186,6 +186,9 @@ def test_route_surface_matches_c599f7f():
         # Control catalog (GEM-245, lane l130-catalog): studio.controls/1, every control value of Video, Image, Audio and
         # Cut with its graph input, route field and tool argument; agent tool continuo_controls. Read-only.
         ['POST', '/generation/controls'],
+        # Delete a take (the Video take strip, Media): what it would do, the artist's delete once the page moved the
+        # take's files to the OS trash, and the removed ids of a scope. No agent tool: the artist's decision.
+        ['POST', '/takes/delete/plan'], ['POST', '/takes/delete'], ['POST', '/takes/removed'],
     ]
     assert all(pair not in expected for pair in additions)
     assert actual == sorted(expected + additions)
@@ -1125,7 +1128,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Wave-1 integration (lane130/int): catalog +18 and video +10 on 2053 add up. 2053 -> 2081.
     # Release 1.2.7: PR #22 (audio effects, 2053 -> 2073) and wave 1 (2053 -> 2081) on one head: 2053 + 20 + 28 = 2101.
     # Sample rollback on POSIX: +1 in projects/sample_1.py (_SAMPLE_TOMBSTONE_NAME). 2101 -> 2102.
-    assert len(declarations) == 2102
+    # Delete a take: +55 generation/take_delete_1.py (its imports, the removed-mark store, the plan with its check file,
+    # the two routes and the removed-ids route, and the wrappers that leave a removed take out of the Jobs list, the Media
+    # feed, the take resolver and the comparison file lookup). No existing declaration changed. 2102 -> 2157.
+    assert len(declarations) == 2157
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1582,8 +1588,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Release 1.2.7: PR #22 and wave 1 on one head; 00aeffbd.. / 62b0633b.. -> 6e1280f1..
     # Sample rollback on POSIX: +1 in projects/sample_1.py (_SAMPLE_TOMBSTONE_NAME); body changed _sample_owned (the
     # stores' own tombstones of a failed build go with it). 2101 -> 2102; 6e1280f1.. -> 8e5d4cd0..
+    # Delete a take: +55 in generation/take_delete_1.py; body changed generation/h3_lineage_1.py h3_take_lineage (a deleted
+    # take is neither offered for a continuation nor named in a lineage). 2102 -> 2157; 8e5d4cd0.. -> 0c0be522..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '8e5d4cd003697729f26035b3406f0df28ccc366de88b40f8129c4f4deb52eb89'
+        '0c0be52290825109b979c7a9d72cdd99f758236e51cc6b55645f714bcd195bd9'
     )
 
 
