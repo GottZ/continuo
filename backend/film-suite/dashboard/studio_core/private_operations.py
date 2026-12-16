@@ -1299,6 +1299,13 @@ class PrivateOperations:
                 raise PrivateOperationError("ready private record is unavailable")
             return str(state.destination), str(payload.get("output_sha256")), int(payload.get("output_bytes"))
 
+    def destination_of(self, op: OperationHandle) -> str:
+        """The path a record chose for its take, in any phase, without touching the file: deleting a take checks
+        whether another take's record names the same file."""
+        if not isinstance(op, OperationHandle) or op._state.owner is not self:
+            raise PrivateOperationError("private operation handle is invalid")
+        return str(op._state.destination)
+
     def sweep(self, *, now: float | None = None, row_exists: Callable[[dict[str, Any]], bool] | None = None) -> int:
         return self.sweep_orphan_reservations(now=now, row_exists=row_exists)
 

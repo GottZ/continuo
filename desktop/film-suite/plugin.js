@@ -101035,10 +101035,13 @@ function usedLines(used, labels) {
   const name2 = (item) => labels[item.take_id] || item.label || "Take";
   return [
     ...(used.cuts || []).map((cut2, i2) => ({ key: "cut:" + i2, text: `In the cut “${cut2.name}” · ${plural4(cut2.clips, "clip", "clips")}`, cut: true })),
+    ...(used.slots || []).map((slot, i2) => ({ key: "slot:" + i2, text: `One of the takes of “${slot}” in Cut (Swap take)`, cut: true })),
     used.made_from_it && used.made_from_it.length ? { key: "made", text: `Made from it: ${used.made_from_it.map(name2).join(", ")} (they stay)` } : null,
     used.comparisons ? { key: "cmp", text: `In ${plural4(used.comparisons, "comparison", "comparisons")}${used.decided ? ` · ${used.decided} decided` : ""} (kept as history)` } : null,
     ...(used.references || []).map((ref, i2) => ({ key: "ref:" + i2, text: `Named ${ref}` })),
-    ...(used.chains || []).map((chain, i2) => ({ key: "chain:" + i2, text: `In the shot chain “${chain}”` }))
+    ...(used.chains || []).map((chain, i2) => ({ key: "chain:" + i2, text: `In the shot chain “${chain}”` })),
+    // What could not be looked at is said as it is (a project whose cuts could not be read).
+    ...(used.unchecked || []).map((fact, i2) => ({ key: "unchecked:" + i2, text: `Not checked: ${fact}`, unchecked: true }))
   ].filter(Boolean);
 }
 function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = null }) {
@@ -101139,12 +101142,12 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
           // The take file by its name (the project's naming rule, the artist's words); its two companions by what they are.
           ...file.role === "take" ? { "data-user-text": "1", title: file.path } : {},
           children: `${FILE_ROLE[file.role] || file.name} · ${file.present ? formatBytes(file.bytes) || "1 KB" : "already gone"}`
-        }, file.role + ":" + file.name)) : [jsx109("p", { className: "ftd-row ftd-m", children: "No files" }, "none")],
+        }, file.role + ":" + file.name)) : plan.path_reused ? [jsx109("p", { className: "ftd-row ftd-m", "data-testid": "take-delete-reused", children: "The file under its name belongs to a newer take and stays" }, "reused")] : [jsx109("p", { className: "ftd-row ftd-m", children: "No files" }, "none")],
         plan.engine_copy ? jsx109("p", { className: "ftd-row ftd-m", "data-testid": "take-delete-engine", children: "The engine keeps its own copy in its output folder" }, "e") : null
       ] }, "files") : null,
       !left && lines.length ? jsxs90("div", { className: "ftd-sec", "data-testid": "take-delete-used", children: [
         jsx109("p", { className: "ftd-h", children: "Used" }, "h"),
-        ...lines.map((line) => jsx109("p", { className: "ftd-row", "data-cut": line.cut ? "true" : void 0, children: line.text }, line.key))
+        ...lines.map((line) => jsx109("p", { className: line.unchecked ? "ftd-row ftd-m" : "ftd-row", "data-cut": line.cut ? "true" : void 0, "data-unchecked": line.unchecked ? "true" : void 0, children: line.text }, line.key))
       ] }, "used") : null,
       !left && plan && !plan.ok ? jsx109("p", { className: "ftd-why", role: "alert", "data-testid": "take-delete-why", children: plan.message }, "np") : null,
       !left && blocked ? jsx109("p", { className: "ftd-why", role: "alert", "data-testid": "take-delete-why", "data-code": blocked.reason_code, children: blocked.message }, "blk") : null,

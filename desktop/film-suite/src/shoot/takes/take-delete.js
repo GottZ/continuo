@@ -105,10 +105,13 @@ function usedLines(used, labels) {
   const name = item => labels[item.take_id] || item.label || 'Take'
   return [
     ...(used.cuts || []).map((cut, i) => ({ key: 'cut:' + i, text: `In the cut “${cut.name}” · ${plural(cut.clips, 'clip', 'clips')}`, cut: true })),
+    ...(used.slots || []).map((slot, i) => ({ key: 'slot:' + i, text: `One of the takes of “${slot}” in Cut (Swap take)`, cut: true })),
     used.made_from_it && used.made_from_it.length ? { key: 'made', text: `Made from it: ${used.made_from_it.map(name).join(', ')} (they stay)` } : null,
     used.comparisons ? { key: 'cmp', text: `In ${plural(used.comparisons, 'comparison', 'comparisons')}${used.decided ? ` · ${used.decided} decided` : ''} (kept as history)` } : null,
     ...(used.references || []).map((ref, i) => ({ key: 'ref:' + i, text: `Named ${ref}` })),
-    ...(used.chains || []).map((chain, i) => ({ key: 'chain:' + i, text: `In the shot chain “${chain}”` }))
+    ...(used.chains || []).map((chain, i) => ({ key: 'chain:' + i, text: `In the shot chain “${chain}”` })),
+    // What could not be looked at is said as it is (a project whose cuts could not be read).
+    ...(used.unchecked || []).map((fact, i) => ({ key: 'unchecked:' + i, text: `Not checked: ${fact}`, unchecked: true }))
   ].filter(Boolean)
 }
 
@@ -175,12 +178,15 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
         ...(files.length ? files.map(file => jsx('p', { className: 'ftd-row', 'data-testid': 'take-delete-file', 'data-role': file.role, 'data-present': file.present ? 'true' : 'false',
           // The take file by its name (the project's naming rule, the artist's words); its two companions by what they are.
           ...(file.role === 'take' ? { 'data-user-text': '1', title: file.path } : {}),
-          children: `${FILE_ROLE[file.role] || file.name} · ${file.present ? formatBytes(file.bytes) || '1 KB' : 'already gone'}` }, file.role + ':' + file.name)) : [jsx('p', { className: 'ftd-row ftd-m', children: 'No files' }, 'none')]),
+          children: `${FILE_ROLE[file.role] || file.name} · ${file.present ? formatBytes(file.bytes) || '1 KB' : 'already gone'}` }, file.role + ':' + file.name))
+          // An earlier delete moved this take's file and stopped; a newer take now has a file under the same name.
+          : plan.path_reused ? [jsx('p', { className: 'ftd-row ftd-m', 'data-testid': 'take-delete-reused', children: 'The file under its name belongs to a newer take and stays' }, 'reused')]
+          : [jsx('p', { className: 'ftd-row ftd-m', children: 'No files' }, 'none')]),
         plan.engine_copy ? jsx('p', { className: 'ftd-row ftd-m', 'data-testid': 'take-delete-engine', children: 'The engine keeps its own copy in its output folder' }, 'e') : null
       ] }, 'files') : null,
       !left && lines.length ? jsxs('div', { className: 'ftd-sec', 'data-testid': 'take-delete-used', children: [
         jsx('p', { className: 'ftd-h', children: 'Used' }, 'h'),
-        ...lines.map(line => jsx('p', { className: 'ftd-row', 'data-cut': line.cut ? 'true' : undefined, children: line.text }, line.key))
+        ...lines.map(line => jsx('p', { className: line.unchecked ? 'ftd-row ftd-m' : 'ftd-row', 'data-cut': line.cut ? 'true' : undefined, 'data-unchecked': line.unchecked ? 'true' : undefined, children: line.text }, line.key))
       ] }, 'used') : null,
       !left && plan && !plan.ok ? jsx('p', { className: 'ftd-why', role: 'alert', 'data-testid': 'take-delete-why', children: plan.message }, 'np') : null,
       !left && blocked ? jsx('p', { className: 'ftd-why', role: 'alert', 'data-testid': 'take-delete-why', 'data-code': blocked.reason_code, children: blocked.message }, 'blk') : null,

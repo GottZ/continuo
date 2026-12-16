@@ -1131,7 +1131,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Delete a take: +55 generation/take_delete_1.py (its imports, the removed-mark store, the plan with its check file,
     # the two routes and the removed-ids route, and the wrappers that leave a removed take out of the Jobs list, the Media
     # feed, the take resolver and the comparison file lookup). No existing declaration changed. 2102 -> 2157.
-    assert len(declarations) == 2157
+    # Delete a take after the independent review: +12 generation/take_delete_1.py (the check file's exact name and text,
+    # the bound on known projects, the path key, the ledger read across scopes, the other takes at the same path, the
+    # request mentions, the cut and slot use). 2157 -> 2169.
+    assert len(declarations) == 2169
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1590,8 +1593,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # stores' own tombstones of a failed build go with it). 2101 -> 2102; 6e1280f1.. -> 8e5d4cd0..
     # Delete a take: +55 in generation/take_delete_1.py; body changed generation/h3_lineage_1.py h3_take_lineage (a deleted
     # take is neither offered for a continuation nor named in a lineage). 2102 -> 2157; 8e5d4cd0.. -> 0c0be522..
+    # After the independent review: +12 in generation/take_delete_1.py; body changed there _take_probe_sweep,
+    # _take_delete_files, _take_delete_usage, _take_delete_plan. 2157 -> 2169; 0c0be522.. -> ef96d58c..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '0c0be52290825109b979c7a9d72cdd99f758236e51cc6b55645f714bcd195bd9'
+        'ef96d58c33f49f91448e896650499c06fd034bf78026b2e77f83e278873caedb'
     )
 
 

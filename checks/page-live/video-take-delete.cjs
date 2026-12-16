@@ -12,6 +12,9 @@ const MC = require('../lib/media-col.cjs')
 //  e) nothing is moved when the host has no trash, when the page does not see the backend's folder (the backend's
 //     check file is not there: another computer with a copy of the project), when a file is not the one the backend
 //     measured (other modification time), or when the folder is not granted (then "Allow access…" grants it);
+//  e2) a take among a shot's alternatives in Cut (Swap take) is refused, and what could not be checked is said;
+//  e3) after an earlier delete stopped, a newer take has a file under the same name: that file is never offered, Delete
+//      only records the take (no trash call);
 //  f) a running take's menu shows Delete disabled with its reason;
 //  g) Media: the column's item menu and the library's (Shift+F10) offer "Delete…" for a generated take.
 // The backend is the fake below (routes/generation/take_delete_1.py's answers); the disk is the fixture's.
@@ -28,7 +31,7 @@ module.exports = PL => async () => {
   await page.evaluate(() => {
     window.__fake.shootJobs = {}; window.__fake.shootSubmits = []; window.__fake.shootHold = false
     const base = window.fakeRest
-    const R = window.__vtd = { removed: [], plans: [], deletes: [], inCut: {}, disk: {}, trashed: [], skew: 0 }
+    const R = window.__vtd = { removed: [], plans: [], deletes: [], inCut: {}, inSlot: {}, reused: {}, unchecked: [], disk: {}, trashed: [], skew: 0 }
     const stem = id => 'C:/clips/' + id.slice(7, 15)
     window.__grants = [{ id: 'grant-clips', name: 'clips', path: 'C:/clips' }]
     window.hermesDesktop.statFile = async p => (R.disk[p] ? { size: R.disk[p].size, mtimeMs: R.disk[p].mtimeMs + R.skew } : null)
@@ -42,13 +45,14 @@ module.exports = PL => async () => {
         if (R.removed.includes(b.take_id)) return { ok: false, reason_code: 'take_removed', message: 'The take is already deleted.' }
         const j = window.__fake.shootJobs[b.take_id]
         const state = !j ? 'failed' : j.state === 'done' ? 'done' : j.state === 'failed' ? 'failed' : 'running'
-        const used = { cuts: R.inCut[b.take_id] ? [{ name: 'Main cut', clips: 1 }] : [], comparisons: 0, decided: 0, references: [], chains: [], made_from_it: [], running_from_it: 0 }
+        const used = { cuts: R.inCut[b.take_id] ? [{ name: 'Main cut', clips: 1 }] : [], slots: R.inSlot[b.take_id] ? ['Shot 1'] : [], comparisons: 0, decided: 0,
+          references: [], chains: [], made_from_it: [], running_from_it: 0, unchecked: R.unchecked.slice() }
         if (state === 'running') return { ok: true, take_id: b.take_id, state, files: [], folder: null, engine_copy: null, used: null, blocked: { reason_code: 'take_running', message: 'The take is still running.' } }
-        const files = state === 'done' ? [[stem(b.take_id) + '.mp4', 'take'], [stem(b.take_id) + '.flux3.json', 'recipe']].map(([path, role]) => ({
+        const files = state === 'done' && !R.reused[b.take_id] ? [[stem(b.take_id) + '.mp4', 'take'], [stem(b.take_id) + '.flux3.json', 'recipe']].map(([path, role]) => ({
           path, name: path.split('/').pop(), role, present: Boolean(R.disk[path]), bytes: R.disk[path] ? R.disk[path].size : null, mtime_ms: R.disk[path] ? R.disk[path].mtimeMs : null })) : []
         // The backend's check file beside the take (routes/generation/take_delete_1.py _take_delete_probe): this page sees it
         // unless R.elsewhere (a copy of the project on another computer: the file is not there).
-        const blocked = used.cuts.length ? { reason_code: 'take_in_cut', message: 'The take is used in a cut.' } : null
+        const blocked = used.cuts.length || used.slots.length ? { reason_code: 'take_in_cut', message: 'The take is used in a cut.' } : null
         let probe = null
         if (!blocked && files.some(f => f.present)) {
           R.probes = (R.probes || 0) + 1
@@ -56,11 +60,12 @@ module.exports = PL => async () => {
           R.texts = R.texts || {}
           if (!R.elsewhere) R.texts[probe.path] = probe.nonce
         }
-        return { ok: true, owner_scope: b.owner_scope, take_id: b.take_id, state, label: 'Take', files, folder: 'C:/clips', probe, engine_copy: files.length ? 'comfyui' : null, used, blocked }
+        return { ok: true, owner_scope: b.owner_scope, take_id: b.take_id, state, label: 'Take', files, folder: 'C:/clips', path_reused: Boolean(R.reused[b.take_id]), probe,
+          engine_copy: files.length ? 'comfyui' : null, used, blocked }
       }
       if (url === '/takes/delete') {
         R.deletes.push(JSON.parse(JSON.stringify(b)))
-        if (R.disk[stem(b.take_id) + '.mp4']) return { ok: false, reason_code: 'files_present', message: "The take's file is still in place; nothing was recorded." }
+        if (R.disk[stem(b.take_id) + '.mp4'] && !R.reused[b.take_id]) return { ok: false, reason_code: 'files_present', message: "The take's file is still in place; nothing was recorded." }
         if (!R.removed.includes(b.take_id)) R.removed.push(b.take_id)
         return { ok: true, owner_scope: b.owner_scope, take_id: b.take_id, removed: true, left: [] }
       }
@@ -200,6 +205,25 @@ module.exports = PL => async () => {
     `${at} e: a file that is not the one the backend measured is never moved ${JSON.stringify(e2)}`)
   PL.step(Boolean(e3 && e3.code === 'no_access' && e3.allow && e3.yesOff && e4 && !e4.yesOff) && eCalls.trash === 2 && eCalls.deletes === 2 && eCalls.disk === 2,
     `${at} e: without access to the folder Delete waits; "Allow access…" grants it through the app's picker; nothing moved meanwhile ${JSON.stringify({ e3, e4, eCalls })}`)
+
+  // e2) One of a shot's takes in Cut (Swap take), and a project whose cuts could not be read.
+  await page.evaluate(id => { window.__vtd.inSlot[id] = true; window.__vtd.unchecked = ['The cuts of 1 project could not be read.'] }, T2)
+  const e6 = await tryOpen()
+  await close()
+  await page.evaluate(id => { delete window.__vtd.inSlot[id]; window.__vtd.unchecked = [] }, T2)
+  PL.step(Boolean(e6 && e6.code === 'take_in_cut' && e6.yesOff && e6.used.includes('One of the takes of “Shot 1” in Cut (Swap take)') && e6.used.includes('Not checked: The cuts of 1 project could not be read.')),
+    `${at} e2: one of a shot's takes in Cut is refused, and what could not be checked is said ${JSON.stringify(e6)}`)
+  // e3) A newer take has a file under the same name: it is never offered; Delete only records Take 2.
+  await page.evaluate(id => { window.__vtd.reused[id] = true }, T2)
+  const e7 = await tryOpen()
+  const e7Text = await page.evaluate(() => (document.querySelector('[data-testid="take-delete-reused"]') || {}).textContent || '')
+  const trashBefore = await page.evaluate(() => window.__fileTrash.length)
+  await page.click('[data-testid="take-delete-yes"]').catch(() => {})
+  await page.waitForFunction(id => !document.querySelector(`[data-testid="fsh-take"][data-job-id="${id}"]`), T2, { timeout: 8000 }).catch(() => {})
+  const e7Calls = await page.evaluate(() => ({ trash: window.__fileTrash.length, last: window.__vtd.deletes[window.__vtd.deletes.length - 1] }))
+  PL.step(Boolean(e7 && e7.files.length === 0 && !e7.yesOff && e7Text === 'The file under its name belongs to a newer take and stays') && e7Calls.trash === trashBefore
+    && e7Calls.last && e7Calls.last.take_id === T2 && e7Calls.last.trashed.length === 0,
+    `${at} e3: a file under the name of a newer take is never offered; Delete only records the take ${JSON.stringify({ e7, e7Text, e7Calls })}`)
 
   // f) A running take: Delete is shown disabled with its reason.
   await page.evaluate(() => { window.__fake.shootHold = true })

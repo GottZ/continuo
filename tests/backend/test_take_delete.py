@@ -19,6 +19,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -68,6 +69,20 @@ class _Ledger:
     def list_recent(self, *, project_id, limit=50):
         return [row for row in self.rows.values() if row.project_id == project_id][:limit]
 
+    def all_records(self):
+        """Every row of every scope (a stand-in ledger has no SQL connection)."""
+        return list(self.rows.values())
+
+
+class _Recents:
+    """The recent-projects registry: project id, name and folder of each known project."""
+
+    def __init__(self) -> None:
+        self.entries: list[dict] = []
+
+    def _read_entries(self):
+        return list(self.entries), None
+
 
 class _ProjectStore:
     def __init__(self) -> None:
@@ -105,12 +120,16 @@ class TakeDeleteTests(unittest.TestCase):
         self.timeline = {"timelines": [{"id": "tl-1", "name": "Main cut", "tracks": [{"id": "v1", "items": []}]}]}
         self.store = _ProjectStore()
         self.reviews = _Reviews()
+        self.recents = _Recents()
+        self.other_cuts: dict[str, dict] = {}
         patches = [
             mock.patch.object(self.api, "_comfy_store", return_value=self.ledger),
             mock.patch.object(self.api, "_recent_directory", return_value=str(self.project)),
             mock.patch.object(self.api, "_project_output_dir", side_effect=lambda directory, project_id, create=False: Path(directory) / "output"),
             mock.patch.object(self.api, "_project_store_factory", return_value=self.store),
-            mock.patch.object(self.api, "_timeline_current", side_effect=lambda store, directory, project_id: (1, self.timeline)),
+            mock.patch.object(self.api, "_timeline_current", side_effect=lambda store, directory, project_id: (1, self.timeline if project_id == PROJECT_ID else self.other_cut(project_id))),
+            mock.patch.object(self.api, "_recent_project_store_factory", return_value=self.recents),
+            mock.patch.object(self.api, "_vq_read", return_value=[]),
             mock.patch.object(self.api, "_review_store", return_value=self.reviews),
             mock.patch.object(self.api, "_h3_facts_root", return_value=self.root / "facts"),
             mock.patch.dict(os.environ, {"HERMES_HOME": str(self.root / "hermes-home"), "LOCALAPPDATA": str(self.root / "la")}),
@@ -123,6 +142,12 @@ class TakeDeleteTests(unittest.TestCase):
         digest = hashlib.sha256(self.take.read_bytes()).hexdigest()
         (self.output / "harbour_0001.flux3.json").write_text(json.dumps({"schema": "studio.recipe/1", "job_id": TAKE}), encoding="utf-8")
         self.ledger.rows[TAKE] = _row(TAKE, self.take, sha256=digest)
+
+    def other_cut(self, project_id: str) -> dict:
+        cut = self.other_cuts.get(project_id)
+        if isinstance(cut, Exception):
+            raise cut
+        return cut or {"timelines": [], "slots": []}
 
     def post(self, path: str, body: dict, *, hermes: bool = False) -> dict:
         app = FastAPI()
@@ -362,6 +387,90 @@ class TakeDeleteTests(unittest.TestCase):
             self.assertEqual(self.api._takes_removed(SCOPE), set())
             self.assertFalse(self.api._take_removed(TAKE, SCOPE))
 
+    # --- After the independent review ------------------------------------------------------------------------------
+
+    def test_a_newer_take_at_the_same_path_gets_its_file_kept_and_only_the_record_is_finished(self) -> None:
+        # An earlier run moved the take's files to the trash and stopped before the record; a newer take then got the
+        # same name and the same bytes (fixed seed). Its files are never offered; Delete again only records the take.
+        digest = hashlib.sha256(self.take.read_bytes()).hexdigest()
+        self.to_trash("harbour_0001.mp4", "harbour_0001.flux3.json")
+        self.take.write_bytes(b"take one picture bytes")
+        newer = _row(OTHER, self.take, sha256=digest)
+        newer.created_at = 2_000.0
+        self.ledger.rows[OTHER] = newer
+        plan = self.plan()
+        self.assertEqual((plan["blocked"], plan["files"], plan["path_reused"], plan["probe"]), (None, [], True, None))
+        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertTrue(answer["ok"], answer)
+        self.assertTrue(self.take.exists())
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [TAKE])
+
+    def test_another_record_naming_the_same_file_blocks_the_delete(self) -> None:
+        # Another, older take of any scope whose record names this very file (the way the file system compares names).
+        digest = hashlib.sha256(self.take.read_bytes()).hexdigest()
+        other = _row(OTHER, self.output / "HARBOUR_0001.MP4", sha256=digest, project_id=None)
+        other.created_at = 500.0
+        self.ledger.rows[OTHER] = other
+        with mock.patch.object(self.api.os.path, "normcase", side_effect=lambda value: str(value).lower()):
+            plan = self.plan()
+        self.assertEqual((plan["blocked"]["reason_code"], plan["files"]), ("file_shared", []))
+        self.assertEqual(plan["blocked"]["message"], "Another take's record names the same file.")
+        # A deleted take's record does not count.
+        self.api._take_removal_write("film_owner:scratch", OTHER, [], [])
+        with mock.patch.object(self.api.os.path, "normcase", side_effect=lambda value: str(value).lower()):
+            self.assertIsNone(self.plan()["blocked"])
+
+    def test_the_sweep_only_removes_its_own_hex_names_with_hex_content(self) -> None:
+        old = time.time() - 120
+        notes = self.output / ".continuo-check-Meine Notiz 2026.tmp"
+        notes.write_text("x" * 32, encoding="ascii")
+        words = self.output / (self.api._TAKE_PROBE_PREFIX + "0123456789abcdef.tmp")
+        words.write_text("not a nonce, thirty-two letters!", encoding="ascii")
+        ours = self.output / (self.api._TAKE_PROBE_PREFIX + "fedcba9876543210.tmp")
+        ours.write_text("0123456789abcdef0123456789abcdef", encoding="ascii")
+        for path in (notes, words, ours):
+            os.utime(path, (old, old))
+        plan = self.plan()
+        self.assertEqual((notes.exists(), words.exists(), ours.exists()), (True, True, False))
+        self.api._take_probe_remove(Path(plan["probe"]["path"]), plan["probe"]["nonce"])
+
+    def test_a_take_among_a_shot_slots_alternatives_counts_as_used(self) -> None:
+        self.timeline["slots"] = [{"id": "s1", "name": "Shot 1", "shot_id": "sh1", "takes": [TAKE, OTHER], "selected": OTHER}]
+        plan = self.plan()
+        self.assertEqual((plan["blocked"]["reason_code"], plan["used"]["slots"]), ("take_in_cut", ["Shot 1"]))
+
+    def test_a_continuation_naming_the_file_by_path_counts_while_it_runs(self) -> None:
+        self.ledger.rows[OTHER] = _row(OTHER, None, state="running", args={"source": {"path": str(self.take)}})
+        self.assertEqual(self.plan()["blocked"]["reason_code"], "take_in_use")
+
+    def test_a_running_take_beyond_the_recent_window_is_seen(self) -> None:
+        self.ledger.rows[OTHER] = _row(OTHER, None, state="queued", project_id="prj_" + "b" * 32, args={"source_job": TAKE})
+        with mock.patch.object(self.ledger, "list_recent", return_value=[]):
+            self.assertEqual(self.plan()["blocked"]["reason_code"], "take_in_use")
+
+    def test_a_take_waiting_in_the_video_line_counts(self) -> None:
+        line = [{"studio_job_id": OTHER, "state": "waiting", "request_json": json.dumps({"args": {"prepend_from": str(self.take)}})}]
+        with mock.patch.object(self.api, "_vq_read", return_value=line):
+            self.assertEqual(self.plan()["blocked"]["reason_code"], "take_in_use")
+
+    def test_loose_work_footage_in_a_known_projects_cut_counts_and_unread_projects_are_named(self) -> None:
+        downloads = self.root / "Downloads"
+        downloads.mkdir()
+        video = downloads / "video.mp4"
+        video.write_bytes(b"loose take bytes")
+        digest = hashlib.sha256(video.read_bytes()).hexdigest()
+        self.ledger.rows[OTHER] = _row(OTHER, video, sha256=digest, project_id=None)
+        other_project = "prj_" + "c" * 32
+        self.recents.entries = [{"project_id": other_project, "name": "Ferry film", "directory": str(self.root / "Ferry film")},
+                                {"project_id": "prj_" + "d" * 32, "name": "Locked film", "directory": str(self.root / "Locked film")}]
+        self.other_cuts[other_project] = {"timelines": [{"id": "t", "name": "Rough cut", "tracks": [{"id": "v1", "items": [
+            {"type": "clip", "id": "c1", "source": {"kind": "media", "ref": "file:" + digest}}]}]}], "slots": []}
+        self.other_cuts["prj_" + "d" * 32] = OSError("locked")
+        plan = self.post("/takes/delete/plan", {"owner_scope": "film_owner:scratch", "take_id": OTHER})
+        self.assertEqual(plan["blocked"]["reason_code"], "take_in_cut")
+        self.assertEqual(plan["used"]["cuts"], [{"name": "Ferry film › Rough cut", "clips": 1}])
+        self.assertEqual(plan["used"]["unchecked"], ["The cuts of 1 project could not be read."])
+
 
 class TakeDeleteContract4Tests(unittest.TestCase):
     """A Contract-4 take names its file only in its private record: the plan reads it from there, also once the file is
@@ -389,6 +498,28 @@ class TakeDeleteContract4Tests(unittest.TestCase):
             self.assertEqual(self.api._take_delete_main(row), (output / "take.mp4", digest, len(b"contract four take")))
             with self.assertRaises(self.api.PrivateOperationError):
                 ops.saved_path_for_receipt(ops.load_for_job(row))  # the verifying read refuses a missing file
+
+    def test_a_newer_contract_4_take_at_the_same_path_is_found_by_its_record(self) -> None:
+        from tests.backend.test_r128_fresh_profile_key import _ready_take
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        output = base / "output"
+        output.mkdir()
+        ops = self.api.PrivateOperations(hermes_home=base / "hermes-home")
+        first = _ready_take(ops, output, client="cr-first", studio="studio:" + "c" * 32, data=b"same bytes")
+        (output / "take.mp4").rename(base / "in-trash.mp4")  # an interrupted delete moved it; the name is free again
+        second = _ready_take(ops, output, client="cr-second", studio="studio:" + "d" * 32, data=b"same bytes")
+        rows = {}
+        for row, at in ((first, 1_000.0), (second, 2_000.0)):
+            row.state, row.row_contract, row.created_at, row.published_path, row.request = "ready", 4, at, None, {}
+            rows[row.studio_job_id] = row
+        ledger = SimpleNamespace(path=base / "ledger" / "generation-jobs.sqlite3", all_records=lambda: list(rows.values()),
+                                 get_record=lambda job_id: rows[job_id])
+        with mock.patch.object(self.api, "_private_ops", return_value=ops), mock.patch.object(self.api, "_comfy_store", return_value=ledger):
+            owners = self.api._take_delete_path_owners(first.studio_job_id, output / "take.mp4")
+        self.assertEqual([(row.studio_job_id, known) for row, known in owners], [(second.studio_job_id, True)])
 
 
 if __name__ == "__main__":

@@ -5,11 +5,14 @@ import hashlib
 import json
 import os
 import secrets
+import re
 import stat
+import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 # --- Delete a take (Video take strip, Media: right click > Delete...) ---------------------------------------------
@@ -43,6 +46,9 @@ _TAKE_DELETE_LOCK = threading.Lock()
 _TAKE_DELETE_ACTIVE = ("submitting", "queued", "running")
 _TAKE_DELETE_DERIVED_WINDOW = 200
 _TAKE_PROBE_PREFIX = ".continuo-check-"
+_TAKE_PROBE_NAME = re.compile(r"^\.continuo-check-[0-9a-f]{16}\.tmp$")
+_TAKE_PROBE_TEXT = re.compile(r"^[0-9a-f]{32}$")
+_TAKE_DELETE_PROJECTS_MAX = 50  # known projects whose cuts are read for the take's bytes as footage
 _TAKE_PROBE_SECONDS = 30.0
 
 
@@ -169,6 +175,93 @@ def _take_removal_write(owner_scope: str, take_id: str, trashed: list[str], left
             raise
 
 
+# --- The ledger beyond one scope: other takes at the same path, work in flight ---------------------------------------
+
+def _take_path_key(path: Any) -> str:
+    """A path as the file system compares it: case-insensitive on Windows (normcase) and on macOS' default volumes."""
+    key = os.path.normcase(os.path.abspath(str(path)))
+    return key.casefold() if sys.platform == "darwin" else key
+
+
+_TAKE_DELETE_ROW_FIELDS = ("studio_job_id", "client_request_id", "provider_id", "target_id", "destination_identity",
+                           "requested_basename", "request_hash", "project_id", "row_contract", "published_path", "state",
+                           "created_at")
+
+
+def _take_delete_ledger(where: str, params: tuple[Any, ...], keep: Any, *, fields: tuple[str, ...] = _TAKE_DELETE_ROW_FIELDS) -> list[Any]:
+    """Rows of the whole ledger (every scope, both contracts) as plain fields, read-only; ``keep`` is the same filter in
+    Python. A row is never validated as a whole here, so one unreadable row never hides the others."""
+    store = _comfy_store()
+    connector = getattr(store, "_connect", None)
+    if callable(connector):
+        connection = connector()
+        try:
+            cursor = connection.execute(f"SELECT {', '.join(fields)} FROM studio_jobs WHERE {where}", params)
+            names = [column[0] for column in cursor.description]
+            rows = [SimpleNamespace(**dict(zip(names, values))) for values in cursor.fetchall()]
+        finally:
+            connection.close()
+    else:  # a stand-in ledger without SQL
+        rows = list(store.all_records())
+    return [row for row in rows if keep(row)]
+
+
+def _take_delete_path_owners(take_id: str, path: Path) -> list[tuple[Any, bool]]:
+    """Other takes, not deleted, whose file is at this path: (row, path known). A Contract-3 row names its file; a
+    Contract-4 row whose requested name can lead to this name is read from its private record (an unreadable one is a
+    possible owner). Only rows that published a file or still may (ready, or in flight)."""
+    key, name_key = _take_path_key(path), _take_path_key(path.name)
+
+    def candidate(row: Any) -> bool:
+        if row.studio_job_id == take_id or row.state not in ("ready",) + _TAKE_DELETE_ACTIVE:
+            return False
+        if getattr(row, "row_contract", None) == 4:
+            stem, suffix = os.path.splitext(str(getattr(row, "requested_basename", "") or ""))
+            return any(_take_path_key(stem + (f"-{index}" if index else "") + suffix) == name_key for index in range(50))
+        published = getattr(row, "published_path", None)
+        return isinstance(published, str) and bool(published) and _take_path_key(published) == key
+
+    owners: list[tuple[Any, bool]] = []
+    for light in _take_delete_ledger("studio_job_id != ? AND state IN ('ready', 'submitting', 'queued', 'running')"
+                                     " AND (published_path IS NOT NULL OR row_contract = 4)", (take_id,), candidate):
+        try:
+            row = _read_ledger_row(light.studio_job_id)
+        except Exception:  # noqa: BLE001 - a row that cannot be read may own the file
+            owners.append((light, False))
+            continue
+        if _take_removed(row.studio_job_id, _take_scope_of(_take_delete_owner(row))):
+            continue
+        if getattr(row, "row_contract", None) == 4:
+            try:
+                ops = _private_ops()
+                if _take_path_key(ops.destination_of(ops.load_for_job(row))) != key:
+                    continue
+            except Exception:  # noqa: BLE001 - its record cannot be read: it may own the file
+                owners.append((row, False))
+                continue
+        owners.append((row, True))
+    return owners
+
+
+def _take_delete_mentions(request_json: Any, take_id: str, path_key: str | None) -> bool:
+    """Whether a request names the take: by its id, or by its file's path (a continuation names its source by path)."""
+    try:
+        value = json.loads(request_json) if isinstance(request_json, str) else request_json
+    except ValueError:
+        return isinstance(request_json, str) and take_id in request_json
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+        elif isinstance(item, str):
+            if item == take_id or (path_key and ("/" in item or "\\" in item) and len(item) < 4096 and _take_path_key(item) == path_key):
+                return True
+    return False
+
+
 # --- The take's own files ------------------------------------------------------------------------------------------
 
 def _take_delete_row(take_id: str) -> Any | None:
@@ -236,29 +329,39 @@ def _take_delete_entry(path: Path, role: str) -> dict[str, Any]:
     return entry
 
 
-def _take_delete_files(take_id: str, row: Any, project_id: str | None) -> tuple[list[dict[str, Any]], str | None, dict[str, str] | None]:
-    """(files, folder, blocked): the take file first, then its recipe and its H3 context, each only when it is this
-    take's own; the folder they may be deleted from; a refusal when a file is not Continuo's own or lies elsewhere."""
+def _take_delete_files(take_id: str, row: Any, project_id: str | None) -> tuple[list[dict[str, Any]], str | None, dict[str, str] | None, bool]:
+    """(files, folder, blocked, reused): the take file first, then its recipe and its H3 context, each only when it is
+    this take's own; the folder they may be deleted from; a refusal when a file is not Continuo's own or lies elsewhere;
+    whether the path now belongs to a newer take (then no file is offered and only the record is finished)."""
     main = _take_delete_main(row)
     if main is None:
-        return [], None, None
+        return [], None, None, False
     path, sha256, size = main
     folder = path.parent
     if project_id is not None:
         directory = _recent_directory(_recent_project_store_factory(), project_id)
         output = Path(_project_output_dir(directory, project_id))
         if not _take_delete_inside(path, output):
-            return [], str(output), {"reason_code": "file_outside_output", "message": "The take's file is outside the project's output folder."}
+            return [], str(output), {"reason_code": "file_outside_output", "message": "The take's file is outside the project's output folder."}, False
         folder = output
+    # Another take, of any scope, whose record names the same file. A newer one got the name after this take's file had
+    # left (an earlier run moved it and stopped before the record): the file there is that take's and stays, and Delete
+    # only finishes this take's record. An older one: two records name one file, nothing is offered.
+    owners = _take_delete_path_owners(take_id, path)
+    if owners:
+        mine = float(getattr(row, "created_at", 0) or 0)
+        if any(known and float(getattr(other, "created_at", 0) or 0) > mine for other, known in owners):
+            return [], str(folder), None, True
+        return [], str(folder), {"reason_code": "file_shared", "message": "Another take's record names the same file."}, False
     try:
         files = [_take_delete_entry(path, "take")]
     except _TakeFolderUnavailable:
-        return [], str(folder), {"reason_code": "folder_unavailable", "message": "The take's folder cannot be reached."}
+        return [], str(folder), {"reason_code": "folder_unavailable", "message": "The take's folder cannot be reached."}, False
     if files[0]["present"]:
         if not _take_delete_inside(path, path.parent) or path.is_symlink() or not path.is_file():
-            return files, str(folder), {"reason_code": "file_link", "message": "The take's file is a link or not a plain file."}
+            return files, str(folder), {"reason_code": "file_link", "message": "The take's file is a link or not a plain file."}, False
         if (size is not None and files[0]["bytes"] != size) or not isinstance(sha256, str) or _take_sha256(path) != sha256:
-            return files, str(folder), {"reason_code": "file_changed", "message": "The take's file changed after Continuo made it."}
+            return files, str(folder), {"reason_code": "file_changed", "message": "The take's file changed after Continuo made it."}, False
     recipe = path.with_suffix(".flux3.json")
     try:
         if recipe.is_file() and not recipe.is_symlink() and _take_delete_inside(recipe, path.parent) and recipe.stat().st_size <= (1 << 20):
@@ -274,7 +377,7 @@ def _take_delete_files(take_id: str, row: Any, project_id: str | None) -> tuple[
             files.append(_take_delete_entry(context, "context"))
     except Exception:  # noqa: BLE001 - an unreadable header pairs with nothing: the file is not this take's
         pass
-    return files, str(folder), None
+    return files, str(folder), None, False
 
 
 # --- The check file: the page reads it back through its grant, so both sides see the same folder ---------------------
@@ -288,20 +391,23 @@ def _take_probe_remove(path: Path, nonce: str) -> None:
 
 
 def _take_probe_sweep(folder: Path) -> None:
-    """Check files a backend that stopped early left behind: only this name pattern and size, older than a minute."""
+    """Check files a backend that stopped early left behind: exactly the names it writes (16 hex characters) holding
+    exactly what it writes (32 hex characters), older than a minute. Any other file is never touched."""
     try:
         names = os.listdir(folder)
     except OSError:
         return
     now = time.time()
     for name in names:
-        if not (name.startswith(_TAKE_PROBE_PREFIX) and name.endswith(".tmp") and len(name) == len(_TAKE_PROBE_PREFIX) + 20):
+        if not _TAKE_PROBE_NAME.fullmatch(name):
             continue
         try:
-            info = (folder / name).lstat()
-            if stat.S_ISREG(info.st_mode) and info.st_size == 32 and now - info.st_mtime > 60:
-                (folder / name).unlink()
-        except OSError:
+            path = folder / name
+            info = path.lstat()
+            if stat.S_ISREG(info.st_mode) and info.st_size == 32 and now - info.st_mtime > 60 \
+                    and _TAKE_PROBE_TEXT.fullmatch(path.read_text(encoding="ascii")):
+                path.unlink()
+        except (OSError, UnicodeError):
             pass
 
 
@@ -329,11 +435,37 @@ def _take_delete_label(row: Any) -> str:
     return _job_label(prompt or getattr(row, "requested_basename", "")) or "Take"
 
 
-def _take_delete_usage(take_id: str, project_id: str | None, sha256: str | None) -> tuple[dict[str, Any], dict[str, str] | None]:
+def _take_delete_cut_use(state: Any, refs: set[str]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Clips of each cut that name one of the refs, and shot slots that hold one among their alternatives (Swap take)."""
+    cuts = []
+    for timeline in state.get("timelines") or ():
+        clips = sum(1 for track in timeline.get("tracks") or () for item in track.get("items") or ()
+                    if item.get("type") == "clip" and (item.get("source") or {}).get("ref") in refs)
+        if clips:
+            cuts.append({"name": timeline.get("name") or "Cut", "clips": clips})
+    slots = [slot.get("name") or "Shot" for slot in state.get("slots") or () if any(ref in refs for ref in slot.get("takes") or ())]
+    return cuts, slots
+
+
+def _take_delete_usage(take_id: str, project_id: str | None, sha256: str | None, path: Path | None = None) -> tuple[dict[str, Any], dict[str, str] | None]:
     # A cut names a take by its id, or its very bytes as footage from a folder (file:<sha256 of the content>).
     refs = {take_id, "file:" + sha256} if isinstance(sha256, str) and sha256 else {take_id}
-    used: dict[str, Any] = {"cuts": [], "comparisons": 0, "decided": 0, "references": [], "chains": [], "made_from_it": [], "running_from_it": 0}
+    used: dict[str, Any] = {"cuts": [], "slots": [], "comparisons": 0, "decided": 0, "references": [], "chains": [], "made_from_it": [],
+                            "running_from_it": 0, "unchecked": []}
     blocked: dict[str, str] | None = None
+    # Work in flight that reads this take, in every scope: a take of the ledger that is still submitting, waiting or
+    # running (an upscale or finish names its source by id, a continuation by its file's path) and a take still waiting
+    # in the video line before the ledger.
+    path_key = _take_path_key(path) if path is not None else None
+    try:
+        active = _take_delete_ledger("state IN ('submitting', 'queued', 'running')", (), lambda row: row.studio_job_id != take_id
+                                     and row.state in _TAKE_DELETE_ACTIVE, fields=("studio_job_id", "state", "request_json"))
+        waiting = [row for row in _vq_read("SELECT * FROM video_line WHERE state IN ('waiting', 'starting')", ())
+                   if row.get("studio_job_id") != take_id]
+    except Exception:  # noqa: BLE001 - work in flight that cannot be read may read this take: never delete blind
+        return used, {"reason_code": "work_unreadable", "message": "The takes in flight cannot be read."}
+    used["running_from_it"] = sum(1 for row in active if _take_delete_mentions(getattr(row, "request_json", None), take_id, path_key)) \
+        + sum(1 for row in waiting if _take_delete_mentions(row.get("request_json"), take_id, path_key))
     rows: list[Any] = []
     try:
         rows = _comfy_store().list_recent(project_id=project_id, limit=_TAKE_DELETE_DERIVED_WINDOW)
@@ -345,18 +477,12 @@ def _take_delete_usage(take_id: str, project_id: str | None, sha256: str | None)
     except Exception:  # noqa: BLE001
         root = None
     for other in rows:
-        if other.studio_job_id == take_id:
+        if other.studio_job_id == take_id or other.state != "ready" or root is None:
             continue
-        if other.state in _TAKE_DELETE_ACTIVE:
-            if take_id in (getattr(other, "request_json", "") or ""):
-                used["running_from_it"] += 1
-            continue
-        facts = None
-        if root is not None and other.state == "ready":
-            try:
-                facts = _h3m_module.read_take_facts(root, other.studio_job_id) or {}
-            except Exception:  # noqa: BLE001
-                facts = {}
+        try:
+            facts = _h3m_module.read_take_facts(root, other.studio_job_id) or {}
+        except Exception:  # noqa: BLE001
+            facts = {}
         if not facts:
             continue
         mctx = facts.get("mctx") if facts.get("mctx_state") == "paired" else None
@@ -365,21 +491,47 @@ def _take_delete_usage(take_id: str, project_id: str | None, sha256: str | None)
             used["made_from_it"].append({"take_id": other.studio_job_id, "label": _take_delete_label(other)})
     if used["running_from_it"]:
         blocked = {"reason_code": "take_in_use", "message": "A take made from this take is still running."}
+    store = _project_store_factory()
+    directory = None
+    if project_id is not None:
+        directory = _recent_directory(_recent_project_store_factory(), project_id)
+        try:
+            _revision, state = _timeline_current(store, directory, project_id)
+            cuts, slots = _take_delete_cut_use(state, refs)
+            used["cuts"] += cuts
+            used["slots"] += slots
+        except Exception:  # noqa: BLE001 - a cut that cannot be read may use the take: never delete blind
+            return used, {"reason_code": "cuts_unreadable", "message": "The project's cuts cannot be read."}
+    # The same bytes as footage in the cuts of the other known projects (a loose take in Downloads, a folder approved in
+    # two projects). Only the recent projects are known here; what could not be read is said, not guessed.
+    if isinstance(sha256, str) and sha256:
+        try:
+            entries, _snapshot = _recent_project_store_factory()._read_entries()
+        except Exception:  # noqa: BLE001
+            entries = None
+        if entries is None:
+            used["unchecked"].append("The list of known projects could not be read.")
+        else:
+            others = [entry for entry in entries if isinstance(entry, dict) and entry.get("project_id") != project_id]
+            unread = 0
+            for entry in others[:_TAKE_DELETE_PROJECTS_MAX]:
+                try:
+                    _revision, state = _timeline_current(store, entry["directory"], entry["project_id"])
+                    cuts, slots = _take_delete_cut_use(state, {"file:" + sha256})
+                except Exception:  # noqa: BLE001 - said below, never guessed
+                    unread += 1
+                    continue
+                name = entry.get("name") or "Project"
+                used["cuts"] += [{"name": f"{name} › {cut['name']}", "clips": cut["clips"]} for cut in cuts]
+                used["slots"] += [f"{name} › {slot}" for slot in slots]
+            if unread:
+                used["unchecked"].append(f"The cuts of {unread} project{'' if unread == 1 else 's'} could not be read.")
+            if len(others) > _TAKE_DELETE_PROJECTS_MAX:
+                used["unchecked"].append(f"The cuts of {len(others) - _TAKE_DELETE_PROJECTS_MAX} older projects were not read.")
+    if used["cuts"] or used["slots"]:
+        blocked = {"reason_code": "take_in_cut", "message": "The take is used in a cut."}
     if project_id is None:
         return used, blocked
-    directory = _recent_directory(_recent_project_store_factory(), project_id)
-    store = _project_store_factory()
-    try:
-        _revision, state = _timeline_current(store, directory, project_id)
-        for timeline in state.get("timelines") or ():
-            clips = sum(1 for track in timeline.get("tracks") or () for item in track.get("items") or ()
-                        if item.get("type") == "clip" and (item.get("source") or {}).get("ref") in refs)
-            if clips:
-                used["cuts"].append({"name": timeline.get("name") or "Cut", "clips": clips})
-    except Exception:  # noqa: BLE001 - a cut that cannot be read may use the take: never delete blind
-        return used, {"reason_code": "cuts_unreadable", "message": "The project's cuts cannot be read."}
-    if used["cuts"]:
-        blocked = {"reason_code": "take_in_cut", "message": "The take is used in a cut."}
     try:
         for record in _review_store().records(project_id):
             if record.get("kind") == "comparison" and take_id in ((record.get("a") or {}).get("id"), (record.get("b") or {}).get("id")):
@@ -417,27 +569,29 @@ def _take_delete_plan(request: TakeDeletePlanRequest, *, probe: bool = True) -> 
     state = _VIDEO_JOB_STATE_VIEW.get(getattr(row, "state", None), "queued") if row is not None else "failed"
     answer: dict[str, Any] = {"ok": True, "reason_code": None, "message": None, "owner_scope": scope, "take_id": take_id,
                               "state": state, "label": _take_delete_label(row) if row is not None else "Take",
-                              "files": [], "folder": None, "probe": None, "engine_copy": None, "used": None, "blocked": None}
+                              "files": [], "folder": None, "path_reused": False, "probe": None, "engine_copy": None, "used": None,
+                              "blocked": None}
     if row is not None and row.state in _TAKE_DELETE_ACTIVE:
         answer["blocked"] = {"reason_code": "take_running", "message": "The take is still running."}
         return answer
     try:
-        files, folder, blocked = _take_delete_files(take_id, row, project_id)
+        files, folder, blocked, reused = _take_delete_files(take_id, row, project_id)
     except Exception:  # noqa: BLE001 - a record or folder that cannot be read: nothing is offered
         return _take_delete_refusal("take_unreadable", "The take's record or folder cannot be read.")
-    answer.update(files=files, folder=folder, blocked=blocked)
+    answer.update(files=files, folder=folder, blocked=blocked, path_reused=reused)
     # ComfyUI writes every result into its own output folder first and Continuo copies it from there; that copy (on
     # the engine's machine, local or remote) is ComfyUI's and is never touched.
     if row is not None and getattr(row, "provider_id", None) == "comfyui-local" and files:
         answer["engine_copy"] = "comfyui"
-    sha256 = None
+    sha256, main_path = None, None
     try:
         main = _take_delete_main(row)
-        sha256 = main[1] if main else None
+        sha256, main_path = (main[1], main[0]) if main and not answer["path_reused"] else (None, None)
     except Exception:  # noqa: BLE001
         sha256 = None
+    # With the path reused by a newer take the bytes and the path there are that take's: only this take's id is looked for.
     try:
-        used, refused = _take_delete_usage(take_id, project_id, sha256)
+        used, refused = _take_delete_usage(take_id, project_id, sha256, main_path)
     except Exception:  # noqa: BLE001 - where it is used cannot be read: never delete blind
         return _take_delete_refusal("take_unreadable", "The project cannot be read.")
     answer["used"] = used
