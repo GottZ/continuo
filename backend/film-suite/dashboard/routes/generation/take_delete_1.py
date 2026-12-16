@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import importlib.util
 import json
 import os
-import secrets
-import re
 import stat
 import sys
 import tempfile
@@ -15,41 +14,38 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-# --- Delete a take (Video take strip, Media: right click > Delete...) ---------------------------------------------
-# A take's own files go to the operating system's trash and the take is recorded as removed; nothing is erased.
-# AGENT-TOOLS.md ruled out a delete faked with ledger or file deletion: the service is shared, and its order keeps
-# every stop recoverable:
-#   1. POST /takes/delete/plan names the take's own files (only what Continuo published for this take, inside the
-#      folder it was published to and, for a project, inside the project's output folder; never a link; the take file
-#      by its recorded sha256, the recipe by its job id, the H3 context by the take it pairs with), where the take is
-#      used, and what stops a delete (running, used in a cut, a file that changed or lies elsewhere).
-#   2. The page moves those files to the trash itself (the host's ctx.files.trash, on the machine that shows the
-#      page). Without a trash, a folder grant or with the files on another machine nothing is moved: the take stays.
-#      The plan writes a short-lived check file beside the take that the page must read back through its grant: only
-#      then are the page's folder and the backend's the same one (a same-named copy on another computer, even with the
-#      same sizes and times, has no such file). The backend removes it again after a short time.
-#   3. POST /takes/delete records the take as removed once its take file is gone; it refuses while the file is still
-#      in place, so a mark never stands for a file that was not moved. Until then the take is listed as it is (its
-#      file gone once the trash took it), and Delete again finishes the run: a file already in the trash is skipped.
+# --- Delete a take (Video take strip, Media: right click > Delete...; Hermes: continuo_suite_action delete_take) ------
+# A take's own files go to the trash of the computer they are on and the take is recorded as removed; nothing is erased.
+# One service for the artist and Hermes: the page's confirmation (a person decides) calls POST /takes/delete, which does
+# all of it in one call, in an order that keeps every stop recoverable:
+#   1. The plan (also POST /takes/delete/plan, for the confirmation) names the take's own files (only what Continuo
+#      published for this take, inside the folder it was published to and, for a project, inside the project's output
+#      folder; no link between that folder and the file; the take file by its recorded sha256, the recipe by its job
+#      id, the H3 context by the take it pairs with), where the take is used, and what stops a delete.
+#   2. The backend moves the files to the trash itself (studio_core/os_trash.py: the Recycle Bin, the Finder's Trash or
+#      the XDG trash; never a delete). It knows and checks the path, so no folder grant is needed. The take file goes
+#      first: when it cannot go to a trash, nothing has changed and the reason is answered. Then its companions.
+#   3. Then the mark. If the backend stops between 2 and 3 the take stays listed (its file in the trash) and Delete
+#      again finishes: a file already gone is skipped, the mark is written once.
 # The ledger row is never changed: its published fields are write-once, and a new column would make the ledger
 # unreadable for every build without it (one unreadable record closes a whole store). The mark is one small file per
 # take beside the ledger; an unreadable or missing mark removes nothing (the take shows again, without its file), and
 # it never blocks another take or store. Readers leave a removed take out by id: the Jobs list, the Media feed, the
-# take resolver behind Cut, posters and finish/upscale, comparisons and the H3 lineage. The Video page keeps the take's
-# place in its own list, so no other take is renumbered.
-# Only the artist deletes: an agent call is refused like a folder decision. Hermes sees the result through the
-# existing reads, which leave the take out.
+# take resolver behind Cut, posters and finish/upscale, comparisons, the H3 lineage, Swap take. The Video page keeps
+# the take's place in its own list, so no other take is renumbered.
+# A direct agent call of POST /takes/delete is refused: Hermes asks through the page, where the artist decides.
+
+# Lane-free helper, loaded by path like the other studio_core leaves: moves one file to its computer's trash.
+_os_trash_spec = importlib.util.spec_from_file_location("film_suite_os_trash", Path(__file__).with_name("studio_core") / "os_trash.py")
+_os_trash = importlib.util.module_from_spec(_os_trash_spec)
+_os_trash_spec.loader.exec_module(_os_trash)
 
 _TAKE_DELETE_SCHEMA = "studio.take-removal/1"
 _TAKE_DELETE_ID_PATTERN = r"^(" + _take_ids_module.STUDIO_JOB_ID_BODY + r"|local-[A-Za-z0-9_.:-]{1,90})$"
 _TAKE_DELETE_LOCK = threading.Lock()
 _TAKE_DELETE_ACTIVE = ("submitting", "queued", "running")
 _TAKE_DELETE_DERIVED_WINDOW = 200
-_TAKE_PROBE_PREFIX = ".continuo-check-"
-_TAKE_PROBE_NAME = re.compile(r"^\.continuo-check-[0-9a-f]{16}\.tmp$")
-_TAKE_PROBE_TEXT = re.compile(r"^[0-9a-f]{32}$")
 _TAKE_DELETE_PROJECTS_MAX = 50  # known projects whose cuts are read for the take's bytes as footage
-_TAKE_PROBE_SECONDS = 30.0
 
 
 class TakeDeletePlanRequest(BaseModel):
@@ -64,16 +60,8 @@ class TakeDeletePlanRequest(BaseModel):
         return None if leaf == "scratch" else leaf
 
 
-class TakeDeleteLeft(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    name: str = Field(min_length=1, max_length=255)
-    reason: str = Field(default="", max_length=200)
-
-
 class TakeDeleteRequest(TakeDeletePlanRequest):
-    trashed: list[str] = Field(default_factory=list, max_length=8)
-    left: list[TakeDeleteLeft] = Field(default_factory=list, max_length=8)
+    pass
 
 
 class TakesRemovedRequest(BaseModel):
@@ -325,7 +313,7 @@ def _take_delete_entry(path: Path, role: str) -> dict[str, Any]:
         return entry
     except OSError:
         raise _TakeFolderUnavailable() from None
-    entry.update(present=True, bytes=st.st_size, mtime_ms=st.st_mtime_ns / 1e6)
+    entry.update(present=True, bytes=st.st_size, mtime_ms=st.st_mtime_ns / 1e6, file_id=[st.st_dev, st.st_ino])
     return entry
 
 
@@ -378,51 +366,6 @@ def _take_delete_files(take_id: str, row: Any, project_id: str | None) -> tuple[
     except Exception:  # noqa: BLE001 - an unreadable header pairs with nothing: the file is not this take's
         pass
     return files, str(folder), None, False
-
-
-# --- The check file: the page reads it back through its grant, so both sides see the same folder ---------------------
-
-def _take_probe_remove(path: Path, nonce: str) -> None:
-    try:
-        if not path.is_symlink() and path.is_file() and path.stat().st_size == len(nonce) and path.read_text(encoding="ascii") == nonce:
-            path.unlink()
-    except (OSError, UnicodeError):
-        pass
-
-
-def _take_probe_sweep(folder: Path) -> None:
-    """Check files a backend that stopped early left behind: exactly the names it writes (16 hex characters) holding
-    exactly what it writes (32 hex characters), older than a minute. Any other file is never touched."""
-    try:
-        names = os.listdir(folder)
-    except OSError:
-        return
-    now = time.time()
-    for name in names:
-        if not _TAKE_PROBE_NAME.fullmatch(name):
-            continue
-        try:
-            path = folder / name
-            info = path.lstat()
-            if stat.S_ISREG(info.st_mode) and info.st_size == 32 and now - info.st_mtime > 60 \
-                    and _TAKE_PROBE_TEXT.fullmatch(path.read_text(encoding="ascii")):
-                path.unlink()
-        except (OSError, UnicodeError):
-            pass
-
-
-def _take_delete_probe(folder: Path) -> dict[str, str]:
-    """Write the check file (exclusive create, 32 random hex characters) and remove it again after a short time."""
-    _take_probe_sweep(folder)
-    nonce = secrets.token_hex(16)
-    path = folder / f"{_TAKE_PROBE_PREFIX}{secrets.token_hex(8)}.tmp"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)
-    with os.fdopen(fd, "w", encoding="ascii") as handle:
-        handle.write(nonce)
-    timer = threading.Timer(_TAKE_PROBE_SECONDS, _take_probe_remove, args=(path, nonce))
-    timer.daemon = True
-    timer.start()
-    return {"path": str(path), "nonce": nonce}
 
 
 # --- Where the take is used ----------------------------------------------------------------------------------------
@@ -565,7 +508,7 @@ def _take_delete_usage(take_id: str, project_id: str | None, sha256: str | None,
     return used, blocked
 
 
-def _take_delete_plan(request: TakeDeletePlanRequest, *, probe: bool = True) -> dict[str, Any]:
+def _take_delete_plan(request: TakeDeletePlanRequest) -> dict[str, Any]:
     scope, take_id, project_id = request.owner_scope, request.take_id, request.project_id
     if _take_removed(take_id, scope):
         return _take_delete_refusal("take_removed", "The take is already deleted.")
@@ -578,8 +521,7 @@ def _take_delete_plan(request: TakeDeletePlanRequest, *, probe: bool = True) -> 
     state = _VIDEO_JOB_STATE_VIEW.get(getattr(row, "state", None), "queued") if row is not None else "failed"
     answer: dict[str, Any] = {"ok": True, "reason_code": None, "message": None, "owner_scope": scope, "take_id": take_id,
                               "state": state, "label": _take_delete_label(row) if row is not None else "Take",
-                              "files": [], "folder": None, "path_reused": False, "probe": None, "engine_copy": None, "used": None,
-                              "blocked": None}
+                              "files": [], "folder": None, "path_reused": False, "engine_copy": None, "used": None, "blocked": None}
     if row is not None and row.state in _TAKE_DELETE_ACTIVE:
         answer["blocked"] = {"reason_code": "take_running", "message": "The take is still running."}
         return answer
@@ -606,12 +548,6 @@ def _take_delete_plan(request: TakeDeletePlanRequest, *, probe: bool = True) -> 
     answer["used"] = used
     if answer["blocked"] is None and refused is not None:
         answer["blocked"] = refused
-    present = [entry for entry in files if entry["present"]]
-    if probe and answer["blocked"] is None and present:
-        try:
-            answer["probe"] = _take_delete_probe(Path(present[0]["path"]).parent)
-        except OSError:
-            answer["blocked"] = {"reason_code": "folder_not_writable", "message": "The take's folder cannot be written, so nothing can go to the trash."}
     return answer
 
 
@@ -621,43 +557,76 @@ async def takes_delete_plan(request: TakeDeletePlanRequest) -> dict[str, Any]:
     return await asyncio.to_thread(_take_delete_plan, request)
 
 
+def _take_trash(path: Path) -> None:
+    """Move one file to the trash of its computer (studio_core/os_trash.py); FileNotFoundError when it is gone already,
+    TrashRefused when it cannot go to a trash (it stays)."""
+    _os_trash.move_to_trash(path)
+
+
+def _take_delete_still_planned(entry: dict[str, Any]) -> bool:
+    """The file is the one the plan measured (the same file by device and number, size and modification time), right
+    before it moves."""
+    try:
+        info = os.lstat(entry["path"])
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and [info.st_dev, info.st_ino] == entry.get("file_id") and info.st_size == entry["bytes"] \
+        and abs(info.st_mtime_ns / 1e6 - entry["mtime_ms"]) < 0.001
+
+
 @project_router.post("/takes/delete")
 async def takes_delete(request: TakeDeleteRequest) -> dict[str, Any]:
-    """Record a take as removed after the page moved its files to the trash (the artist's hand only)."""
+    """Delete a take: its own files to the trash of their computer (the take file first), then the mark. Called by the
+    page's confirmation, where the artist decides (also when Hermes asked, continuo_suite_action delete_take)."""
     if _film_caller() == "hermes":
-        return _take_delete_refusal("artist_decision", "Only the artist deletes a take, in the page (right click > Delete...).")
+        return _take_delete_refusal("artist_decision", "Only the artist deletes a take, in the page's confirmation.")
 
     def work() -> dict[str, Any]:
-        plan = _take_delete_plan(request, probe=False)
+        plan = _take_delete_plan(request)
         if not plan.get("ok"):
             if plan.get("reason_code") == "take_removed":  # a repeated call: the first one already recorded it
-                return {"ok": True, "reason_code": None, "message": None, "owner_scope": request.owner_scope, "take_id": request.take_id, "removed": True}
+                return {"ok": True, "reason_code": None, "message": None, "owner_scope": request.owner_scope, "take_id": request.take_id,
+                        "removed": True, "trashed": [], "left": []}
             return plan
         if plan["blocked"] is not None:
             return _take_delete_refusal(plan["blocked"]["reason_code"], plan["blocked"]["message"])
-        present = [entry for entry in plan["files"] if entry["present"]]
-        if any(entry["role"] == "take" for entry in present):
-            return _take_delete_refusal("files_present", "The take's file is still in place; nothing was recorded.")
-        # Only the take's own file names are recorded: the planned ones and, after an interrupted run, the names its
-        # sidecars have next to the take file. What is still on disk is left, with the page's reason when it gave one.
-        names = {entry["name"] for entry in plan["files"]}
-        for entry in plan["files"]:
-            if entry["role"] == "take":
-                names |= {Path(entry["path"]).with_suffix(".flux3.json").name, _h3_mctx_module.sidecar_path(entry["path"]).name}
-        trashed = list(dict.fromkeys(name for name in request.trashed if name in names))
-        reasons = {item.name: item.reason for item in request.left}
-        left = [{"name": entry["name"], "reason": reasons.get(entry["name"], "")} for entry in present]
+        trashed: list[str] = []
+        left: list[dict[str, str]] = []
+        notes: list[str] = []
+        for entry in [entry for entry in plan["files"] if entry["present"]]:  # the take file first (plan order)
+            take_file = entry["role"] == "take"
+            if not _take_delete_still_planned(entry):
+                if take_file:
+                    return _take_delete_refusal("file_changed", "The take's file changed after Continuo made it.")
+                left.append({"name": entry["name"], "reason": "The file changed."})
+                continue
+            try:
+                _take_trash(Path(entry["path"]))
+            except FileNotFoundError:
+                if os.path.lexists(entry["path"]):  # something else was missing: the file is still here
+                    if take_file:
+                        return _take_delete_refusal("not_moved", "The file could not be moved to the trash.")
+                    left.append({"name": entry["name"], "reason": "The file could not be moved to the trash."})
+                    continue
+            except _os_trash.TrashRefused as exc:
+                if os.path.lexists(entry["path"]):
+                    if take_file:  # nothing has changed: the take stays as it was
+                        return _take_delete_refusal(exc.code, exc.message)
+                    left.append({"name": entry["name"], "reason": exc.message})
+                    continue
+                notes.append(f"{entry['name']}: {exc.message}")  # gone although the trash answered otherwise: said, not hidden
+            trashed.append(entry["name"])
         try:
             _take_removal_write(request.owner_scope, request.take_id, trashed, left)
         except OSError:
-            return _take_delete_refusal("removal_io_failed", "The deletion could not be recorded.")
+            return _take_delete_refusal("removal_io_failed", "The files are in the trash; the deletion could not be recorded.")
         try:
             film_events.jobs_changed([request.take_id], "state", request.owner_scope)
             film_events.media_changed(request.owner_scope)
         except Exception:  # noqa: BLE001 - an event never fails a route
             pass
         return {"ok": True, "reason_code": None, "message": None, "owner_scope": request.owner_scope, "take_id": request.take_id,
-                "removed": True, "left": [item["name"] for item in left]}
+                "removed": True, "trashed": trashed, "left": [item["name"] for item in left], "notes": notes}
 
     return await asyncio.to_thread(work)
 

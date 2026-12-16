@@ -3,13 +3,13 @@
 - POST /takes/delete/plan names the take's own files (the take file by its recorded sha256, the recipe by its job id,
   the H3 context by the take it pairs with), only inside the project's output folder and never through a link, where
   the take is used, and what stops a delete (running, used in a cut, a changed or misplaced file). It changes nothing.
-- The page moves those files to the OS trash; POST /takes/delete then records the take as removed. It refuses while the
-  take file is still in place, refuses an agent call (the artist's decision), and a second call is harmless.
+- POST /takes/delete moves them to the trash of their computer itself (the take file first; when it cannot, nothing
+  changes), then records the take as removed. It refuses an agent call (Hermes asks through the page, where the artist
+  decides), and a second call is harmless.
 - The ledger row stays as it was. Every reader leaves a removed take out: the Jobs list, the Media feed, the take
   resolver behind Cut and posters, comparisons, the H3 lineage; POST /takes/removed names it for the Video page.
 - An unreadable mark removes nothing and never blocks another take.
-- The plan writes a short-lived check file beside the take that only the page on the same computer can read back; a
-  folder that cannot be reached is never taken for "the file is gone".
+- A folder that cannot be reached is never taken for "the file is gone".
 """
 from __future__ import annotations
 
@@ -113,6 +113,8 @@ class TakeDeleteTests(unittest.TestCase):
         self.output = self.project / "output"
         self.output.mkdir(parents=True)
         self.trash = self.root / "trash"
+        self.moved: list[str] = []
+        self.refuse: dict[str, tuple[str, str]] = {}
         self.trash.mkdir()
         self.ledger = _Ledger(self.root / "plugin-data" / "generation-jobs.sqlite3")
         self.ledger.path.parent.mkdir(parents=True)
@@ -130,6 +132,8 @@ class TakeDeleteTests(unittest.TestCase):
             mock.patch.object(self.api, "_timeline_current", side_effect=lambda store, directory, project_id: (1, self.timeline if project_id == PROJECT_ID else self.other_cut(project_id))),
             mock.patch.object(self.api, "_recent_project_store_factory", return_value=self.recents),
             mock.patch.object(self.api, "_vq_read", return_value=[]),
+            # The trash of the computer, as studio_core/os_trash.py moves to it (tests/backend/test_os_trash.py).
+            mock.patch.object(self.api, "_take_trash", side_effect=self.fake_trash),
             mock.patch.object(self.api, "_review_store", return_value=self.reviews),
             mock.patch.object(self.api, "_h3_facts_root", return_value=self.root / "facts"),
             mock.patch.dict(os.environ, {"HERMES_HOME": str(self.root / "hermes-home"), "LOCALAPPDATA": str(self.root / "la")}),
@@ -169,6 +173,14 @@ class TakeDeleteTests(unittest.TestCase):
     def plan(self, take_id: str = TAKE) -> dict:
         return self.post("/takes/delete/plan", {"owner_scope": SCOPE, "take_id": take_id})
 
+    def fake_trash(self, path: Path) -> None:
+        if not path.exists():
+            raise FileNotFoundError(path)
+        if path.name in self.refuse:
+            raise self.api._os_trash.TrashRefused(*self.refuse[path.name])
+        self.moved.append(path.name)
+        shutil.move(str(path), str(self.trash / path.name))
+
     def to_trash(self, *names: str) -> None:
         for name in names:
             shutil.move(str(self.output / name), str(self.trash / name))
@@ -177,10 +189,6 @@ class TakeDeleteTests(unittest.TestCase):
         (self.output / "harbour_0002.flux3.json").write_text(json.dumps({"job_id": OTHER}), encoding="utf-8")
         before = sorted(os.listdir(self.output))
         plan = self.plan()
-        # The one new file is the check file the page reads back; the backend removes it again.
-        probe = Path(plan["probe"]["path"])
-        self.assertEqual((probe.parent, probe.read_text(encoding="ascii")), (self.output, plan["probe"]["nonce"]))
-        self.api._take_probe_remove(probe, plan["probe"]["nonce"])
         self.assertTrue(plan["ok"], plan)
         self.assertIsNone(plan["blocked"])
         self.assertEqual([(f["name"], f["role"], f["present"]) for f in plan["files"]],
@@ -192,17 +200,31 @@ class TakeDeleteTests(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.output)), before)
         self.assertFalse((self.ledger.path.parent / "take-removals").exists())
 
-    def test_delete_refuses_while_the_take_file_is_in_place(self) -> None:
+    def test_delete_moves_the_take_file_first_then_its_recipe_then_records_it(self) -> None:
         answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
-        self.assertEqual((answer["ok"], answer["reason_code"]), (False, "files_present"))
+        self.assertEqual((answer["ok"], answer["trashed"], answer["left"]), (True, ["harbour_0001.mp4", "harbour_0001.flux3.json"], []), answer)
+        self.assertEqual(self.moved, ["harbour_0001.mp4", "harbour_0001.flux3.json"])
+        self.assertEqual(sorted(os.listdir(self.trash)), ["harbour_0001.flux3.json", "harbour_0001.mp4"])
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [TAKE])
+
+    def test_when_the_take_file_cannot_go_to_a_trash_nothing_changes(self) -> None:
+        self.refuse["harbour_0001.mp4"] = ("no_recycle_bin", "Windows cannot put this file in the Recycle Bin.")
+        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertEqual((answer["ok"], answer["reason_code"], answer["message"]), (False, "no_recycle_bin", "Windows cannot put this file in the Recycle Bin."))
+        self.assertEqual((self.moved, self.take.exists(), (self.output / "harbour_0001.flux3.json").exists()), ([], True, True))
         self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
+
+    def test_a_companion_that_cannot_go_to_a_trash_is_left_and_named(self) -> None:
+        self.refuse["harbour_0001.flux3.json"] = ("file_in_use", "The file is in use by another program.")
+        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertEqual((answer["ok"], answer["trashed"], answer["left"]), (True, ["harbour_0001.mp4"], ["harbour_0001.flux3.json"]))
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [TAKE])
 
     def test_trashed_take_is_recorded_removed_and_every_reader_leaves_it_out(self) -> None:
         self.ledger.rows[OTHER] = _row(OTHER, None, state="failed", prompt="Gulls over the quay")
-        self.to_trash("harbour_0001.mp4", "harbour_0001.flux3.json")
-        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE, "trashed": ["harbour_0001.mp4", "harbour_0001.flux3.json"]})
+        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
         self.assertEqual((answer["ok"], answer["removed"], answer["left"]), (True, True, []), answer)
-        again = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE, "trashed": []})
+        again = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
         self.assertEqual((again["ok"], again["removed"]), (True, True))
         self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [TAKE])
         self.assertEqual(self.plan()["reason_code"], "take_removed")
@@ -234,9 +256,9 @@ class TakeDeleteTests(unittest.TestCase):
         plan = self.plan()
         self.assertEqual([(f["name"], f["present"]) for f in plan["files"]], [("harbour_0001.mp4", False), ("harbour_0001.flux3.json", True)])
         self.assertIsNone(plan["blocked"])
-        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE, "left": [{"name": "harbour_0001.flux3.json", "reason": "io-error"}]})
+        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
         self.assertTrue(answer["ok"], answer)
-        self.assertEqual(answer["left"], ["harbour_0001.flux3.json"])
+        self.assertEqual((answer["trashed"], answer["left"], self.moved), (["harbour_0001.flux3.json"], [], ["harbour_0001.flux3.json"]))
 
     def test_a_take_used_in_a_cut_is_refused_with_the_cut_named(self) -> None:
         self.timeline["timelines"][0]["tracks"][0]["items"] = [
@@ -355,25 +377,6 @@ class TakeDeleteTests(unittest.TestCase):
         self.assertIsNone(plan["blocked"], plan)
         self.assertEqual([f["role"] for f in plan["files"]], ["take", "recipe"])
 
-    def test_the_check_file_is_removed_and_old_leftovers_are_swept(self) -> None:
-        old = self.output / (self.api._TAKE_PROBE_PREFIX + "0123456789abcdef.tmp")
-        old.write_text("b" * 32, encoding="ascii")
-        os.utime(old, (1_000_000, 1_000_000))
-        art = self.output / (self.api._TAKE_PROBE_PREFIX + "notes.tmp")
-        art.write_text("the artist's own file", encoding="utf-8")
-        plan = self.plan()
-        self.assertFalse(old.exists())
-        self.assertTrue(art.exists())
-        probe = Path(plan["probe"]["path"])
-        self.api._take_probe_remove(probe, "x" * 32)  # another content: not ours, kept
-        self.assertTrue(probe.exists())
-        self.api._take_probe_remove(probe, plan["probe"]["nonce"])
-        self.assertFalse(probe.exists())
-        # Delete itself writes no check file.
-        self.to_trash("harbour_0001.mp4", "harbour_0001.flux3.json")
-        self.assertTrue(self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})["ok"])
-        self.assertEqual(sorted(os.listdir(self.output)), [art.name])
-
     def test_hand_made_marks_never_break_the_lists(self) -> None:
         folder = self.api._take_removal_file(SCOPE, TAKE).parent
         folder.mkdir(parents=True)
@@ -399,7 +402,7 @@ class TakeDeleteTests(unittest.TestCase):
         newer.created_at = 2_000.0
         self.ledger.rows[OTHER] = newer
         plan = self.plan()
-        self.assertEqual((plan["blocked"], plan["files"], plan["path_reused"], plan["probe"]), (None, [], True, None))
+        self.assertEqual((plan["blocked"], plan["files"], plan["path_reused"]), (None, [], True))
         answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
         self.assertTrue(answer["ok"], answer)
         self.assertTrue(self.take.exists())
@@ -420,20 +423,6 @@ class TakeDeleteTests(unittest.TestCase):
         with mock.patch.object(self.api.os.path, "normcase", side_effect=lambda value: str(value).lower()):
             self.assertIsNone(self.plan()["blocked"])
 
-    def test_the_sweep_only_removes_its_own_hex_names_with_hex_content(self) -> None:
-        old = time.time() - 120
-        notes = self.output / ".continuo-check-Meine Notiz 2026.tmp"
-        notes.write_text("x" * 32, encoding="ascii")
-        words = self.output / (self.api._TAKE_PROBE_PREFIX + "0123456789abcdef.tmp")
-        words.write_text("not a nonce, thirty-two letters!", encoding="ascii")
-        ours = self.output / (self.api._TAKE_PROBE_PREFIX + "fedcba9876543210.tmp")
-        ours.write_text("0123456789abcdef0123456789abcdef", encoding="ascii")
-        for path in (notes, words, ours):
-            os.utime(path, (old, old))
-        plan = self.plan()
-        self.assertEqual((notes.exists(), words.exists(), ours.exists()), (True, True, False))
-        self.api._take_probe_remove(Path(plan["probe"]["path"]), plan["probe"]["nonce"])
-
     def test_a_take_selected_at_a_shots_place_in_cut_is_refused(self) -> None:
         self.timeline["slots"] = [{"id": "s1", "name": "Shot 1", "shot_id": "sh1", "takes": [OTHER, TAKE], "selected": TAKE}]
         plan = self.plan()
@@ -446,8 +435,6 @@ class TakeDeleteTests(unittest.TestCase):
         plan = self.plan()
         self.assertIsNone(plan["blocked"])
         self.assertEqual((plan["used"]["slots"], plan["used"]["alternatives"]), ([], ["Shot 1"]))
-        self.api._take_probe_remove(Path(plan["probe"]["path"]), plan["probe"]["nonce"])
-        self.to_trash("harbour_0001.mp4", "harbour_0001.flux3.json")
         self.assertTrue(self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})["ok"])
         swap = [{"op": "swap_take", "clip": "c1", "ref": TAKE, "media_info": {"frames": 48, "width": 1280, "height": 704, "has_audio": False}}]
         with self.assertRaises(self.api.studio_core.ProjectError) as caught:

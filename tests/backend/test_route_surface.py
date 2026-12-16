@@ -1136,7 +1136,11 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # request mentions, the cut and slot use). 2157 -> 2169.
     # Delete a take after the maintainer's answer in #51: +2 generation/take_delete_1.py (_take_delete_base_timeline_enrich,
     # _timeline_enrich: a deleted take is not swapped in or put into a cut). 2169 -> 2171.
-    assert len(declarations) == 2171
+    # The trash moved into the backend (studio_core/os_trash.py; the user's word on Windows: a folder grant for a path the
+    # backend knows was confusing): -10 (the check file's four constants, its three helpers, TakeDeleteLeft, the secrets and
+    # re imports), +6 (importlib.util, the os_trash load in three statements, _take_trash, _take_delete_still_planned).
+    # 2171 -> 2167.
+    assert len(declarations) == 2167
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1599,8 +1603,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # _take_delete_files, _take_delete_usage, _take_delete_plan. 2157 -> 2169; 0c0be522.. -> ef96d58c..
     # After #51: +2 there; body changed _take_delete_cut_use and _take_delete_usage (the take that plays at a place is used,
     # another take of the place is not). 2169 -> 2171; ef96d58c.. -> f6e4932a..
+    # The backend moves the files itself: body changed takes_delete, _take_delete_plan, TakeDeleteRequest and the header
+    # comment block's neighbours. 2171 -> 2167; f6e4932a.. -> 245ffc07..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'f6e4932aa2ce4200347a8b02daf6eb622256b37ee16e566595c8853cede3e9ed'
+        '245ffc072b64b50d22072cb0e2de7eefb629a18234969323776e69de01e3a385'
     )
 
 

@@ -4,14 +4,13 @@ const MC = require('../lib/media-col.cjs')
 //  a) a take in the Video page's take strip opens its own menu on a right click and on Shift+F10: "Delete…";
 //  b) a take used in a cut: the confirmation names the cut, Delete is shown disabled with the reason, Cancel has focus
 //     and nothing is moved or recorded;
-//  c) a finished take: the confirmation names its own files (take file, its settings file) and the engine's copy; Delete moves the
-//     take file first, then the recipe, to the OS trash through the host (ctx.files.trash, relative to the granted
-//     folder), then records the take (POST /takes/delete with the names); the take leaves the strip and the other takes
-//     keep their numbers;
+//  c) a finished take: the confirmation names its own files (take file, its settings file) and the engine's copy; Delete
+//     is one backend call (POST /takes/delete), which moves the take file first, then its settings file, to the trash of
+//     their computer and records the take; the take leaves the strip and the other takes keep their numbers; no folder
+//     grant is asked for;
 //  d) a failed take has no files: Delete records it, nothing is trashed;
-//  e) nothing is moved when the host has no trash, when the page does not see the backend's folder (the backend's
-//     check file is not there: another computer with a copy of the project), when a file is not the one the backend
-//     measured (other modification time), or when the folder is not granted (then "Allow access…" grants it);
+//  e) when the backend cannot put the take file in a trash (no Recycle Bin on that drive), the confirmation says why,
+//     nothing has changed and the take stays;
 //  e2) a take among a shot's alternatives in Cut (Swap take) is refused, and what could not be checked is said;
 //  e3) after an earlier delete stopped, a newer take has a file under the same name: that file is never offered, Delete
 //      only records the take (no trash call);
@@ -36,11 +35,6 @@ module.exports = PL => async () => {
     const R = window.__vtd = { removed: [], plans: [], deletes: [], inCut: {}, inSlot: {}, inAlt: {}, reused: {}, running: {}, unchecked: [], disk: {}, trashed: [], skew: 0,
       bridge: { pending: [], acks: [] } }
     const stem = id => 'C:/clips/' + id.slice(7, 15)
-    window.__grants = [{ id: 'grant-clips', name: 'clips', path: 'C:/clips' }]
-    window.hermesDesktop.statFile = async p => (R.disk[p] ? { size: R.disk[p].size, mtimeMs: R.disk[p].mtimeMs + R.skew } : null)
-    window.hermesDesktop.readTextFile = async p => (R.texts && typeof R.texts[p] === 'string' ? R.texts[p] : null)
-    window.hermesDesktop.trashFile = async p => { if (!R.disk[p]) return { ok: false, error: 'not-found', message: 'gone' }; R.trashed.push(p); delete R.disk[p]; return { ok: true } }
-    window.hermesDesktop.selectPaths = async () => (R.pick ? [R.pick] : [])
     window.fakeRest = async (url, opts = {}) => {
       const b = opts.body || {}
       if (url === '/takes/delete/plan') {
@@ -54,24 +48,25 @@ module.exports = PL => async () => {
         if (state === 'running') return { ok: true, take_id: b.take_id, state, files: [], folder: null, engine_copy: null, used: null, blocked: { reason_code: 'take_running', message: 'The take is still running.' } }
         const files = state === 'done' && !R.reused[b.take_id] ? [[stem(b.take_id) + '.mp4', 'take'], [stem(b.take_id) + '.flux3.json', 'recipe']].map(([path, role]) => ({
           path, name: path.split('/').pop(), role, present: Boolean(R.disk[path]), bytes: R.disk[path] ? R.disk[path].size : null, mtime_ms: R.disk[path] ? R.disk[path].mtimeMs : null })) : []
-        // The backend's check file beside the take (routes/generation/take_delete_1.py _take_delete_probe): this page sees it
-        // unless R.elsewhere (a copy of the project on another computer: the file is not there).
         const blocked = used.cuts.length || used.slots.length ? { reason_code: 'take_in_cut', message: 'The take is used in a cut.' } : null
-        let probe = null
-        if (!blocked && files.some(f => f.present)) {
-          R.probes = (R.probes || 0) + 1
-          probe = { path: `C:/clips/.continuo-check-${String(R.probes).padStart(16, '0')}.tmp`, nonce: 'n'.repeat(31) + (R.probes % 10) }
-          R.texts = R.texts || {}
-          if (!R.elsewhere) R.texts[probe.path] = probe.nonce
-        }
-        return { ok: true, owner_scope: b.owner_scope, take_id: b.take_id, state, label: 'Take', files, folder: 'C:/clips', path_reused: Boolean(R.reused[b.take_id]), probe,
+        return { ok: true, owner_scope: b.owner_scope, take_id: b.take_id, state, label: 'Take', files, folder: 'C:/clips', path_reused: Boolean(R.reused[b.take_id]),
           engine_copy: files.length ? 'comfyui' : null, used, blocked }
       }
+      // routes/generation/take_delete_1.py takes_delete: the take file first, then its companions, to the trash of their
+      // computer (studio_core/os_trash.py); a take file that cannot go changes nothing; then the mark.
       if (url === '/takes/delete') {
         R.deletes.push(JSON.parse(JSON.stringify(b)))
-        if (R.disk[stem(b.take_id) + '.mp4'] && !R.reused[b.take_id]) return { ok: false, reason_code: 'files_present', message: "The take's file is still in place; nothing was recorded." }
-        if (!R.removed.includes(b.take_id)) R.removed.push(b.take_id)
-        return { ok: true, owner_scope: b.owner_scope, take_id: b.take_id, removed: true, left: [] }
+        if (R.removed.includes(b.take_id)) return { ok: true, owner_scope: b.owner_scope, take_id: b.take_id, removed: true, trashed: [], left: [] }
+        const trashed = []
+        if (!R.reused[b.take_id]) {
+          for (const path of [stem(b.take_id) + '.mp4', stem(b.take_id) + '.flux3.json']) {
+            if (!R.disk[path]) continue
+            if (R.noRecycleBin) return { ok: false, reason_code: 'no_recycle_bin', message: R.noRecycleBin }
+            delete R.disk[path]; R.trashed.push(path); trashed.push(path.split('/').pop())
+          }
+        }
+        R.removed.push(b.take_id)
+        return { ok: true, owner_scope: b.owner_scope, take_id: b.take_id, removed: true, trashed, left: [] }
       }
       if (url === '/takes/removed') return { owner_scope: b.owner_scope, take_ids: R.removed.slice() }
       // The suite bridge as routes/shared/frame_1.py answers it: actions handed out, acks kept.
@@ -138,8 +133,8 @@ module.exports = PL => async () => {
   await PL.shot('video-take-delete-in-cut-1600-dark')
   await page.click('[data-testid="take-delete-cancel"]')
   await page.waitForSelector('[data-testid="take-delete"]', { state: 'detached', timeout: 3000 }).catch(() => {})
-  const bCalls = await page.evaluate(() => ({ trashed: window.__vtd.trashed.length, deletes: window.__vtd.deletes.length, trash: window.__fileTrash.length, focus: (document.activeElement && document.activeElement.dataset.jobId) || '' }))
-  PL.step(bCalls.trashed === 0 && bCalls.deletes === 0 && bCalls.trash === 0 && bCalls.focus === T2, `${at} b: Cancel moves and records nothing; focus is back on the take ${JSON.stringify(bCalls)}`)
+  const bCalls = await page.evaluate(() => ({ trashed: window.__vtd.trashed.length, deletes: window.__vtd.deletes.length, focus: (document.activeElement && document.activeElement.dataset.jobId) || '' }))
+  PL.step(bCalls.trashed === 0 && bCalls.deletes === 0 && bCalls.focus === T2, `${at} b: Cancel moves and records nothing; focus is back on the take ${JSON.stringify(bCalls)}`)
 
   // c) Take 1: its own files, ComfyUI's copy named; Delete moves the take file, then the recipe, then records it.
   await openFromStrip(T1)
@@ -154,11 +149,11 @@ module.exports = PL => async () => {
   await page.click('[data-testid="take-delete-yes"]')
   await page.waitForSelector('[data-testid="take-delete"]', { state: 'detached', timeout: 8000 }).catch(() => {})
   await page.waitForFunction(id => !document.querySelector(`[data-testid="fsh-take"][data-job-id="${id}"]`), T1, { timeout: 8000 }).catch(() => {})
-  const c2 = await page.evaluate(() => ({ trash: window.__fileTrash.map(t => [t.folder, t.rel, t.ok]), deletes: window.__vtd.deletes }))
+  const c2 = await page.evaluate(() => ({ trash: window.__vtd.trashed.slice(), deletes: window.__vtd.deletes, asked: (window.__folderRequests || []).length }))
   const s1 = await strip()
-  PL.step(JSON.stringify(c2.trash) === JSON.stringify([['grant-clips', `${n1}.mp4`, true], ['grant-clips', `${n1}.flux3.json`, true]]) && c2.deletes.length === 1
-    && JSON.stringify(c2.deletes[0]) === JSON.stringify({ owner_scope: c2.deletes[0].owner_scope, take_id: T1, trashed: [`${n1}.mp4`, `${n1}.flux3.json`], left: [] }),
-    `${at} c: the take file goes to the trash first, then its recipe (relative to the granted folder), then the take is recorded ${JSON.stringify(c2)}`)
+  PL.step(JSON.stringify(c2.trash) === JSON.stringify([`C:/clips/${n1}.mp4`, `C:/clips/${n1}.flux3.json`]) && c2.deletes.length === 1 && c2.asked === 0
+    && JSON.stringify(c2.deletes[0]) === JSON.stringify({ owner_scope: c2.deletes[0].owner_scope, take_id: T1 }),
+    `${at} c: one backend call moves the take file, then its settings file, to the trash and records the take; no folder grant is asked for ${JSON.stringify(c2)}`)
   PL.step(s1.length === 2 && !byLabel(s1, 'Take 1') && (byLabel(s1, 'Take 2') || {}).id === T2 && (byLabel(s1, 'Take 3') || {}).id === T3,
     `${at} c: the deleted take leaves the strip; Take 2 and Take 3 keep their numbers ${JSON.stringify(s1)}`)
   await PL.shot('video-take-delete-after-1600-dark')
@@ -171,14 +166,14 @@ module.exports = PL => async () => {
   const d = await dialog()
   await page.click('[data-testid="take-delete-yes"]')
   await page.waitForFunction(id => !document.querySelector(`[data-testid="fsh-take"][data-job-id="${id}"]`), T3, { timeout: 8000 }).catch(() => {})
-  const d2 = await page.evaluate(() => ({ trash: window.__fileTrash.length, deletes: window.__vtd.deletes.map(x => [x.take_id, x.trashed]) }))
+  const d2 = await page.evaluate(() => ({ trash: window.__vtd.trashed.length, deletes: window.__vtd.deletes.map(x => [x.take_id, x.trashed]) }))
   const s2 = await strip()
   const foot = await page.evaluate(s => (document.querySelector(s + '[data-testid="fsh-foot-line"]') || {}).textContent || '', SH)
-  PL.step(Boolean(d && d.title === 'Delete Take 3?' && d.files.length === 0 && !d.yesOff) && d2.trash === 2 && JSON.stringify(d2.deletes[1]) === JSON.stringify([T3, []]) && s2.length === 1 && (byLabel(s2, 'Take 2') || {}).id === T2,
+  PL.step(Boolean(d && d.title === 'Delete Take 3?' && d.files.length === 0 && !d.yesOff) && d2.trash === 2 && JSON.stringify(d2.deletes[1]) === JSON.stringify([T3, null]) && s2.length === 1 && (byLabel(s2, 'Take 2') || {}).id === T2,
     `${at} d: a failed take has no files; Delete records it without a trash call; Take 2 keeps its number ${JSON.stringify({ d, d2, s2 })}`)
   PL.step(/\bTake 4\b/.test(foot), `${at} d: the next take is still Take 4: a deleted take's number is never given again ${JSON.stringify(foot)}`)
 
-  // e) Nothing moves without a trash, with another machine's files, or without access to the folder.
+  // e) The take file cannot go to a trash (no Recycle Bin on that drive): the reason is said, nothing has changed.
   await page.evaluate(id => { delete window.__vtd.inCut[id] }, T2)
   const tryOpen = async () => {
     await openFromStrip(T2)
@@ -188,31 +183,19 @@ module.exports = PL => async () => {
     return dialog()
   }
   const close = async () => { await page.keyboard.press('Escape'); await page.waitForSelector('[data-testid="take-delete"]', { state: 'detached', timeout: 3000 }).catch(() => {}) }
-  const trashFn = await page.evaluate(() => { window.__savedTrash = window.__sdkDoors.files.trash; delete window.__sdkDoors.files.trash; return true })
-  const e1 = await tryOpen()
+  const NO_BIN = 'Windows cannot put this file in the Recycle Bin (for example on a network or removable drive, with a very long path, a file larger than the Recycle Bin, or a Recycle Bin that deletes at once).'
+  await page.evaluate(why => { window.__vtd.noRecycleBin = why }, NO_BIN)
+  await tryOpen()
+  await page.click('[data-testid="take-delete-yes"]').catch(() => {})
+  await page.waitForSelector('[data-testid="take-delete-issue"]', { timeout: 5000 }).catch(() => {})
+  const e1 = await page.evaluate(() => ({ issue: (document.querySelector('[data-testid="take-delete-issue"]') || {}).textContent || '', open: Boolean(document.querySelector('[data-testid="take-delete"]')) }))
+  await PL.shot('video-take-delete-no-recycle-bin-1600-dark')
   await close()
-  await page.evaluate(() => { window.__sdkDoors.files.trash = window.__savedTrash; window.__vtd.elsewhere = true })
-  const e5 = await tryOpen()
-  await close()
-  await page.evaluate(() => { window.__vtd.elsewhere = false; window.__vtd.skew = 1000 })
-  const e2 = await tryOpen()
-  await close()
-  await page.evaluate(() => { window.__vtd.skew = 0; window.__grants = []; window.__vtd.pick = 'C:/clips' })
-  const e3 = await tryOpen()
-  await PL.shot('video-take-delete-no-access-1600-dark')
-  await page.click('[data-testid="take-delete-allow"]').catch(() => {})
-  await page.waitForFunction(() => { const y = document.querySelector('[data-testid="take-delete-yes"]'); return Boolean(y && y.getAttribute('aria-disabled') !== 'true') }, null, { timeout: 5000 }).catch(() => {})
-  const e4 = await dialog()
-  await close()
-  const eCalls = await page.evaluate(() => ({ trash: window.__fileTrash.length, deletes: window.__vtd.deletes.length, disk: Object.keys(window.__vtd.disk).length }))
-  PL.step(trashFn && Boolean(e1 && e1.code === 'no_trash' && e1.yesOff && e1.yesTip === 'Delete · No trash in this Hermes version'),
-    `${at} e: a host without a trash: the reason is said, Delete stays disabled ${JSON.stringify(e1)}`)
-  PL.step(Boolean(e5 && e5.code === 'other_machine' && e5.yesOff && e5.yesTip === 'Delete · The files are on another machine'),
-    `${at} e: without the backend's check file (a copy of the project on another computer, same sizes and times) nothing is moved ${JSON.stringify(e5)}`)
-  PL.step(Boolean(e2 && e2.code === 'other_machine' && e2.yesOff && e2.yesTip === 'Delete · The files are on another machine'),
-    `${at} e: a file that is not the one the backend measured is never moved ${JSON.stringify(e2)}`)
-  PL.step(Boolean(e3 && e3.code === 'no_access' && e3.allow && e3.yesOff && e4 && !e4.yesOff) && eCalls.trash === 2 && eCalls.deletes === 2 && eCalls.disk === 2,
-    `${at} e: without access to the folder Delete waits; "Allow access…" grants it through the app's picker; nothing moved meanwhile ${JSON.stringify({ e3, e4, eCalls })}`)
+  await page.evaluate(() => { window.__vtd.noRecycleBin = '' })
+  const eCalls = await page.evaluate(() => ({ trash: window.__vtd.trashed.length, removed: window.__vtd.removed.slice(), disk: Object.keys(window.__vtd.disk).length }))
+  const sE = await strip()
+  PL.step(e1.issue === NO_BIN && e1.open && eCalls.trash === 2 && !eCalls.removed.includes(T2) && eCalls.disk === 2 && Boolean(byLabel(sE, 'Take 2')),
+    `${at} e: when the take file cannot go to a trash the reason is said, nothing has changed and the take stays ${JSON.stringify({ e1, eCalls })}`)
 
   // e2) One of a shot's takes in Cut (Swap take), and a project whose cuts could not be read.
   await page.evaluate(id => { window.__vtd.inSlot[id] = true; window.__vtd.inAlt[id] = true; window.__vtd.unchecked = ['The cuts of 1 project could not be read.'] }, T2)
@@ -230,12 +213,12 @@ module.exports = PL => async () => {
   await page.evaluate(id => { window.__vtd.reused[id] = true }, T2)
   const e7 = await tryOpen()
   const e7Text = await page.evaluate(() => (document.querySelector('[data-testid="take-delete-reused"]') || {}).textContent || '')
-  const trashBefore = await page.evaluate(() => window.__fileTrash.length)
+  const trashBefore = await page.evaluate(() => window.__vtd.trashed.length)
   await page.click('[data-testid="take-delete-yes"]').catch(() => {})
   await page.waitForFunction(id => !document.querySelector(`[data-testid="fsh-take"][data-job-id="${id}"]`), T2, { timeout: 8000 }).catch(() => {})
-  const e7Calls = await page.evaluate(() => ({ trash: window.__fileTrash.length, last: window.__vtd.deletes[window.__vtd.deletes.length - 1] }))
+  const e7Calls = await page.evaluate(() => ({ trash: window.__vtd.trashed.length, last: window.__vtd.deletes[window.__vtd.deletes.length - 1] }))
   PL.step(Boolean(e7 && e7.files.length === 0 && !e7.yesOff && e7Text === 'The file under its name belongs to a newer take and stays') && e7Calls.trash === trashBefore
-    && e7Calls.last && e7Calls.last.take_id === T2 && e7Calls.last.trashed.length === 0,
+    && e7Calls.last && e7Calls.last.take_id === T2 && e7Calls.trash === trashBefore,
     `${at} e3: a file under the name of a newer take is never offered; Delete only records the take ${JSON.stringify({ e7, e7Text, e7Calls })}`)
 
   // f) A running take: Delete is shown disabled with its reason.

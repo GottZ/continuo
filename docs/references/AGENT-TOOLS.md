@@ -219,22 +219,22 @@ write with a mounted renderer acknowledgement.
 - **Delete a take:** one service for the artist and Hermes. The artist uses
   the right click on a take in the Video take strip or on a generated take in
   Media (Delete...). Hermes uses `continuo_suite_action` `delete_take
-  {take_id}`: the open page shows the same confirmation (its own files to the
-  operating system's trash, where the take is used, what stops it) and the
-  artist confirms or cancels there. The answer is that decision: `ok` with
-  `applied.outcome` `deleted`, `cancelled`, or a refusal with its reason
-  (`take_in_cut`, `take_running`, `no_trash`, ...), answered at once when the
-  confirmation can only show it; `pending` (`awaiting_artist`) while the artist
-  has not decided; `suite_window_unavailable` without a connected page. The page
-  moves the files through the host and records the take as removed
-  (`POST /takes/delete`, which refuses a direct agent call with
-  `artist_decision` and refuses while the take file is still in place); the
-  backend never deletes a file and never marks a take on its own. A take that
-  plays at a place of a cut is refused; one that is only another take of a place
-  (Swap take) can be deleted, stays listed there as deleted and can no longer be
-  selected (`continuo_timeline_apply` refuses swapping it in, as the page does).
+  {take_id}`: the open page shows the same confirmation (its own files, where
+  the take is used, what stops it) and the artist confirms or cancels there.
+  The answer is that decision: `ok` with `applied.outcome` `deleted`,
+  `cancelled`, or a refusal with its reason (`take_in_cut`, `take_running`,
+  `no_recycle_bin`, ...), answered at once when the confirmation can only show
+  it; `pending` (`awaiting_artist`) while the artist has not decided;
+  `suite_window_unavailable` without a connected page. The confirmation calls
+  `POST /takes/delete`, which moves the take's own files to the trash of the
+  computer they are on (the take file first; when it cannot go, nothing
+  changes; never a delete) and then records the take as removed; it refuses a
+  direct agent call (`artist_decision`). A take that plays at a place of a cut
+  is refused; one that is only another take of a place (Swap take) can be
+  deleted, stays listed there as deleted and can no longer be selected
+  (`continuo_timeline_apply` refuses swapping it in, as the page does).
   Afterwards the existing reads (`continuo_jobs_list`, the Media feed, Cut)
-  leave the take out; nothing is erased and the ledger row stays.
+  leave the take out; the ledger row stays.
 - **Unkeep/delete a picture:** no backend/UI service exists on this baseline.
   Do not fake this with ledger/file deletion or claim support. Keep exists;
   the Media UI explicitly says unkeeping is not available yet.

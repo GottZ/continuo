@@ -7,17 +7,12 @@
 // - files.requestFolder(): the APP's folder dialog with the app's own copy (title "Choose a folder for <name>",
 //   button "Allow access"); the chosen folder becomes a grant { id, name, path } listed by files.folders().
 // - files.readDataUrl(folder, rel): only inside a granted folder, by relative path; { ok, url } or { ok: false }.
-// - files.stat(folder, rel) / files.readText(folder, rel) / files.trash(folder, rel): only inside a granted folder, by
-//   relative path (plugin-files-ops.ts): stat answers { ok, exists, isDirectory, size, mtimeMs }; readText { ok, text }
-//   or { ok: false, error: 'not-found' }; trash moves the file to the OS trash and answers { ok } or
-//   { ok: false, error: 'not-found' | 'io-error', message } (never a delete instead). The disk is the fixture's
-//   (window.hermesDesktop.statFile / readTextFile / trashFile); calls are recorded in __fileStats and __fileTrash.
 // The OS dialog and the disk behind these doors are the fixture's (window.hermesDesktop.selectPaths answers what the
 // person picks, window.hermesDesktop.readFileDataUrl is the disk): the plugin itself never sees that object (the
 // built bundle has no `hermesDesktop`, w39-p4-sdk). Every call is recorded for the checks: __sdkPicks,
 // __folderRequests, __fileReads; window.__grants holds the grants (a check may seed folders the person granted).
 module.exports = `
-window.__sdkPicks = []; window.__folderRequests = []; window.__fileReads = []; window.__fileStats = []; window.__fileTrash = []
+window.__sdkPicks = []; window.__folderRequests = []; window.__fileReads = []
 // Grants outlive a reload like the host's grants.json: a harness carries window.__grants over its re-install
 // (film-suite-page-live.cjs install(): savedGrants) and sets it before this runs.
 window.__grants = Array.isArray(window.__grants) ? window.__grants : []
@@ -68,33 +63,6 @@ window.__sdkDoors = {
       if (!b || !b.readFileDataUrl) return { ok: false, error: 'io-error', message: 'unreadable' }
       const url = await b.readFileDataUrl(__slash(grant.path) + '/' + rel)
       return typeof url === 'string' && url ? { ok: true, url } : { ok: false, error: 'io-error', message: 'unreadable' }
-    },
-    stat: async (folder, rel) => {
-      window.__fileStats.push({ folder, rel })
-      const grant = window.__grants.find(g => g.id === folder)
-      if (!grant) return { ok: false, error: 'not-granted', message: 'This plugin has no access to that folder.' }
-      const b = __shell()
-      if (!b || !b.statFile) return { ok: false, error: 'io-error', message: 'unreadable' }
-      const st = await b.statFile(__slash(grant.path) + '/' + rel)
-      return st ? { ok: true, exists: true, isDirectory: false, size: st.size, mtimeMs: st.mtimeMs } : { ok: true, exists: false }
-    },
-    readText: async (folder, rel) => {
-      const grant = window.__grants.find(g => g.id === folder)
-      if (!grant) return { ok: false, error: 'not-granted', message: 'This plugin has no access to that folder.' }
-      const b = __shell()
-      if (!b || !b.readTextFile) return { ok: false, error: 'io-error', message: 'unreadable' }
-      const text = await b.readTextFile(__slash(grant.path) + '/' + rel)
-      return typeof text === 'string' ? { ok: true, text, size: text.length, mtimeMs: 0 } : { ok: false, error: 'not-found', message: 'The file does not exist.' }
-    },
-    trash: async (folder, rel) => {
-      const grant = window.__grants.find(g => g.id === folder)
-      if (!grant) return { ok: false, error: 'not-granted', message: 'This plugin has no access to that folder.' }
-      if (!rel) return { ok: false, error: 'invalid-path', message: 'The folder itself cannot be trashed.' }
-      const b = __shell()
-      if (!b || !b.trashFile) return { ok: false, error: 'io-error', message: 'unavailable' }
-      const out = await b.trashFile(__slash(grant.path) + '/' + rel)
-      window.__fileTrash.push({ folder, rel, ok: Boolean(out && out.ok) })
-      return out && out.ok ? { ok: true } : { ok: false, error: (out && out.error) || 'io-error', message: (out && out.message) || 'not moved' }
     }
   }
 }

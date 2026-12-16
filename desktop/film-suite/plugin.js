@@ -51378,40 +51378,6 @@ async function readGrantedDataUrl(path) {
     return "";
   }
 }
-var NO_ACCESS = /^(not-granted|folder-missing|folder-changed|protected|outside-folder)$/;
-var canTrash = () => Boolean(files && typeof files.trash === "function" && typeof files.stat === "function" && typeof files.readText === "function");
-async function trashCheck(path, bytes, mtimeMs) {
-  if (!canTrash()) return { ok: false, code: "no_trash" };
-  const grant = grantFor(path) || (await refreshGrants(), grantFor(path));
-  if (!grant) return { ok: false, code: "no_access" };
-  const st = await Promise.resolve(files.stat(grant.id, grant.rel)).catch(() => null);
-  if (!st || !st.ok) return { ok: false, code: st && NO_ACCESS.test(String(st.error)) ? "no_access" : "other_machine" };
-  if (!st.exists || st.isDirectory || Number(st.size) !== Number(bytes) || !(Math.abs(Number(st.mtimeMs) - Number(mtimeMs)) <= 2)) return { ok: false, code: "other_machine" };
-  return { ok: true, grant };
-}
-async function sameFolderCheck(probe2) {
-  if (!probe2 || typeof probe2.path !== "string" || typeof probe2.nonce !== "string") return { ok: false, code: "other_machine" };
-  if (!files || typeof files.readText !== "function") return { ok: false, code: "no_trash" };
-  const readVia = (grant2) => Promise.resolve(files.readText(grant2.id, grant2.rel)).catch(() => null);
-  let grant = grantFor(probe2.path) || (await refreshGrants(), grantFor(probe2.path));
-  if (!grant) return { ok: false, code: "no_access" };
-  let read2 = await readVia(grant);
-  if (read2 && !read2.ok && NO_ACCESS.test(String(read2.error))) {
-    await refreshGrants();
-    grant = grantFor(probe2.path);
-    read2 = grant ? await readVia(grant) : null;
-    if (!read2 || !read2.ok && NO_ACCESS.test(String(read2.error))) return { ok: false, code: "no_access" };
-  }
-  return read2 && read2.ok && read2.text === probe2.nonce ? { ok: true } : { ok: false, code: "other_machine" };
-}
-async function trashGranted(grant) {
-  try {
-    const result = await files.trash(grant.id, grant.rel);
-    return result && result.ok ? { ok: true } : { ok: false, error: result && result.error || "io-error", message: result && result.message || "" };
-  } catch (error) {
-    return { ok: false, error: "io-error", message: String(error && error.message || error) };
-  }
-}
 var canRevealPath = () => Boolean(os && typeof os.revealPath === "function");
 function setSdkDoors(ctx) {
   os = ctx && ctx.os || null;
@@ -101015,46 +100981,12 @@ function TakeDeleteHost() {
 }
 var plural4 = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 var FILE_ROLE = { recipe: "Its settings file", context: "Its continuation data" };
-var NOT_READY = {
-  no_trash: ["Delete · No trash in this Hermes version", "This Hermes version cannot move files to the trash. Nothing is deleted."],
-  no_access: ["Delete · No access to the folder", "Continuo has no access to this folder:"],
-  other_machine: ["Delete · The files are on another machine", "The files are not on this computer. Nothing is deleted."]
-};
 async function planFor(ownerScope, takeId) {
   return rest("/takes/delete/plan", { method: "POST", body: { owner_scope: ownerScope, take_id: takeId }, timeoutMs: 6e4 }).catch((error) => ({ ok: false, reason_code: "unavailable", message: /\b404\b/.test(String(error && error.message)) ? "This Continuo backend cannot delete takes." : String(error && error.message || error) }));
 }
-async function readiness(plan) {
-  const present = (plan.files || []).filter((file) => file.present);
-  if (!present.length) return { ok: true, checks: [] };
-  if (!canTrash()) return { ok: false, code: "no_trash" };
-  const same3 = await sameFolderCheck(plan.probe);
-  if (!same3.ok) return { ok: false, code: same3.code };
-  const checks = [];
-  for (const file of present) {
-    const check = await trashCheck(file.path, file.bytes, file.mtime_ms);
-    if (!check.ok) return { ok: false, code: check.code };
-    checks.push({ file, grant: check.grant });
-  }
-  return { ok: true, checks };
-}
 async function runTakeDelete(ownerScope, takeId) {
-  const plan = await planFor(ownerScope, takeId);
-  if (!plan.ok) return plan.reason_code === "take_removed" ? { ok: true, left: [] } : { ok: false, message: plan.message || "The take cannot be deleted." };
-  if (plan.blocked) return { ok: false, message: plan.blocked.message };
-  const ready = await readiness(plan);
-  if (!ready.ok) return { ok: false, message: NOT_READY[ready.code][1] };
-  const trashed = [], left = [];
-  for (const { file, grant } of ready.checks) {
-    const moved = await trashGranted(grant);
-    if (moved.ok || moved.error === "not-found") {
-      trashed.push(file.name);
-      continue;
-    }
-    if (file.role === "take") return { ok: false, message: `Not moved to the trash: ${file.name}${moved.message ? " · " + moved.message : ""}. The take stays.` };
-    left.push({ name: file.name, reason: String(moved.message || moved.error || "").slice(0, 200) });
-  }
-  const out = await rest("/takes/delete", { method: "POST", body: { owner_scope: ownerScope, take_id: takeId, trashed, left }, timeoutMs: 6e4 }).catch((error) => ({ ok: false, message: String(error && error.message || error) }));
-  if (!out || !out.ok) return { ok: false, message: `The files are in the trash; the take is not recorded as deleted${out && out.message ? " (" + out.message + ")" : ""}.` };
+  const out = await rest("/takes/delete", { method: "POST", body: { owner_scope: ownerScope, take_id: takeId }, timeoutMs: 18e4 }).catch((error) => ({ ok: false, reason_code: "unavailable", message: String(error && error.message || error) }));
+  if (!out || !out.ok) return { ok: false, code: out && out.reason_code || "unavailable", message: out && out.message || "The take cannot be deleted." };
   return { ok: true, left: Array.isArray(out.left) ? out.left : [] };
 }
 function usedLines(used, labels) {
@@ -101075,29 +101007,21 @@ function usedLines(used, labels) {
 function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = null, onOutcome = null, by = "artist" }) {
   const labels = useValue23($shootTakeLabels) || {};
   const [plan, setPlan] = useState(null);
-  const [ready, setReady] = useState(null);
   const [busy2, setBusy] = useState(false);
   const [issue, setIssue2] = useState("");
   const [left, setLeft] = useState(null);
   const ref = useRef(null);
-  const told = useRef(false), issueRef = useRef("");
+  const told = useRef(false);
   const tell2 = (ok5, outcome, reasonCode = null, message = null, extra = {}) => {
     if (told.current || !onOutcome) return;
     told.current = true;
     onOutcome({ ok: ok5, reason_code: reasonCode, message: message ? String(message).slice(0, 240) : null, applied: { take_id: take.id, outcome, ...extra } });
   };
   const close = () => {
-    if (issueRef.current) tell2(false, "refused", "not_moved", issueRef.current);
-    else tell2(false, "cancelled", "cancelled", "The artist cancelled.");
+    tell2(false, "cancelled", "cancelled", "The artist cancelled.");
     onClose();
     const back = typeof returnTo === "function" ? returnTo() : returnTo;
     if (back && typeof back.focus === "function" && back.isConnected) back.focus();
-  };
-  const check = async (current2) => {
-    setReady(null);
-    const out = current2 && current2.ok && !current2.blocked ? await readiness(current2) : null;
-    setReady(out);
-    if (out && !out.ok && out.code !== "no_access") tell2(false, "refused", out.code, NOT_READY[out.code][1]);
   };
   useEffect(() => {
     let live2 = true;
@@ -101114,7 +101038,6 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
       setPlan(answer);
       if (!answer.ok) tell2(false, "refused", answer.reason_code || "unavailable", answer.message);
       else if (answer.blocked) tell2(false, "refused", answer.blocked.reason_code, answer.blocked.message);
-      await check(answer);
     })();
     const cancel = ref.current && ref.current.querySelector('[data-testid="take-delete-cancel"]');
     if (cancel) cancel.focus();
@@ -101140,13 +101063,10 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
     setBusy(false);
     if (!out.ok) {
       setIssue2(out.message);
-      issueRef.current = out.message;
-      const again = await planFor(ownerScope, take.id);
-      setPlan(again);
-      await check(again);
+      tell2(false, "refused", out.code, out.message);
+      setPlan(await planFor(ownerScope, take.id));
       return;
     }
-    issueRef.current = "";
     markTakeRemoved(ownerScope, take.id);
     $mediaFeedStale.set($mediaFeedStale.get() + 1);
     onDeleted(take.id);
@@ -101157,14 +101077,10 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
     }
     close();
   };
-  const allow = async () => {
-    if (await requestFolder()) await check(plan);
-  };
   const files2 = plan && plan.ok ? plan.files || [] : [];
   const lines = plan && plan.ok ? usedLines(plan.used, labels) : [];
   const blocked = plan && plan.ok ? plan.blocked : null;
-  const notReady = ready && !ready.ok ? NOT_READY[ready.code] : null;
-  const why = left ? "" : !plan ? "Delete · Reading the take" : !plan.ok ? `Delete · ${plan.message || "Not available"}` : blocked ? `Delete · ${blocked.message}` : !ready ? "Delete · Checking the files" : notReady ? notReady[0] : busy2 ? "Delete · Moving to the trash" : "";
+  const why = left ? "" : !plan ? "Delete · Reading the take" : !plan.ok ? `Delete · ${plan.message || "Not available"}` : blocked ? `Delete · ${blocked.message}` : busy2 ? "Delete · Moving to the trash" : "";
   const title = take.label || "this take";
   return jsxs90("div", { className: "fmc-scrim", "data-testid": "take-delete-scrim", onPointerDown: (event) => {
     if (event.target === event.currentTarget && !busy2) close();
@@ -101196,11 +101112,6 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
       ] }, "used") : null,
       !left && plan && !plan.ok ? jsx109("p", { className: "ftd-why", role: "alert", "data-testid": "take-delete-why", children: plan.message }, "np") : null,
       !left && blocked ? jsx109("p", { className: "ftd-why", role: "alert", "data-testid": "take-delete-why", "data-code": blocked.reason_code, children: blocked.message }, "blk") : null,
-      !left && !blocked && notReady ? jsxs90("div", { className: "ftd-why", role: "alert", "data-testid": "take-delete-why", "data-code": ready.code, children: [
-        jsx109("span", { children: notReady[1] }, "s"),
-        ready.code === "no_access" && plan.folder ? jsx109("span", { className: "ftd-path", children: plan.folder }, "p") : null,
-        ready.code === "no_access" ? jsx109(FwButton, { variant: "secondary", "data-testid": "take-delete-allow", onClick: allow, children: "Allow access…" }, "a") : null
-      ] }, "nr") : null,
       issue ? jsx109("p", { className: "ftd-why", role: "alert", "data-testid": "take-delete-issue", children: issue }, "i") : null,
       jsxs90("div", { className: "ftd-b", children: left ? [
         jsx109(FwButton, { variant: "secondary", "data-testid": "take-delete-ok", onClick: close, children: "OK" }, "ok")
@@ -101268,7 +101179,6 @@ var TAKE_DELETE_CSS = `
 .ftd-m{color:var(--fw-t2)}
 .ftd-hermes{color:var(--fw-hermes)}
 .ftd-why{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0;color:var(--fw-warn);font-size:var(--fw-fs)}
-.ftd-path{color:var(--ui-text-primary);overflow-wrap:anywhere}
 .ftd-b{display:flex;justify-content:flex-end;gap:6px}
 `;
 
@@ -120021,7 +119931,7 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
     setSetting(id === "chain" ? { loudness: "chain", target: null } : loudnessSetting(id, target));
     return { ok: true, loudness: id };
   };
-  const readiness2 = info && info.readiness || null;
+  const readiness = info && info.readiness || null;
   const running = Boolean(job && job.status === "running");
   const state = {
     chain,
@@ -120031,8 +119941,8 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
     progress: job ? job.progress : result ? 1 : 0,
     result_id: result ? result.result_id : null,
     measured: result ? result.measured : null,
-    ready: readiness2 ? readiness2.ready : null,
-    state: readiness2 ? readiness2.state : null
+    ready: readiness ? readiness.ready : null,
+    state: readiness ? readiness.state : null
   };
   const chainSaved = (name2) => {
     if (job && job.status === "running") return;
@@ -120049,7 +119959,7 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
     $audioEffectsResult.set(track && result && seconds2 > 0 ? { track, chain: result.chain, seconds: seconds2, resultId: result.result_id, project: project && project.project_id ? { project_id: project.project_id } : null, toMedia: () => kitRef.current.toMedia() } : null);
   }, [track, result ? result.result_id : "", seconds2, project ? project.project_id : ""]);
   useEffect(() => () => $audioEffectsResult.set(null), []);
-  const viewKey = `${track}|${chain}|${setting.loudness}|${setting.target}|${job ? job.status : ""}|${job ? Math.round((job.progress || 0) * 100) : ""}|${result ? result.result_id : ""}|${note}|${playing}|${readiness2 ? readiness2.state : ""}|${chains.map((c) => c.name + c.revision).join()}`;
+  const viewKey = `${track}|${chain}|${setting.loudness}|${setting.target}|${job ? job.status : ""}|${job ? Math.round((job.progress || 0) * 100) : ""}|${result ? result.result_id : ""}|${note}|${playing}|${readiness ? readiness.state : ""}|${chains.map((c) => c.name + c.revision).join()}`;
   useEffect(() => {
     const w = previewWindow();
     $audioEffectsView.set(track && visible ? {
@@ -120076,9 +119986,9 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
 }
 function applyReason(view) {
   if (!view.track) return "Apply chain · No file open";
-  const readiness2 = view.info && view.info.readiness;
-  if (!readiness2) return "Apply chain · Reading the engine";
-  if (!readiness2.ready && readiness2.state !== "chain_unavailable") return `Apply chain · ${readiness2.reason || "The engine is not ready"}`;
+  const readiness = view.info && view.info.readiness;
+  if (!readiness) return "Apply chain · Reading the engine";
+  if (!readiness.ready && readiness.state !== "chain_unavailable") return `Apply chain · ${readiness.reason || "The engine is not ready"}`;
   if (!view.row) return "Apply chain · No chain";
   if (!view.row.runnable) return `Apply chain · ${view.row.reason || "This chain cannot run on the engine"}`;
   if (view.running) return "Apply chain · Already running";
@@ -120090,20 +120000,20 @@ function EffectsSection() {
   const { track, chain, row: row2, chains, setting, info, result, running, runKind, pct: pct4, note, playing, kit, automation, previewText, live: live2 } = view;
   const lanesShown = useValue36($automationUi).shown;
   const file = fileName2(track);
-  const readiness2 = info && info.readiness;
+  const readiness = info && info.readiness;
   const engine = info && info.engine;
-  const notReady = readiness2 && !readiness2.ready && readiness2.state !== "chain_unavailable";
+  const notReady = readiness && !readiness.ready && readiness.state !== "chain_unavailable";
   const target = row2 && row2.defaults ? row2.defaults.target_lufs : null;
   const why = applyReason(view);
-  const canBuild = Boolean(readiness2 && ["ready", "chain_unavailable", "no_chains"].includes(readiness2.state));
+  const canBuild = Boolean(readiness && ["ready", "chain_unavailable", "no_chains"].includes(readiness.state));
   const prow2 = (label2, ctl, key, testid) => jsxs129("div", { className: "fw-prow", children: [
     jsx151("span", { className: "fw-lbl", children: label2 }, "l"),
     jsx151("div", { className: "fw-pctl aei-fx-ctl", "data-testid": testid, children: ctl }, "c")
   ] }, key);
-  return jsxs129("div", { className: "aei-fx", "data-testid": "aud-insp-effects", "data-state": running ? "running" : result ? "done" : "none", "data-ready": readiness2 ? readiness2.state : "reading", children: [
+  return jsxs129("div", { className: "aei-fx", "data-testid": "aud-insp-effects", "data-state": running ? "running" : result ? "done" : "none", "data-ready": readiness ? readiness.state : "reading", children: [
     prow2("File", file || "—", "file", "aud-fx-file"),
     prow2("Engine", engine ? `${engine.label}${engine.local ? " · Local" : ""}${notReady ? " · not ready" : ""}` : "—", "engine", "aud-fx-engine"),
-    notReady ? prow2("Reason", readiness2.reason, "reason", "aud-fx-reason") : null,
+    notReady ? prow2("Reason", readiness.reason, "reason", "aud-fx-reason") : null,
     prow2("Chain", chains.length ? jsx151(FwSelect, { label: "Chain", value: chain || "", options: chains.map((c) => c.name), onChange: (name2) => kit.setChain(name2) }) : "No chains", "chain", chains.length ? "aud-fx-chain" : "aud-fx-chain-none"),
     // The chain builder: a new chain from the engine's plugins, or the chosen one edited (the dialog saves on the engine).
     prow2("Build", [
