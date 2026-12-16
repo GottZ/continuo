@@ -305,3 +305,78 @@ def test_parallel_first_desktop_requests_share_one_application_scope(
     assert len(scopes) == 2
     assert len(set(scopes)) == 1
     assert nonce_calls == 1
+
+
+# Hermes 1.0 Desktop talks to the shared gateway, which runs without HERMES_DESKTOP. Hermes admits each of the app's own
+# calls with a native grant (a single-use ticket from the gateway's owner-only control channel, sent from loopback
+# without an Origin) and records it on request.state.native_http_principal before the plugin router runs.
+def _native_grant(**changes):
+    grant = {"instance_id": "f" * 32, "profile_id": "hermes-home", "subject": "owner", "purpose": "native-http",
+             "capabilities": frozenset({"http:owner"}), "scope": "profile"}
+    grant.update(changes)
+    return grant
+
+
+def _hermes1_desktop_request(grant="default", **request_changes):
+    request = _desktop_request(**request_changes)
+    request.state.native_http_principal = _native_grant() if grant == "default" else grant
+    return request
+
+
+def test_hermes_1_desktop_with_the_native_grant_is_the_desktop_person(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _load_module()
+    monkeypatch.delenv("HERMES_DESKTOP", raising=False)
+
+    first = module.resolve_trusted_image_film_caller_scope(_hermes1_desktop_request())
+    second = module.resolve_trusted_image_film_caller_scope(_hermes1_desktop_request(host="localhost:9119"))
+
+    assert first == second
+    assert first.principal_kind == "hermes_desktop_loopback_principal"
+    assert first.principal_id == "desktop"
+    assert module._desktop_loopback_request_is_authenticated(_hermes1_desktop_request()) == module._DESKTOP_SCOPE_NONCE
+
+
+def test_only_hermes_owner_grant_on_the_mount_from_loopback_is_the_person(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _load_module()
+    monkeypatch.delenv("HERMES_DESKTOP", raising=False)
+
+    for request in (
+        _hermes1_desktop_request(_native_grant(purpose="interactive")),
+        _hermes1_desktop_request(_native_grant(capabilities=frozenset({"http:owner", "session:create"}))),
+        _hermes1_desktop_request(_native_grant(capabilities=["http:owner"])),
+        _hermes1_desktop_request(True),
+        _hermes1_desktop_request("native-http"),
+        _hermes1_desktop_request(SimpleNamespace(**_native_grant())),
+        _hermes1_desktop_request(path="/projects/image-producer/session"),   # not through Hermes' gate
+        _hermes1_desktop_request(client="192.0.2.10"),                      # another computer
+        _hermes1_desktop_request(client=None),
+        _hermes1_desktop_request(host="studio.example.com"),
+    ):
+        with pytest.raises(module.ImageFilmCallerScopeError) as exc_info:
+            module.resolve_trusted_image_film_caller_scope(request)
+        assert exc_info.value.code == "caller_identity_unavailable"
+    assert module._DESKTOP_SCOPE_NONCE is None
+
+
+def test_a_hermes_tool_call_never_becomes_the_person_with_a_native_grant(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _load_module()
+    monkeypatch.delenv("HERMES_DESKTOP", raising=False)
+
+    with module.trusted_agent_call():
+        for request in (_hermes1_desktop_request(), _hermes1_desktop_request(path="/projects/image-producer/session")):
+            with pytest.raises(module.ImageFilmCallerScopeError) as exc_info:
+                module.resolve_trusted_image_film_caller_scope(request)
+            assert exc_info.value.code == "caller_identity_unavailable"
+    assert module._DESKTOP_SCOPE_NONCE is None
+
+
+def test_after_the_person_came_with_the_grant_a_tool_call_reuses_that_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _load_module()
+    monkeypatch.delenv("HERMES_DESKTOP", raising=False)
+
+    person = module.resolve_trusted_image_film_caller_scope(_hermes1_desktop_request())
+    with module.trusted_agent_call():
+        tool = module.resolve_trusted_image_film_caller_scope(_desktop_request(path="/projects/image-producer/session"))
+        with pytest.raises(module.ImageFilmCallerScopeError):
+            module.resolve_trusted_image_film_caller_scope(_desktop_request(client="192.0.2.10"))
+    assert tool == person
