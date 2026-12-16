@@ -5,7 +5,8 @@ folders are then not on this computer, so a file the engine lists must count as 
 here holds it. This computer's folders still answer when the engine does not.
 
 Every test runs through the real routes with the engine faked (``/object_info`` only, never a real ComfyUI), the
-address set to a documentation address (192.0.2.10, nothing is sent there) and an empty models folder on this computer.
+address set to documentation addresses (192.0.2.10 and .11, nothing is sent there) and an empty models folder on this
+computer.
 """
 from __future__ import annotations
 
@@ -151,6 +152,52 @@ class EngineOnAnotherComputerTests(unittest.TestCase):
                                                                   "name": ENGINE_LORAS[0]})
         self.assertEqual(body["loras"], [])
         self.assertEqual((info.status_code, info.json()["error"]["code"]), (404, "lora_not_installed"))
+
+    def test_with_the_engine_on_this_computer_opening_image_asks_no_engine(self) -> None:
+        """Opening Image keeps its timing on this computer: the catalog sends no engine request, so a local ComfyUI that
+        is switched off (a refused port waits for the connect limit on Windows) or does not answer holds nothing.
+        The folders answer "installed" as before."""
+        self.put_here()
+        for address in ("http://127.0.0.1:8188", None):
+            with self.subTest(address=address), mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": address or ""}):
+                if address is None:
+                    del os.environ["FILM_SUITE_COMFY_URL"]  # no address set: the local engine is found by probing
+                self.asked.clear()
+                installed = self.installed()
+                self.assertEqual(self.asked, [])
+                self.assertEqual(installed, {name: True for _folder, names in KREA2_FILES.values() for name in names})
+
+    def test_a_listed_name_that_is_no_lora_name_gets_no_tile(self) -> None:
+        """The engine on another computer lists names this computer would refuse to open (lora-info answers 404
+        lora_unknown for them): they are not offered as installed tiles."""
+        odd = ["../outside.safetensors", "C:\\loras\\drive.safetensors", "/absolute.safetensors",
+               "x" * 241 + ".safetensors"]
+        self.engine["LoraLoader"] = ("lora_name", [*ENGINE_LORAS, *odd])
+        self.engine["LoraLoaderModelOnly"] = ("lora_name", [*ENGINE_LORAS, *odd])
+        body = self.post("/projects/image-producer/loras", {"schema": SCHEMA, "kind": "image_producer_loras"}).json()
+        self.assertEqual(body["state"], "ready")
+        self.assertEqual(sorted(row["name"] for row in body["loras"]), sorted(ENGINE_LORAS))
+
+    def test_the_lists_belong_to_the_address_they_were_read_from(self) -> None:
+        """The engine's lists are kept briefly per address: the same address answers from them, another address is read
+        anew, so the first engine's files and LoRAs are not shown as installed for the second."""
+        loras = {"schema": SCHEMA, "kind": "image_producer_loras"}
+        first = self.post("/projects/image-producer/loras", loras).json()
+        self.assertEqual(sorted(row["name"] for row in first["loras"]), sorted(ENGINE_LORAS))
+        self.assertTrue(all(self.installed().values()))
+        other_engine = {**self.engine, "UNETLoader": ("unet_name", ["krea2_raw_int8_convrot.safetensors"]),
+                        "LoraLoader": ("lora_name", ["other_engine.safetensors"]),
+                        "LoraLoaderModelOnly": ("lora_name", ["other_engine.safetensors"])}
+        self.engine = other_engine
+        asked = len(self.asked)
+        same = self.post("/projects/image-producer/loras", loras).json()  # the same address: kept lists, no request
+        self.assertEqual((len(self.asked), sorted(row["name"] for row in same["loras"])), (asked, sorted(ENGINE_LORAS)))
+        with mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": "http://192.0.2.11:8188"}):
+            switched = self.post("/projects/image-producer/loras", loras).json()
+            installed = self.installed()
+        self.assertEqual([row["name"] for row in switched["loras"]], ["other_engine.safetensors"])
+        self.assertTrue(installed["krea2_raw_int8_convrot.safetensors"])
+        self.assertFalse(installed["krea2_turbo_int8_convrot.safetensors"])
 
     def test_a_lora_neither_listed_nor_here_is_still_unknown(self) -> None:
         """Guard: the engine's list admits a name; anything else stays refused as before."""

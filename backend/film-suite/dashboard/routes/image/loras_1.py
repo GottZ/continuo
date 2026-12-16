@@ -21,7 +21,7 @@ def _load_lora_library_module() -> Any:
 _lora_library_module = _load_lora_library_module()
 _IMAGE_LORA_LOADERS = (("LoraLoader", "lora_name"), ("LoraLoaderModelOnly", "lora_name"))
 _IMAGE_LORA_TTL_SECONDS = 30.0
-_IMAGE_LORA_CACHE: dict[str, Any] = {"until": 0.0, "names": None}
+_IMAGE_LORA_CACHE: dict[str, Any] = {"until": 0.0, "names": None, "origin": None}
 _IMAGE_LORA_LIBRARIES: dict[str, Any] = {}
 _IMAGE_LORA_NAME = r"^[^\\:*?\"<>|\x00-\x1f]{1,240}\.safetensors$"
 
@@ -59,8 +59,10 @@ def _image_lora_library() -> Any:
 
 
 async def _image_live_loras(refresh: bool = False) -> list[str]:
-    """LoRA names the engine lists (``/`` separators); raises when unreachable."""
+    """LoRA names the engine lists (``/`` separators); raises when unreachable. Kept for the address they were read
+    from (``_image_engine_lists_origin``)."""
     now = time.monotonic()
+    origin = _image_engine_lists_origin(_IMAGE_LORA_CACHE, "names")
     cached = _IMAGE_LORA_CACHE["names"]
     if not refresh and cached is not None and now < _IMAGE_LORA_CACHE["until"]:
         return cached
@@ -78,7 +80,7 @@ async def _image_live_loras(refresh: bool = False) -> list[str]:
             name = _lora_library_module.normalize_name(value)
             if name not in names:
                 names.append(name)
-    _IMAGE_LORA_CACHE.update(until=now + _IMAGE_LORA_TTL_SECONDS, names=names)
+    _IMAGE_LORA_CACHE.update(until=now + _IMAGE_LORA_TTL_SECONDS, names=names, origin=origin)
     _image_model_availability().record_live({"loras": names}, ttl=_IMAGE_LORA_TTL_SECONDS)  # w24-models
     return names
 
@@ -152,7 +154,8 @@ def _image_lora_rows(names: list[str] | None) -> list[dict[str, Any]]:
     root = _image_lora_root()
     catalog = _image_lora_catalog()
     ordered = list(dict.fromkeys([*(names or []), *catalog]))
-    listed = set(names or ()) if _image_engine_elsewhere() else set()
+    # Only names this computer would open (lora-info refuses the others as lora_unknown): no drive, no traversal.
+    listed = {name for name in names or () if _lora_library_module.name_ok(name)} if _image_engine_elsewhere() else set()
     rows = [row for name in ordered if (row := _image_lora_row(library, root, name, catalog, name in listed)) is not None]
     return sorted(rows, key=lambda row: (not row["known"], row["label"].lower()))
 

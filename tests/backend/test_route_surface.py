@@ -1127,7 +1127,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Sample rollback on POSIX: +1 in projects/sample_1.py (_SAMPLE_TOMBSTONE_NAME). 2101 -> 2102.
     # ComfyUI on another computer: +2, image/model_files_1.py _image_engine_model_lists and image/loras_1.py
     # _image_engine_elsewhere. 2102 -> 2104.
-    assert len(declarations) == 2104
+    # Review of that change: +1 image/model_files_1.py _image_engine_lists_origin (the engine's lists are kept per address).
+    # 2104 -> 2105.
+    assert len(declarations) == 2105
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1589,8 +1591,13 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # _image_engine_elsewhere; bodies changed _image_lora_row, _image_lora_rows (a LoRA the engine on another computer
     # lists is installed) and image_producer_lora_info (its row without the file's own details). 2102 -> 2104;
     # 8e5d4cd0.. -> ac6b290b..
+    # Review of that change: +1 image/model_files_1.py _image_engine_lists_origin; bodies changed _image_live_model_files
+    # and image/loras_1.py _image_live_loras (the engine's lists are kept per address; another address reads them anew),
+    # _image_engine_model_lists (only for an engine on another computer) and _image_lora_rows (only names that pass
+    # name_ok count as listed); values changed _IMAGE_MODEL_FILES_CACHE, _IMAGE_LORA_CACHE (+origin).
+    # 2104 -> 2105; ac6b290b.. -> 4cd41664..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'ac6b290b35368b8616945b7800dc176879a3d58bd4817b683bfaad524f8c930b'
+        '4cd41664fb17ac6d7fb1a3828e75300fb587382de8596c0dce5729a7e3497790'
     )
 
 

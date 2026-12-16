@@ -10,7 +10,17 @@ _IMAGE_MODEL_LOADERS = {"diffusion_model": ("UNETLoader", "unet_name"),
                         "text_encoder": ("CLIPLoader", "clip_name"),
                         "vae": ("VAELoader", "vae_name")}
 _IMAGE_MODEL_FILES_TTL_SECONDS = 30.0
-_IMAGE_MODEL_FILES_CACHE: dict[str, Any] = {"until": 0.0, "lists": None}
+_IMAGE_MODEL_FILES_CACHE: dict[str, Any] = {"until": 0.0, "lists": None, "origin": None}
+
+
+def _image_engine_lists_origin(cache: dict[str, Any], key: str) -> str:
+    """The address in use; a cache of the engine's lists read from another address is dropped, and with it the lists
+    the availability answer keeps (they came from the same engine). Raises ValueError for an invalid address."""
+    origin = _comfy_endpoint_module.comfy_origin()
+    if cache[key] is not None and cache.get("origin") != origin:
+        cache.update(until=0.0, **{key: None})
+        _image_model_availability().forget_live()
+    return origin
 
 
 class ImageModelFilesRequest(_ProjectRequest):
@@ -32,8 +42,10 @@ def _image_loader_options(body: Any, class_name: str, field: str) -> list[str]:
 
 
 async def _image_live_model_files(refresh: bool = False) -> dict[str, list[str]]:
-    """Loader options per role; raises the client's error when unreachable."""
+    """Loader options per role; raises the client's error when unreachable. The lists are kept for the address they were
+    read from: after the address changes, the other engine's lists answer nothing (``_image_engine_lists_origin``)."""
     now = time.monotonic()
+    origin = _image_engine_lists_origin(_IMAGE_MODEL_FILES_CACHE, "lists")
     cached = _IMAGE_MODEL_FILES_CACHE["lists"]
     if not refresh and cached is not None and now < _IMAGE_MODEL_FILES_CACHE["until"]:
         return cached
@@ -45,7 +57,7 @@ async def _image_live_model_files(refresh: bool = False) -> dict[str, list[str]]
     except Exception:
         _image_model_availability().forget_live()  # w24-models: a restarted engine is read anew
         raise
-    _IMAGE_MODEL_FILES_CACHE.update(until=now + _IMAGE_MODEL_FILES_TTL_SECONDS, lists=lists)
+    _IMAGE_MODEL_FILES_CACHE.update(until=now + _IMAGE_MODEL_FILES_TTL_SECONDS, lists=lists, origin=origin)
     availability = _image_model_availability()
     availability.record_live({availability.folder_of(role): names for role, names in lists.items()},
                              ttl=_IMAGE_MODEL_FILES_TTL_SECONDS)
@@ -54,7 +66,11 @@ async def _image_live_model_files(refresh: bool = False) -> dict[str, list[str]]
 
 async def _image_engine_model_lists() -> None:
     """Read the engine's model lists (kept briefly) before answering which files are installed: a ComfyUI on another
-    computer keeps its model folders there. An engine that does not answer leaves this computer's folders to answer."""
+    computer keeps its model folders there. An engine that does not answer leaves this computer's folders to answer.
+    An engine on this computer is not asked: its folders are here, and opening Image must not wait for a local port
+    that refuses or does not answer."""
+    if not _image_engine_elsewhere():
+        return
     try:
         await _image_live_model_files()
     except Exception:  # noqa: BLE001 - engine not answering: the folders answer
