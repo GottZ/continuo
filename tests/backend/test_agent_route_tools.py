@@ -187,10 +187,10 @@ def test_all_mounted_routes_are_mapped_or_explicitly_non_agent(api):
         # Lane w41-safe (MED-102): the page reports the host's folder grants; a revoked one is read by no route.
         ("PUT", "/projects/folder-grants"): "Only the page can read the host's folder grants; agents cannot grant or revoke",
         ("PUT", "/projects/settings/output"): "Artist sets the project output folder in Project settings; Hermes reads it in continuo_project_state",  # lane p5c-frm
-        # Delete a take: the artist's decision, in the page, which moves the files to its own computer's trash; Hermes' reads
-        # (continuo_jobs_list, the Media feed, Cut) already leave a removed take out.
-        ("POST", "/takes/delete/plan"): "Only the page deletes a take; the plan writes the check file the page reads back through its folder grant",
-        ("POST", "/takes/delete"): "Artist deletes a take in the page after it moved the files to the OS trash; an agent call is refused",
+        # Delete a take: one service for both, run by the page, which moves the files to its own computer's trash. Hermes asks
+        # with continuo_suite_action delete_take; the page shows the same confirmation and the artist decides.
+        ("POST", "/takes/delete/plan"): "The page's Delete confirmation reads it; Hermes reaches it through continuo_suite_action delete_take",
+        ("POST", "/takes/delete"): "The page records a take after moving its files to the OS trash; Hermes asks with continuo_suite_action delete_take",
         ("POST", "/takes/removed"): "The Video page keeps a removed take's place in its count; agent reads already leave removed takes out",
         # Weg A1: renderer handshake for push events; nothing for an agent to do.
         ("POST", "/events/ping"): "Renderer confirms event mode; no artist state",

@@ -434,10 +434,29 @@ class TakeDeleteTests(unittest.TestCase):
         self.assertEqual((notes.exists(), words.exists(), ours.exists()), (True, True, False))
         self.api._take_probe_remove(Path(plan["probe"]["path"]), plan["probe"]["nonce"])
 
-    def test_a_take_among_a_shot_slots_alternatives_counts_as_used(self) -> None:
+    def test_a_take_selected_at_a_shots_place_in_cut_is_refused(self) -> None:
+        self.timeline["slots"] = [{"id": "s1", "name": "Shot 1", "shot_id": "sh1", "takes": [OTHER, TAKE], "selected": TAKE}]
+        plan = self.plan()
+        self.assertEqual((plan["blocked"]["reason_code"], plan["used"]["slots"], plan["used"]["alternatives"]), ("take_in_cut", ["Shot 1"], []))
+
+    def test_a_take_that_is_only_an_alternative_is_deleted_and_can_no_longer_be_swapped_in(self) -> None:
+        # The maintainer's rule for a place with several takes: only an alternative may go; it stays listed there as
+        # deleted and can no longer be selected (Swap take, by hand and by Hermes, through the same route).
         self.timeline["slots"] = [{"id": "s1", "name": "Shot 1", "shot_id": "sh1", "takes": [TAKE, OTHER], "selected": OTHER}]
         plan = self.plan()
-        self.assertEqual((plan["blocked"]["reason_code"], plan["used"]["slots"]), ("take_in_cut", ["Shot 1"]))
+        self.assertIsNone(plan["blocked"])
+        self.assertEqual((plan["used"]["slots"], plan["used"]["alternatives"]), ([], ["Shot 1"]))
+        self.api._take_probe_remove(Path(plan["probe"]["path"]), plan["probe"]["nonce"])
+        self.to_trash("harbour_0001.mp4", "harbour_0001.flux3.json")
+        self.assertTrue(self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})["ok"])
+        swap = [{"op": "swap_take", "clip": "c1", "ref": TAKE, "media_info": {"frames": 48, "width": 1280, "height": 704, "has_audio": False}}]
+        with self.assertRaises(self.api.studio_core.ProjectError) as caught:
+            self.api._timeline_enrich(swap, PROJECT_ID, self.timeline)
+        self.assertEqual((caught.exception.code, getattr(caught.exception, "op_index", None)), ("source_offline", 0))
+        self.assertIn("deleted", str(caught.exception))
+        # Another take of the place still swaps in.
+        with mock.patch.object(self.api, "_take_delete_base_timeline_enrich", side_effect=lambda ops, *a, **k: ops):
+            self.assertEqual(self.api._timeline_enrich([{**swap[0], "ref": OTHER}], PROJECT_ID, self.timeline)[0]["ref"], OTHER)
 
     def test_a_continuation_naming_the_file_by_path_counts_while_it_runs(self) -> None:
         self.ledger.rows[OTHER] = _row(OTHER, None, state="running", args={"source": {"path": str(self.take)}})

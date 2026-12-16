@@ -449,6 +449,22 @@ module.exports = PL => async () => {
     PL.step(m5.some(m => m.startsWith('swap:' + ALT + '=The diver turns to camera')) && artist(a) && canon(a[0].ops) === canon([{ op: 'swap_take', clip: 'c_1', ref: ALT }]) && c1.source.ref === ALT && c1.duration_frames === 24 && total(t.state) === 314 && t.state.slots[0].selected === ALT, `TLC ${W}: right click on Take 1 lists the other take of its shot (${JSON.stringify(m5.slice(0, 3))}); choosing it swaps the source (duration ${c1.duration_frames} f, position unchanged; ${JSON.stringify(a.map(x => x.ops))} ref ${c1.source.ref} note "${await note()}")`)
     if (W === 1600) PL.step(pinOps('swap-take', a[0] && a[0].ops, t.state, START), 'TLC: the swap equals the pinned agent-parity fixture artist-ops/swap-take.json (the route adds the media facts)')
     u = await undoBack(ST); PL.step(u.same, `TLC ${W}: Ctrl+Z swaps back`)
+    if (W === 1600) {
+      // 5b. The other take of the place deleted (shoot/takes/take-delete.js; POST /takes/removed names it): it stays listed
+      // in Swap take, marked Deleted with the reason, and cannot be selected (the route refuses it too, test_take_delete.py).
+      await page.evaluate(alt => { const base = window.fakeRest; window.__tleRemoved = { base, alt }; window.fakeRest = async (u, o) => (u === '/takes/removed' ? { owner_scope: (o && o.body || {}).owner_scope, take_ids: [alt] } : base(u, o)); window.__emit('media.changed', {}) }, ALT)
+      await page.waitForTimeout(400)
+      await page.mouse.click(x(STARTS[0] + LENS[0] / 2), yV1(), { button: 'right' })
+      await page.waitForSelector(TL + `[data-testid="tl-menu"] [data-cmd="swap:${ALT}"]`, { timeout: 3000 }).catch(() => {})
+      const m5b = await page.evaluate(([s, alt]) => { const b = document.querySelector(s + `[data-testid="tl-menu"] [data-cmd="swap:${alt}"]`); return b ? { off: b.getAttribute('aria-disabled'), why: b.getAttribute('title'), hint: (b.querySelector('.fw-menu-k') || {}).textContent || '' } : null }, [TL, ALT])
+      if (m5b) await page.evaluate(([s, alt]) => document.querySelector(s + `[data-testid="tl-menu"] [data-cmd="swap:${alt}"]`).click(), [TL, ALT])
+      await page.waitForTimeout(300)
+      const t5b = await T()
+      await page.keyboard.press('Escape')
+      await page.evaluate(() => { window.fakeRest = window.__tleRemoved.base; window.__emit('media.changed', {}) })
+      PL.step(Boolean(m5b && m5b.off === 'true' && m5b.why === 'Swap take · The take was deleted' && m5b.hint === 'Deleted') && v1(t5b.state)[0].source.ref === REF1,
+        `TLC ${W}: a deleted take stays listed in Swap take, marked Deleted with the reason, and is not selected ${JSON.stringify({ m5b, ref: v1(t5b.state)[0].source.ref })}`)
+    }
     // 6. A Media tile dropped on V1 at the cut 3|4 (synthetic DnD with application/x-fs-take).
     const dnd = (type, f, y) => page.evaluate(([s, type, cx, cy, ref]) => {
       const l = document.querySelector(s + '[data-testid="tl-lanes"]'), dt = new DataTransfer()

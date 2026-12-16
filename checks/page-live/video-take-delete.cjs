@@ -16,6 +16,8 @@ const MC = require('../lib/media-col.cjs')
 //  e3) after an earlier delete stopped, a newer take has a file under the same name: that file is never offered, Delete
 //      only records the take (no trash call);
 //  f) a running take's menu shows Delete disabled with its reason;
+//  h) Hermes (continuo_suite_action delete_take through the suite bridge) gets the same confirmation on the page: a
+//     refusal is answered at once, Cancel answers cancelled, Delete answers deleted (the artist decides each time);
 //  g) Media: the column's item menu and the library's (Shift+F10) offer "Delete…" for a generated take.
 // The backend is the fake below (routes/generation/take_delete_1.py's answers); the disk is the fixture's.
 // 1600x1000 dark (video-take-delete-<step>).
@@ -31,7 +33,8 @@ module.exports = PL => async () => {
   await page.evaluate(() => {
     window.__fake.shootJobs = {}; window.__fake.shootSubmits = []; window.__fake.shootHold = false
     const base = window.fakeRest
-    const R = window.__vtd = { removed: [], plans: [], deletes: [], inCut: {}, inSlot: {}, reused: {}, unchecked: [], disk: {}, trashed: [], skew: 0 }
+    const R = window.__vtd = { removed: [], plans: [], deletes: [], inCut: {}, inSlot: {}, inAlt: {}, reused: {}, running: {}, unchecked: [], disk: {}, trashed: [], skew: 0,
+      bridge: { pending: [], acks: [] } }
     const stem = id => 'C:/clips/' + id.slice(7, 15)
     window.__grants = [{ id: 'grant-clips', name: 'clips', path: 'C:/clips' }]
     window.hermesDesktop.statFile = async p => (R.disk[p] ? { size: R.disk[p].size, mtimeMs: R.disk[p].mtimeMs + R.skew } : null)
@@ -44,8 +47,9 @@ module.exports = PL => async () => {
         R.plans.push(b.take_id)
         if (R.removed.includes(b.take_id)) return { ok: false, reason_code: 'take_removed', message: 'The take is already deleted.' }
         const j = window.__fake.shootJobs[b.take_id]
-        const state = !j ? 'failed' : j.state === 'done' ? 'done' : j.state === 'failed' ? 'failed' : 'running'
-        const used = { cuts: R.inCut[b.take_id] ? [{ name: 'Main cut', clips: 1 }] : [], slots: R.inSlot[b.take_id] ? ['Shot 1'] : [], comparisons: 0, decided: 0,
+        const state = R.running[b.take_id] ? 'running' : !j ? 'failed' : j.state === 'done' ? 'done' : j.state === 'failed' ? 'failed' : 'running'
+        const used = { cuts: R.inCut[b.take_id] ? [{ name: 'Main cut', clips: 1 }] : [], slots: R.inSlot[b.take_id] ? ['Shot 1'] : [], alternatives: R.inAlt[b.take_id] ? ['Shot 2'] : [],
+          comparisons: 0, decided: 0,
           references: [], chains: [], made_from_it: [], running_from_it: 0, unchecked: R.unchecked.slice() }
         if (state === 'running') return { ok: true, take_id: b.take_id, state, files: [], folder: null, engine_copy: null, used: null, blocked: { reason_code: 'take_running', message: 'The take is still running.' } }
         const files = state === 'done' && !R.reused[b.take_id] ? [[stem(b.take_id) + '.mp4', 'take'], [stem(b.take_id) + '.flux3.json', 'recipe']].map(([path, role]) => ({
@@ -70,6 +74,10 @@ module.exports = PL => async () => {
         return { ok: true, owner_scope: b.owner_scope, take_id: b.take_id, removed: true, left: [] }
       }
       if (url === '/takes/removed') return { owner_scope: b.owner_scope, take_ids: R.removed.slice() }
+      // The suite bridge as routes/shared/frame_1.py answers it: actions handed out, acks kept.
+      if (url === '/suite/bridge/actions') return { ok: true, actions: R.bridge.pending.splice(0) }
+      if (url === '/suite/bridge/ack') { R.bridge.acks.push(JSON.parse(JSON.stringify(b))); return { ok: true, schema: 'studio.suite-ui-ack/1', action_id: b.action_id } }
+      if (url === '/suite/bridge/state') return { ok: true, schema: 'studio.suite-ui-state/1', window_id: b.window_id, revision: 1 }
       const out = await base(url, opts)
       if (url === '/media/feed' && out && Array.isArray(out.items)) return { ...out, items: out.items.filter(item => !R.removed.includes(item.item_id)) }
       return out
@@ -207,12 +215,17 @@ module.exports = PL => async () => {
     `${at} e: without access to the folder Delete waits; "Allow access…" grants it through the app's picker; nothing moved meanwhile ${JSON.stringify({ e3, e4, eCalls })}`)
 
   // e2) One of a shot's takes in Cut (Swap take), and a project whose cuts could not be read.
-  await page.evaluate(id => { window.__vtd.inSlot[id] = true; window.__vtd.unchecked = ['The cuts of 1 project could not be read.'] }, T2)
+  await page.evaluate(id => { window.__vtd.inSlot[id] = true; window.__vtd.inAlt[id] = true; window.__vtd.unchecked = ['The cuts of 1 project could not be read.'] }, T2)
   const e6 = await tryOpen()
   await close()
   await page.evaluate(id => { delete window.__vtd.inSlot[id]; window.__vtd.unchecked = [] }, T2)
-  PL.step(Boolean(e6 && e6.code === 'take_in_cut' && e6.yesOff && e6.used.includes('One of the takes of “Shot 1” in Cut (Swap take)') && e6.used.includes('Not checked: The cuts of 1 project could not be read.')),
-    `${at} e2: one of a shot's takes in Cut is refused, and what could not be checked is said ${JSON.stringify(e6)}`)
+  const e8 = await tryOpen()
+  await close()
+  await page.evaluate(id => { delete window.__vtd.inAlt[id] }, T2)
+  PL.step(Boolean(e6 && e6.code === 'take_in_cut' && e6.yesOff && e6.used.includes('The take that plays at “Shot 1” in Cut') && e6.used.includes('Not checked: The cuts of 1 project could not be read.')),
+    `${at} e2: the take that plays at a shot's place in Cut is refused, and what could not be checked is said ${JSON.stringify(e6)}`)
+  PL.step(Boolean(e8 && !e8.code && !e8.yesOff && e8.used.includes('One of the other takes of “Shot 2” in Cut (stays listed there as deleted)')),
+    `${at} e2: a take that is only one of a place's other takes may be deleted and the confirmation says it stays listed there ${JSON.stringify(e8)}`)
   // e3) A newer take has a file under the same name: it is never offered; Delete only records Take 2.
   await page.evaluate(id => { window.__vtd.reused[id] = true }, T2)
   const e7 = await tryOpen()
@@ -239,6 +252,34 @@ module.exports = PL => async () => {
   const s4 = await strip()
   PL.step(Boolean(T4 && f && f.off === 'true' && f.title === 'Delete · The take is not finished') && !fOpened && (s4.find(x => x.id === T4) || {}).label === 'Take 4',
     `${at} f: a running take's menu shows Delete disabled with its reason; the new take is Take 4 ${JSON.stringify({ T4, f, fOpened, s4 })}`)
+
+  // h) Hermes asks through the suite bridge: the same confirmation, the artist decides, the answer is that decision.
+  const ask = async (n, takeId) => {
+    await page.evaluate(([n, takeId]) => { window.__vtd.bridge.pending.push({ schema: 'studio.suite-ui-action/1', action_id: 'act_' + String(n).padStart(32, '0'), action: 'delete_take', payload: { take_id: takeId } }); window.__emit('bridge.action', { surface: 'suite' }) }, [n, takeId])
+    await page.waitForSelector('[data-testid="take-delete"] [data-testid="take-delete-by"]', { timeout: 75000 }).catch(() => {})
+    await settled()
+  }
+  const acks = () => page.evaluate(() => window.__vtd.bridge.acks.map(a => ({ id: a.action_id.slice(-1), ok: a.ack.ok, code: a.ack.reason_code, outcome: a.ack.applied && a.ack.applied.outcome })))
+  await page.evaluate(id => { window.__vtd.running[id] = true }, T4)
+  await ask(1, T4)
+  const h1 = await dialog()
+  await page.waitForFunction(() => window.__vtd.bridge.acks.length >= 1, null, { timeout: 5000 }).catch(() => {})
+  const h1a = await acks()
+  await close()
+  await page.evaluate(id => { delete window.__vtd.running[id] }, T4)
+  await page.waitForFunction(([s, id]) => { const t = document.querySelector(`${s}[data-testid="fsh-take"][data-job-id="${id}"]`); return t && t.dataset.state === 'failed' }, [SH, T4], { timeout: 20000 }).catch(() => {})
+  await ask(2, T4)
+  await page.click('[data-testid="take-delete-cancel"]').catch(() => {})
+  await page.waitForFunction(() => window.__vtd.bridge.acks.length >= 2, null, { timeout: 5000 }).catch(() => {})
+  await ask(3, T4)
+  await page.click('[data-testid="take-delete-yes"]').catch(() => {})
+  await page.waitForFunction(() => window.__vtd.bridge.acks.length >= 3, null, { timeout: 8000 }).catch(() => {})
+  const h3a = await acks()
+  const gone = await page.evaluate(([s, id]) => !document.querySelector(`${s}[data-testid="fsh-take"][data-job-id="${id}"]`), [SH, T4])
+  PL.step(Boolean(h1 && h1.code === 'take_running' && h1.yesOff) && JSON.stringify(h1a) === JSON.stringify([{ id: '1', ok: false, code: 'take_running', outcome: 'refused' }]),
+    `${at} h: Hermes' delete_take opens the same confirmation (Hermes named) and a refusal is answered at once ${JSON.stringify({ h1, h1a })}`)
+  PL.step(JSON.stringify(h3a.slice(1)) === JSON.stringify([{ id: '2', ok: false, code: 'cancelled', outcome: 'cancelled' }, { id: '3', ok: true, code: null, outcome: 'deleted' }]) && gone,
+    `${at} h: the artist's Cancel answers cancelled, the artist's Delete answers deleted and the take leaves the strip ${JSON.stringify({ h3a, gone })}`)
 
   // g) Media: the column's item menu offers Delete… for a generated take, and the library's menu opens from the keyboard.
   const CLIP = 'studio:11111111-2222-3333-4444-555555555555'

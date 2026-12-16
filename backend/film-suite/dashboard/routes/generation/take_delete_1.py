@@ -435,23 +435,30 @@ def _take_delete_label(row: Any) -> str:
     return _job_label(prompt or getattr(row, "requested_basename", "")) or "Take"
 
 
-def _take_delete_cut_use(state: Any, refs: set[str]) -> tuple[list[dict[str, Any]], list[str]]:
-    """Clips of each cut that name one of the refs, and shot slots that hold one among their alternatives (Swap take)."""
+def _take_delete_cut_use(state: Any, refs: set[str]) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+    """(cuts, selected, alternatives): clips of each cut that name one of the refs; the shots' places (slots) where it is
+    the selected take, the one that plays; the places where it is only one of the other takes (Swap take). A selected
+    take is used; an alternative may be deleted and stays listed at its place as deleted, no longer selectable."""
     cuts = []
     for timeline in state.get("timelines") or ():
         clips = sum(1 for track in timeline.get("tracks") or () for item in track.get("items") or ()
                     if item.get("type") == "clip" and (item.get("source") or {}).get("ref") in refs)
         if clips:
             cuts.append({"name": timeline.get("name") or "Cut", "clips": clips})
-    slots = [slot.get("name") or "Shot" for slot in state.get("slots") or () if any(ref in refs for ref in slot.get("takes") or ())]
-    return cuts, slots
+    selected, alternatives = [], []
+    for slot in state.get("slots") or ():
+        if slot.get("selected") in refs:
+            selected.append(slot.get("name") or "Shot")
+        elif any(ref in refs for ref in slot.get("takes") or ()):
+            alternatives.append(slot.get("name") or "Shot")
+    return cuts, selected, alternatives
 
 
 def _take_delete_usage(take_id: str, project_id: str | None, sha256: str | None, path: Path | None = None) -> tuple[dict[str, Any], dict[str, str] | None]:
     # A cut names a take by its id, or its very bytes as footage from a folder (file:<sha256 of the content>).
     refs = {take_id, "file:" + sha256} if isinstance(sha256, str) and sha256 else {take_id}
-    used: dict[str, Any] = {"cuts": [], "slots": [], "comparisons": 0, "decided": 0, "references": [], "chains": [], "made_from_it": [],
-                            "running_from_it": 0, "unchecked": []}
+    used: dict[str, Any] = {"cuts": [], "slots": [], "alternatives": [], "comparisons": 0, "decided": 0, "references": [], "chains": [],
+                            "made_from_it": [], "running_from_it": 0, "unchecked": []}
     blocked: dict[str, str] | None = None
     # Work in flight that reads this take, in every scope: a take of the ledger that is still submitting, waiting or
     # running (an upscale or finish names its source by id, a continuation by its file's path) and a take still waiting
@@ -497,9 +504,10 @@ def _take_delete_usage(take_id: str, project_id: str | None, sha256: str | None,
         directory = _recent_directory(_recent_project_store_factory(), project_id)
         try:
             _revision, state = _timeline_current(store, directory, project_id)
-            cuts, slots = _take_delete_cut_use(state, refs)
+            cuts, slots, alternatives = _take_delete_cut_use(state, refs)
             used["cuts"] += cuts
             used["slots"] += slots
+            used["alternatives"] += alternatives
         except Exception:  # noqa: BLE001 - a cut that cannot be read may use the take: never delete blind
             return used, {"reason_code": "cuts_unreadable", "message": "The project's cuts cannot be read."}
     # The same bytes as footage in the cuts of the other known projects (a loose take in Downloads, a folder approved in
@@ -517,13 +525,14 @@ def _take_delete_usage(take_id: str, project_id: str | None, sha256: str | None,
             for entry in others[:_TAKE_DELETE_PROJECTS_MAX]:
                 try:
                     _revision, state = _timeline_current(store, entry["directory"], entry["project_id"])
-                    cuts, slots = _take_delete_cut_use(state, {"file:" + sha256})
+                    cuts, slots, alternatives = _take_delete_cut_use(state, {"file:" + sha256})
                 except Exception:  # noqa: BLE001 - said below, never guessed
                     unread += 1
                     continue
                 name = entry.get("name") or "Project"
                 used["cuts"] += [{"name": f"{name} › {cut['name']}", "clips": cut["clips"]} for cut in cuts]
                 used["slots"] += [f"{name} › {slot}" for slot in slots]
+                used["alternatives"] += [f"{name} › {slot}" for slot in alternatives]
             if unread:
                 used["unchecked"].append(f"The cuts of {unread} project{'' if unread == 1 else 's'} could not be read.")
             if len(others) > _TAKE_DELETE_PROJECTS_MAX:
@@ -707,3 +716,23 @@ def _review_take_file(take: Any, project_id: str, roots: list[str]) -> Path:
     if isinstance(getattr(take, "id", None), str) and _take_removed(take.id, _take_scope_of(project_id)):
         raise _review_module().ReviewError("take_removed", "That take was deleted.")
     return _take_delete_base_review_file(take, project_id, roots)
+
+
+_take_delete_base_timeline_enrich = _timeline_enrich
+
+
+def _timeline_enrich(ops: list[dict[str, Any]], project_id: str, state: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """A deleted take is no longer selected at a place (Swap take) nor put into a cut, by hand or by Hermes (the same
+    route): it stays listed among a place's other takes as deleted. The one question asked is _take_removed."""
+    scope = _take_scope_of(project_id)
+    for index, op in enumerate(ops or ()):
+        if not isinstance(op, dict):
+            continue
+        name = op.get("op")
+        target = op if name == "swap_take" else op.get("clip") if name in {"append", "insert", "overwrite"} else op.get("take") if name == "place_with_parent" else None
+        ref = target.get("ref") if name == "swap_take" and isinstance(target, dict) else ((target or {}).get("source") or {}).get("ref") if isinstance(target, dict) else None
+        if isinstance(ref, str) and _take_removed(ref, scope):
+            error = studio_core.ProjectError("source_offline", f"ops[{index}]: {ref} is offline (deleted)")
+            error.op_index = index
+            raise error
+    return _take_delete_base_timeline_enrich(ops, project_id, state)

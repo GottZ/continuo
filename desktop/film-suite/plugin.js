@@ -77079,7 +77079,7 @@ function useLivePreview({ ownerScope, jobId, active, visible = true }) {
   const [routeOff, setRouteOff] = useState(false);
   const liveRef = useRef(null);
   const eventMode = usePushMode() === "events";
-  const reading2 = Boolean(active && (visible || !eventMode));
+  const reading3 = Boolean(active && (visible || !eventMode));
   const frameRef = useRef({ at: 0, now: null });
   usePluginEvent("preview.frame", (payload) => {
     if (payload.image_producer_job_id && payload.image_producer_job_id !== jobId) return;
@@ -77087,7 +77087,7 @@ function useLivePreview({ ownerScope, jobId, active, visible = true }) {
     if (frameRef.current.now) frameRef.current.now();
   });
   useEffect(() => {
-    if (!reading2 || !jobId || !ownerScope || routeOff || !rest) return void 0;
+    if (!reading3 || !jobId || !ownerScope || routeOff || !rest) return void 0;
     if (liveRef.current && liveRef.current.image_producer_job_id !== jobId) {
       liveRef.current = null;
       setLive(null);
@@ -77155,7 +77155,7 @@ function useLivePreview({ ownerScope, jobId, active, visible = true }) {
       frameRef.current.now = null;
       if (timer) clearTimeout(timer);
     };
-  }, [reading2, jobId, ownerScope, routeOff, eventMode]);
+  }, [reading3, jobId, ownerScope, routeOff, eventMode]);
   return { live: live2, routeOff };
 }
 function FwLiveGraphs({ live: live2 }) {
@@ -78207,8 +78207,8 @@ function useImageRelight({ on, doc: doc2, scope, pictureJob, getPixels }) {
     const px2 = doc2 ? lit(getPixels ? getPixels() : null) : null;
     return px2 ? rgbaPng(px2, doc2.w, doc2.h) : null;
   };
-  const reading2 = Boolean(on && live2 && key && scope && (!shape || shape.state === "reading"));
-  const waitWhy = reading2 ? "Reading the shape of the picture" : !lit0 ? "All lights off" : "";
+  const reading3 = Boolean(on && live2 && key && scope && (!shape || shape.state === "reading"));
+  const waitWhy = reading3 ? "Reading the shape of the picture" : !lit0 ? "All lights off" : "";
   const prompt = (extra) => [rigWords(rig), extra && extra.trim() ? extra.trim() : ""].filter(Boolean).join(", ");
   const word = lightDirWord(dir);
   const behind = dir[2] < 0;
@@ -78294,7 +78294,7 @@ function useImageRelight({ on, doc: doc2, scope, pictureJob, getPixels }) {
   };
   const setVal = (id, n) => apply({ [id]: n });
   const liveRow = jsx48("div", { className: "fw-checks", children: jsxs41("label", { className: "fw-check", title: "Show the light on the picture now; Generate renders from it", children: [jsx48("input", { type: "checkbox", checked: live2, "data-testid": "fw-gen-light-live", onChange: (event) => apply({ live: event.target.checked }) }, "i"), jsx48("span", { children: "Live light" }, "t")] }) }, "live");
-  const status = on && live2 && shape && shape.state === "failed" ? jsxs41("div", { className: "fw-gen-job", "data-testid": "fw-gen-light-shape", "data-state": "failed", role: "alert", children: [jsx48("span", { children: shape.text }, "t"), jsx48(FwButton, { variant: "ghost", "data-testid": "fw-gen-light-retry", title: "Read the shape again", onClick: retry, children: "Retry" }, "r")] }, "shape") : reading2 ? jsxs41("div", { className: "fw-gen-job", "data-testid": "fw-gen-light-shape", "data-state": "running", role: "status", children: [jsx48(GlyphSpinner3, {}, "s"), jsx48("span", { children: "Reading the shape…" }, "t")] }, "shape") : on && live2 && engRef.current.failed ? jsx48("p", { className: "fw-faint", "data-testid": "fw-gen-light-shape", "data-state": "failed", children: "Live light needs WebGL2" }, "shape") : null;
+  const status = on && live2 && shape && shape.state === "failed" ? jsxs41("div", { className: "fw-gen-job", "data-testid": "fw-gen-light-shape", "data-state": "failed", role: "alert", children: [jsx48("span", { children: shape.text }, "t"), jsx48(FwButton, { variant: "ghost", "data-testid": "fw-gen-light-retry", title: "Read the shape again", onClick: retry, children: "Retry" }, "r")] }, "shape") : reading3 ? jsxs41("div", { className: "fw-gen-job", "data-testid": "fw-gen-light-shape", "data-state": "running", role: "status", children: [jsx48(GlyphSpinner3, {}, "s"), jsx48("span", { children: "Reading the shape…" }, "t")] }, "shape") : on && live2 && engRef.current.failed ? jsx48("p", { className: "fw-faint", "data-testid": "fw-gen-light-shape", "data-state": "failed", children: "Live light needs WebGL2" }, "shape") : null;
   const rows = on ? [
     lightsRow,
     // Light: the five tones as presets; a free colour shows "Custom" or its temperature.
@@ -100966,10 +100966,15 @@ import { jsx as jsx110, jsxs as jsxs91 } from "react/jsx-runtime";
 import { atom as atom26, useValue as useValue23 } from "@hermes/plugin-sdk";
 import { jsx as jsx109, jsxs as jsxs90 } from "react/jsx-runtime";
 var $removedTakes = atom26({});
+var reading2 = /* @__PURE__ */ new Map();
 async function readRemovedTakes(ownerScope) {
   if (!ownerScope) return;
-  const out = await rest("/takes/removed", { method: "POST", body: { owner_scope: ownerScope }, timeoutMs: 15e3 }).catch(() => null);
-  if (out && Array.isArray(out.take_ids)) $removedTakes.set({ ...$removedTakes.get(), [ownerScope]: out.take_ids });
+  if (reading2.has(ownerScope)) return reading2.get(ownerScope);
+  const run = rest("/takes/removed", { method: "POST", body: { owner_scope: ownerScope }, timeoutMs: 15e3 }).catch(() => null).then((out) => {
+    if (out && Array.isArray(out.take_ids)) $removedTakes.set({ ...$removedTakes.get(), [ownerScope]: out.take_ids });
+  }).finally(() => reading2.delete(ownerScope));
+  reading2.set(ownerScope, run);
+  return run;
 }
 function markTakeRemoved(ownerScope, id) {
   const map = $removedTakes.get();
@@ -100985,6 +100990,28 @@ function useRemovedTakes(ownerScope) {
     void readRemovedTakes(ownerScope);
   });
   return useMemo(() => new Set(map[ownerScope] || []), [map, ownerScope]);
+}
+var $takeDeleteRequest = atom26(null);
+function requestTakeDelete(ownerScope, takeId, by = "hermes") {
+  if ($takeDeleteRequest.get()) return Promise.resolve({ ok: false, reason_code: "delete_busy", message: "Another Delete confirmation is open.", applied: { take_id: takeId, outcome: "refused" } });
+  if (!ownerScope) return Promise.resolve({ ok: false, reason_code: "no_scope", message: "No project or Loose work is open.", applied: { take_id: takeId, outcome: "refused" } });
+  return new Promise((resolve) => {
+    $takeDeleteRequest.set({ ownerScope, takeId, by, resolve });
+  });
+}
+function TakeDeleteHost() {
+  const request = useValue23($takeDeleteRequest);
+  const labels = useValue23($shootTakeLabels) || {};
+  if (!request) return null;
+  return jsx109(TakeDeleteDialog, {
+    ownerScope: request.ownerScope,
+    take: { id: request.takeId, label: labels[request.takeId] || "" },
+    by: request.by,
+    onOutcome: (ack) => request.resolve(ack),
+    onDeleted: () => {
+    },
+    onClose: () => $takeDeleteRequest.set(null)
+  }, request.takeId);
 }
 var plural4 = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 var FILE_ROLE = { recipe: "Its settings file", context: "Its continuation data" };
@@ -101035,7 +101062,8 @@ function usedLines(used, labels) {
   const name2 = (item) => labels[item.take_id] || item.label || "Take";
   return [
     ...(used.cuts || []).map((cut2, i2) => ({ key: "cut:" + i2, text: `In the cut “${cut2.name}” · ${plural4(cut2.clips, "clip", "clips")}`, cut: true })),
-    ...(used.slots || []).map((slot, i2) => ({ key: "slot:" + i2, text: `One of the takes of “${slot}” in Cut (Swap take)`, cut: true })),
+    ...(used.slots || []).map((slot, i2) => ({ key: "slot:" + i2, text: `The take that plays at “${slot}” in Cut`, cut: true })),
+    ...(used.alternatives || []).map((slot, i2) => ({ key: "alt:" + i2, text: `One of the other takes of “${slot}” in Cut (stays listed there as deleted)` })),
     used.made_from_it && used.made_from_it.length ? { key: "made", text: `Made from it: ${used.made_from_it.map(name2).join(", ")} (they stay)` } : null,
     used.comparisons ? { key: "cmp", text: `In ${plural4(used.comparisons, "comparison", "comparisons")}${used.decided ? ` · ${used.decided} decided` : ""} (kept as history)` } : null,
     ...(used.references || []).map((ref, i2) => ({ key: "ref:" + i2, text: `Named ${ref}` })),
@@ -101044,7 +101072,7 @@ function usedLines(used, labels) {
     ...(used.unchecked || []).map((fact, i2) => ({ key: "unchecked:" + i2, text: `Not checked: ${fact}`, unchecked: true }))
   ].filter(Boolean);
 }
-function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = null }) {
+function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = null, onOutcome = null, by = "artist" }) {
   const labels = useValue23($shootTakeLabels) || {};
   const [plan, setPlan] = useState(null);
   const [ready, setReady] = useState(null);
@@ -101052,14 +101080,24 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
   const [issue, setIssue2] = useState("");
   const [left, setLeft] = useState(null);
   const ref = useRef(null);
+  const told = useRef(false), issueRef = useRef("");
+  const tell2 = (ok5, outcome, reasonCode = null, message = null, extra = {}) => {
+    if (told.current || !onOutcome) return;
+    told.current = true;
+    onOutcome({ ok: ok5, reason_code: reasonCode, message: message ? String(message).slice(0, 240) : null, applied: { take_id: take.id, outcome, ...extra } });
+  };
   const close = () => {
+    if (issueRef.current) tell2(false, "refused", "not_moved", issueRef.current);
+    else tell2(false, "cancelled", "cancelled", "The artist cancelled.");
     onClose();
     const back = typeof returnTo === "function" ? returnTo() : returnTo;
     if (back && typeof back.focus === "function" && back.isConnected) back.focus();
   };
   const check = async (current2) => {
     setReady(null);
-    setReady(current2 && current2.ok && !current2.blocked ? await readiness(current2) : null);
+    const out = current2 && current2.ok && !current2.blocked ? await readiness(current2) : null;
+    setReady(out);
+    if (out && !out.ok && out.code !== "no_access") tell2(false, "refused", out.code, NOT_READY[out.code][1]);
   };
   useEffect(() => {
     let live2 = true;
@@ -101069,10 +101107,13 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
       if (!answer.ok && answer.reason_code === "take_removed") {
         markTakeRemoved(ownerScope, take.id);
         onDeleted(take.id);
+        tell2(true, "deleted", null, null, { left: [], already: true });
         close();
         return;
       }
       setPlan(answer);
+      if (!answer.ok) tell2(false, "refused", answer.reason_code || "unavailable", answer.message);
+      else if (answer.blocked) tell2(false, "refused", answer.blocked.reason_code, answer.blocked.message);
       await check(answer);
     })();
     const cancel = ref.current && ref.current.querySelector('[data-testid="take-delete-cancel"]');
@@ -101099,14 +101140,17 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
     setBusy(false);
     if (!out.ok) {
       setIssue2(out.message);
+      issueRef.current = out.message;
       const again = await planFor(ownerScope, take.id);
       setPlan(again);
       await check(again);
       return;
     }
+    issueRef.current = "";
     markTakeRemoved(ownerScope, take.id);
     $mediaFeedStale.set($mediaFeedStale.get() + 1);
     onDeleted(take.id);
+    tell2(true, "deleted", null, null, { left: out.left });
     if (out.left.length) {
       setLeft(out.left);
       return;
@@ -101128,6 +101172,7 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
     jsx109("style", { children: SHOT_PICKER_CSS + TAKE_DELETE_CSS }, "css"),
     jsxs90("div", { ref, className: "fmc-picker ftd", role: "alertdialog", "aria-modal": "true", "aria-label": `Delete ${title}`, "data-testid": "take-delete", "data-take-id": take.id, children: [
       jsx109("p", { className: "ftd-t", children: left ? `${title} deleted` : `Delete ${title}?` }, "t"),
+      by === "hermes" && !left ? jsx109("p", { className: "ftd-row ftd-hermes", "data-testid": "take-delete-by", children: "Hermes asks to delete this take" }, "by") : null,
       left ? jsxs90("div", { className: "ftd-sec", "data-testid": "take-delete-left", children: [
         jsx109("p", { className: "ftd-h", children: "Left in place" }, "h"),
         ...left.map((name2) => jsx109("p", { className: "ftd-row", children: FILE_ROLE[(plan && plan.files || []).find((file) => file.name === name2)?.role] || name2 }, name2))
@@ -101221,6 +101266,7 @@ var TAKE_DELETE_CSS = `
 .ftd-h{margin:0;color:var(--fw-t3);font-size:var(--fw-fs-meta);font-weight:600}
 .ftd-row{margin:0;color:var(--ui-text-primary);font-size:var(--fw-fs);overflow-wrap:anywhere}
 .ftd-m{color:var(--fw-t2)}
+.ftd-hermes{color:var(--fw-hermes)}
 .ftd-why{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0;color:var(--fw-warn);font-size:var(--fw-fs)}
 .ftd-path{color:var(--ui-text-primary);overflow-wrap:anywhere}
 .ftd-b{display:flex;justify-content:flex-end;gap:6px}
@@ -103787,7 +103833,7 @@ var storeLibraryView = (v) => storageSet(LIBRARY_VIEW_KEY, v);
 var libraryBins = (col) => MEDIA_BINS.filter((b) => col.hasCut || b !== "cut" && b !== "uncut");
 var WORK_BINS = ["running", "failed"];
 var basenameOf = (p) => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
-function LibrarySidebar({ col, counts, place: place2, onPlace, roots, folderCounts, onAddFolder, adding, reading: reading2, onImport = null, scopeText = "", offline = [], onFolderMenu = null }) {
+function LibrarySidebar({ col, counts, place: place2, onPlace, roots, folderCounts, onAddFolder, adding, reading: reading3, onImport = null, scopeText = "", offline = [], onFolderMenu = null }) {
   const row2 = (id, label2, n, title) => {
     const folder = id.startsWith("folder:");
     const gone2 = folder && isOffline(offline, id.slice(7));
@@ -103832,15 +103878,15 @@ function LibrarySidebar({ col, counts, place: place2, onPlace, roots, folderCoun
     jsx118("h3", { className: "fml-binh", children: "Work" }, "h2"),
     ...WORK_BINS.map((b) => row2(b, BIN_LABEL[b], counts.bins[b])),
     roots.length || onAddFolder ? jsx118("h3", { className: "fml-binh", children: "Folders" }, "h-folders") : null,
-    ...roots.map((root) => row2("folder:" + root, basenameOf(root), reading2 ? null : folderCounts[root] || 0, root)),
+    ...roots.map((root) => row2("folder:" + root, basenameOf(root), reading3 ? null : folderCounts[root] || 0, root)),
     onImport ? jsx118("button", { type: "button", className: "fml-bin is-add fw-b", "data-testid": "media-lib-import", title: "Import a picture into the project (Ctrl+I)", onClick: onImport, children: "Import…" }, "imp") : null,
     onAddFolder ? jsx118("button", { type: "button", className: "fml-bin is-add fw-b", "data-testid": "media-add-folder", disabled: adding, title: "Add a local folder · only you, with the folder picker (not Hermes)", onClick: onAddFolder, children: adding ? "Choosing…" : "Add folder…" }, "add") : null
   ] });
 }
-function LibraryPlaceSelect({ col, counts, place: place2, onPlace, roots, folderCounts = {}, reading: reading2 = false, onAddFolder = null, onImport = null }) {
+function LibraryPlaceSelect({ col, counts, place: place2, onPlace, roots, folderCounts = {}, reading: reading3 = false, onAddFolder = null, onImport = null }) {
   const opts = [
     ...libraryBins(col).map((b) => [b, `${BIN_LABEL[b]} ${counts.bins[b]}`]),
-    ...roots.map((r) => ["folder:" + r, reading2 ? basenameOf(r) : `${basenameOf(r)} ${folderCounts[r] || 0}`]),
+    ...roots.map((r) => ["folder:" + r, reading3 ? basenameOf(r) : `${basenameOf(r)} ${folderCounts[r] || 0}`]),
     ...onAddFolder ? [["+folder", "Add folder…"]] : [],
     ...onImport ? [["+import", "Import…"]] : []
   ];
@@ -115919,13 +115965,13 @@ function useRevisionRows(project, revision, open) {
   }, [open, revision, project && project.project_id]);
   return rows;
 }
-function takesOf(state, clip3) {
+function takesOf(state, clip3, removed = null) {
   if (!state || !clip3) return { slot: null, takes: [] };
   const tl = state.timelines.find((t2) => t2.id === state.active) || state.timelines[0];
   const raw = tl ? tl.tracks.flatMap((t2) => t2.items || []).find((i2) => i2.id === clip3.id) : null;
   const slotId = raw && raw.source ? raw.source.slot : null;
   const slot = slotId ? (state.slots || []).find((s) => s.id === slotId) : null;
-  return { slot, takes: slot ? slot.takes.map((ref, i2) => ({ ref, n: i2 + 1 })) : [] };
+  return { slot, takes: slot ? slot.takes.map((ref, i2) => ({ ref, n: i2 + 1, removed: Boolean(removed && removed.has(ref)) })) : [] };
 }
 var minus = (v) => String(v).replace("-", "−");
 var gainWord = (db2) => `${db2 > 0 ? "+" : ""}${Number(db2).toFixed(1)} dB`;
@@ -115934,8 +115980,8 @@ function Sec({ id, open, setOpen, start = true, ...rest2 }) {
   return jsx143(FwSection, { id, testid: `tl-insp-sec-${id}`, open: isOpen, onToggle: () => setOpen((o) => ({ ...o, [id]: !isOpen })), ...rest2 });
 }
 var Val = (testid, text2) => jsx143(PropValue, { testid, children: text2 });
-function ClipTab({ model, state, clip: clip3, track, run, edit, posters, speed = null, open, setOpen, readout = "", onReadout = null }) {
-  const { slot, takes } = takesOf(state, clip3);
+function ClipTab({ model, state, clip: clip3, track, run, edit, posters, speed = null, open, setOpen, readout = "", onReadout = null, removed = null }) {
+  const { slot, takes } = takesOf(state, clip3, removed);
   const at2 = takes.find((t2) => t2.ref === clip3.ref);
   const rateDiff = !clip3.still && clip3.sourceRate.num * model.rate.den !== model.rate.num * clip3.sourceRate.den;
   const used = Math.floor(clip3.duration * clip3.sourceRate.num * model.rate.den / (clip3.sourceRate.den * model.rate.num));
@@ -115995,9 +116041,11 @@ function ClipTab({ model, state, clip: clip3, track, run, edit, posters, speed =
         className: "fw-tlbtn tli-take",
         "aria-pressed": t2.ref === clip3.ref,
         "data-ref": t2.ref,
-        title: t2.ref === clip3.ref ? `Take ${t2.n} is in the cut` : `Swap to take ${t2.n}`,
+        "data-removed": t2.removed ? "true" : void 0,
+        "aria-disabled": t2.removed && t2.ref !== clip3.ref ? "true" : void 0,
+        title: t2.ref === clip3.ref ? `Take ${t2.n} is in the cut` : t2.removed ? `Swap to take ${t2.n} · The take was deleted` : `Swap to take ${t2.n}`,
         onClick: () => {
-          if (t2.ref !== clip3.ref) void edit.commit([{ op: "swap_take", clip: clip3.id, ref: t2.ref }], `Swap ${clip3.label} to take ${t2.n}`, { remote: true });
+          if (t2.ref !== clip3.ref && !t2.removed) void edit.commit([{ op: "swap_take", clip: clip3.id, ref: t2.ref }], `Swap ${clip3.label} to take ${t2.n}`, { remote: true });
         },
         children: [posters && posters.urls.get(t2.ref) ? jsx143("img", { src: posters.urls.get(t2.ref), alt: "", draggable: false }, "i") : null, jsx143("span", { children: String(t2.n) }, "n")]
       }, t2.ref)) }) : null
@@ -116151,7 +116199,7 @@ function HistoryTab2({ rows, doc: doc2, edit }) {
     }, r.revision);
   }) });
 }
-function CutInspector({ model, state, doc: doc2, project, selection, edit, run, posters, tab: tab2, onTab, onClose = null, hideTitle = "Hide the inspector (Esc)", speed = null }) {
+function CutInspector({ model, state, doc: doc2, project, selection, edit, run, posters, tab: tab2, onTab, onClose = null, hideTitle = "Hide the inspector (Esc)", speed = null, removed = null }) {
   const ids = selectedIds(selection);
   const found = ids.length === 1 ? clipById(model, ids[0]) : null;
   const rows = useRevisionRows(project, doc2 ? doc2.revision : 0, tab2 === "history");
@@ -116159,7 +116207,7 @@ function CutInspector({ model, state, doc: doc2, project, selection, edit, run, 
   const [detachTo, setDetachTo] = useState("A1");
   const [readout, setReadout] = useState("");
   const clip3 = found ? found.item : null;
-  const body2 = tab2 === "history" ? jsx143(HistoryTab2, { rows, doc: doc2, edit }) : !clip3 ? CutTab({ model, run, playhead: speed ? speed.playhead : 0, open, setOpen }) : tab2 === "audio" ? AudioTab({ model, clip: clip3, track: found.track, run, open, setOpen, detachTo, setDetachTo }) : ClipTab({ model, state, clip: clip3, track: found.track, run, edit, posters, speed, open, setOpen, readout, onReadout: setReadout });
+  const body2 = tab2 === "history" ? jsx143(HistoryTab2, { rows, doc: doc2, edit }) : !clip3 ? CutTab({ model, run, playhead: speed ? speed.playhead : 0, open, setOpen }) : tab2 === "audio" ? AudioTab({ model, clip: clip3, track: found.track, run, open, setOpen, detachTo, setDetachTo }) : ClipTab({ model, state, clip: clip3, track: found.track, run, edit, posters, speed, open, setOpen, readout, onReadout: setReadout, removed });
   return jsx143("div", { className: "tli", "data-testid": "tl-inspector", "data-tab": tab2, children: jsx143(InspectorFrame, {
     testid: "tl-insp",
     label: "Inspector",
@@ -116171,14 +116219,14 @@ function CutInspector({ model, state, doc: doc2, project, selection, edit, run, 
     children: body2
   }) });
 }
-function ClipStrip({ model, state, selection, edit, run, onDetails }) {
+function ClipStrip({ model, state, selection, edit, run, onDetails, removed = null }) {
   const ids = selectedIds(selection);
   const found = ids.length === 1 ? clipById(model, ids[0]) : null;
   if (!found || found.item.sound) return null;
   const clip3 = found.item;
-  const { takes } = takesOf(state, clip3);
+  const { takes } = takesOf(state, clip3, removed);
   const at2 = takes.find((t2) => t2.ref === clip3.ref);
-  const next = takes.length > 1 && at2 ? takes[at2.n % takes.length] : null;
+  const next = takes.length > 1 && at2 ? [...takes.slice(at2.n), ...takes.slice(0, at2.n - 1)].find((t2) => !t2.removed) || null : null;
   return jsxs122("div", { className: "tli-strip", "data-testid": "tl-clipstrip", children: [
     jsx143("span", { className: "tli-strip-t", title: clip3.label, children: `${clip3.label}${at2 ? ` · take ${at2.n} of ${takes.length}` : ""} · ${durationText(clip3.duration, model.rate)}` }, "t"),
     // Board E5-A 496 clip sheet: Swap take always stands there; without another take it says why (lane w10-cut item 7).
@@ -116201,6 +116249,7 @@ var INSPECTOR_CSS = `
 .tli-takes{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
 .tlv .tli-take{position:relative;aspect-ratio:16/9;min-height:var(--fw-ctl-h,1.75rem);padding:0;border:1px solid var(--fw-line);border-radius:0;background:var(--fw-s0);color:var(--fw-t1);cursor:pointer;overflow:hidden}
 .tlv .tli-take img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.tlv .tli-take[aria-disabled=true]{opacity:.4;cursor:default} /* a deleted take keeps its place and number, not selectable */
 .tlv .tli-take span{position:absolute;left:2px;bottom:2px;padding:0 4px;background:var(--fw-s0);color:var(--fw-t1);font-size:var(--fw-fs,.75rem)}
 .tlv .tli-take[aria-pressed=true]{outline:2px solid var(--ui-text-primary);outline-offset:-2px}
 .tlv .tli-take:focus-visible{outline:2px solid var(--fw-accent);outline-offset:1px}
@@ -116522,6 +116571,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
   }, [model]);
   const clips = useMemo(() => playModel ? playModel.tracks.filter((t2) => t2.role !== "sound").flatMap((t2) => t2.items.filter((i2) => i2.type === "clip" && i2.kind !== "cut")) : [], [playModel]);
   const posters = useTimelinePosters(ownerScope, clips);
+  const removedTakes = useRemovedTakes(ownerScope);
   const soundPeaks2 = useSoundPeaks(project, docModel);
   const [selection, setSelection] = useState(null);
   const transport = useTimelineTransport(model, { visible, markKey: project && project.project_id && model && model.id ? `${project.project_id}/${model.id}` : "" });
@@ -116868,7 +116918,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
       else items.push({ head: "Swap take" });
       for (const ref of [...others].sort((a, b) => order(a) - order(b))) {
         const f2 = feedItems.find((x) => x.id === ref || "studio:" + x.id === ref);
-        items.push({ id: "swap:" + ref, label: f2 ? f2.label : ref.slice(7, 15), ref, run: "swap" });
+        items.push(removedTakes.has(ref) ? { id: "swap:" + ref, label: f2 ? f2.label : ref.slice(7, 15), ref, hint: "Deleted", why: "Swap take · The take was deleted" } : { id: "swap:" + ref, label: f2 ? f2.label : ref.slice(7, 15), ref, run: "swap" });
       }
       items.push({ sep: true });
     }
@@ -117166,6 +117216,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
       posters,
       tab: inspTab,
       onTab: (id) => setPrefs({ tab: id }),
+      removed: removedTakes,
       speed: { edit: { enabled: !edit.busy, onDrag: setDragText }, music: musicQuery.data || null, snapOn, playhead: transport.frame }
     };
     const fitTool = () => {
@@ -117276,7 +117327,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
         subs,
         edit: { enabled: !edit.busy, snapOn, tool, beatsOn, clamp: edit.clamp, preview: edit.showPreview, clearPreview: edit.clearPreview, commit: edit.commit, onDrag: setDragText, say: edit.say, onMenu, onToggle, onDrop, onSongDrop: (song, frame) => void placeSong(song, frame), addSound }
       }, "tracks"),
-      wide ? null : jsx145(ClipStrip, { model, state: insp.state, selection, edit, run: runInsp, onDetails: () => setInspOver(true) }, "strip")
+      wide ? null : jsx145(ClipStrip, { model, state: insp.state, selection, edit, run: runInsp, onDetails: () => setInspOver(true), removed: removedTakes }, "strip")
     ];
     return jsxs124("div", { className: "tlv-main", style: inspDocked ? { "--tl-insp-w": inspPane.width + "px", "--fw-insp-w": inspPane.width + "px" } : void 0, children: [
       jsx145("div", { className: "tlv-col", children: col }, "col"),
@@ -133913,6 +133964,11 @@ function useSuiteBridge(snapshot, onAction, fixedId) {
         } catch (e) {
           ack = { ok: false, reason_code: "suite_action_failed", message: String(e && e.message || e).slice(0, 240), applied: null };
         }
+        if (ack && ack.later && typeof ack.later.then === "function") {
+          const id = action.action_id;
+          void ack.later.catch((e) => ({ ok: false, reason_code: "suite_action_failed", message: String(e && e.message || e).slice(0, 240), applied: null })).then((late) => rest("/suite/bridge/ack", { method: "POST", body: { window_id: windowId, action_id: id, ack: late }, timeoutMs: 5e3 }).catch(() => null)).then(() => publish2(true));
+          continue;
+        }
         await rest("/suite/bridge/ack", { method: "POST", body: { window_id: windowId, action_id: action.action_id, ack }, timeoutMs: 5e3 }).catch(() => null);
         void publish2(true);
       }
@@ -134374,6 +134430,7 @@ function FilmSuiteWorkspace({ startOpen, chooser, decision, windowId }) {
       $cutInspectorRequest.set({ visible: on });
       return { ok: true, reason_code: null, message: null, applied: { visible: on } };
     }
+    if (action && action.action === "delete_take") return { later: requestTakeDelete(ownerScope, action.payload && action.payload.take_id, "hermes") };
     if (action && typeof action.action === "string" && action.action.startsWith("script_")) return runScriptAction(action.action, action.payload);
     const kind = action && action.action;
     if (kind === "media_filter" || kind === "media_select" || kind === "media_toggle") {
@@ -134430,6 +134487,8 @@ function FilmSuiteWorkspace({ startOpen, chooser, decision, windowId }) {
     "data-screen": startOpen ? "start" : screen,
     children: [
       jsx186("style", { children: FILM_SUITE_PAGE_CSS_ALL + FRAME_BAR_CSS }, "css"),
+      jsx186(TakeDeleteHost, {}, "take-delete-host"),
+      // Hermes' delete_take: the same Delete confirmation, on any page
       startOpen ? jsx186("div", { className: "fsp-startwrap", children: jsx186(ProjectStartScreen, { onDropFiles }) }, "project-start") : null,
       jsxs164("div", { className: "fsp-work", hidden: startOpen, "data-testid": "film-suite-work", children: [
         jsxs164("div", { className: "fsp-row", "data-testid": "film-suite-row", children: [

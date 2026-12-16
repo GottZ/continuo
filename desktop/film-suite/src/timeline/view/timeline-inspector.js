@@ -41,13 +41,15 @@ function useRevisionRows(project, revision, open) {
 }
 
 /** The other takes of a clip's Shoot shot: [{ ref, label, n }] (n = the take's number in its slot, 1-based). */
-function takesOf(state, clip) {
+/** The takes of a clip's place (its Shoot slot), numbered over all of them; a deleted take (shoot/takes/take-delete.js,
+ *  `removed`) keeps its number and place, marked, and can no longer be selected. */
+function takesOf(state, clip, removed = null) {
   if (!state || !clip) return { slot: null, takes: [] }
   const tl = state.timelines.find(t => t.id === state.active) || state.timelines[0]
   const raw = tl ? tl.tracks.flatMap(t => t.items || []).find(i => i.id === clip.id) : null
   const slotId = raw && raw.source ? raw.source.slot : null
   const slot = slotId ? (state.slots || []).find(s => s.id === slotId) : null
-  return { slot, takes: slot ? slot.takes.map((ref, i) => ({ ref, n: i + 1 })) : [] }
+  return { slot, takes: slot ? slot.takes.map((ref, i) => ({ ref, n: i + 1, removed: Boolean(removed && removed.has(ref)) })) : [] }
 }
 
 const minus = v => String(v).replace('-', '\u2212')
@@ -62,8 +64,8 @@ const Val = (testid, text) => jsx(PropValue, { testid, children: text })
 
 // D4.cutClip (Tafel 4a right column): head = clip name · track; Clip (Start, Length · frames, Source In · Out, Rate),
 // Speed (the speed lane, value = speed · length, reset only while retimed), Takes (value "n of m").
-function ClipTab({ model, state, clip, track, run, edit, posters, speed = null, open, setOpen, readout = '', onReadout = null }) {
-  const { slot, takes } = takesOf(state, clip)
+function ClipTab({ model, state, clip, track, run, edit, posters, speed = null, open, setOpen, readout = '', onReadout = null, removed = null }) {
+  const { slot, takes } = takesOf(state, clip, removed)
   const at = takes.find(t => t.ref === clip.ref)
   const rateDiff = !clip.still && clip.sourceRate.num * model.rate.den !== model.rate.num * clip.sourceRate.den
   const used = Math.floor(clip.duration * clip.sourceRate.num * model.rate.den / (clip.sourceRate.den * model.rate.num))
@@ -91,8 +93,10 @@ function ClipTab({ model, state, clip, track, run, edit, posters, speed = null, 
       children: FrameRows({ clip, run }) }, 'frame') : null,
     slot ? jsx(Sec, { id: 'takes', icon: 'layers', title: 'Takes', value: at ? `${at.n} of ${takes.length}` : `${takes.length}`, open, setOpen, start: takes.length > 1, fixed: takes.length < 2,
       children: takes.length > 1 ? jsx('div', { className: 'tli-takes', role: 'group', 'aria-label': 'Takes of this shot', 'data-testid': 'tl-insp-takes', children: takes.map(t => jsxs('button', {
-        type: 'button', className: 'fw-tlbtn tli-take', 'aria-pressed': t.ref === clip.ref, 'data-ref': t.ref, title: t.ref === clip.ref ? `Take ${t.n} is in the cut` : `Swap to take ${t.n}`,
-        onClick: () => { if (t.ref !== clip.ref) void edit.commit([{ op: 'swap_take', clip: clip.id, ref: t.ref }], `Swap ${clip.label} to take ${t.n}`, { remote: true }) },
+        type: 'button', className: 'fw-tlbtn tli-take', 'aria-pressed': t.ref === clip.ref, 'data-ref': t.ref, 'data-removed': t.removed ? 'true' : undefined,
+        'aria-disabled': t.removed && t.ref !== clip.ref ? 'true' : undefined,
+        title: t.ref === clip.ref ? `Take ${t.n} is in the cut` : t.removed ? `Swap to take ${t.n} · The take was deleted` : `Swap to take ${t.n}`,
+        onClick: () => { if (t.ref !== clip.ref && !t.removed) void edit.commit([{ op: 'swap_take', clip: clip.id, ref: t.ref }], `Swap ${clip.label} to take ${t.n}`, { remote: true }) },
         children: [posters && posters.urls.get(t.ref) ? jsx('img', { src: posters.urls.get(t.ref), alt: '', draggable: false }, 'i') : null, jsx('span', { children: String(t.n) }, 'n')]
       }, t.ref)) }) : null }, 'takes') : null
   ]
@@ -187,7 +191,7 @@ function HistoryTab({ rows, doc, edit }) {
 
 /** The inspector (D-1 Tafel 4: InspectorFrame tabs Clip · Audio · History, Hide ✕ when it lies over the tracks).
  *  `tab` / `onTab` are kept by the module (a view preference). */
-function CutInspector({ model, state, doc, project, selection, edit, run, posters, tab, onTab, onClose = null, hideTitle = 'Hide the inspector (Esc)', speed = null }) {
+function CutInspector({ model, state, doc, project, selection, edit, run, posters, tab, onTab, onClose = null, hideTitle = 'Hide the inspector (Esc)', speed = null, removed = null }) {
   const ids = selectedIds(selection)
   const found = ids.length === 1 ? clipById(model, ids[0]) : null
   const rows = useRevisionRows(project, doc ? doc.revision : 0, tab === 'history')
@@ -198,7 +202,7 @@ function CutInspector({ model, state, doc, project, selection, edit, run, poster
   const body = tab === 'history' ? jsx(HistoryTab, { rows, doc, edit })
     : !clip ? CutTab({ model, run, playhead: speed ? speed.playhead : 0, open, setOpen })
       : tab === 'audio' ? AudioTab({ model, clip, track: found.track, run, open, setOpen, detachTo, setDetachTo })
-        : ClipTab({ model, state, clip, track: found.track, run, edit, posters, speed, open, setOpen, readout, onReadout: setReadout })
+        : ClipTab({ model, state, clip, track: found.track, run, edit, posters, speed, open, setOpen, readout, onReadout: setReadout, removed })
   return jsx('div', { className: 'tli', 'data-testid': 'tl-inspector', 'data-tab': tab, children: jsx(InspectorFrame, {
     testid: 'tl-insp', label: 'Inspector', tabs: (clip ? TABS : CUT_TABS).map(([id, word]) => ({ id, label: word, title: word })),
     tab: clip || tab === 'history' ? tab : 'cut', onTab: id => onTab(id === 'cut' ? 'clip' : id),
@@ -206,14 +210,15 @@ function CutInspector({ model, state, doc, project, selection, edit, run, poster
 }
 
 /** Below 900 px: one strip with the selected clip's essentials (board E5-A, 496). */
-function ClipStrip({ model, state, selection, edit, run, onDetails }) {
+function ClipStrip({ model, state, selection, edit, run, onDetails, removed = null }) {
   const ids = selectedIds(selection)
   const found = ids.length === 1 ? clipById(model, ids[0]) : null
   if (!found || found.item.sound) return null
   const clip = found.item
-  const { takes } = takesOf(state, clip)
+  const { takes } = takesOf(state, clip, removed)
   const at = takes.find(t => t.ref === clip.ref)
-  const next = takes.length > 1 && at ? takes[at.n % takes.length] : null
+  // The next take that can be selected (a deleted one is passed over, its number stays).
+  const next = takes.length > 1 && at ? [...takes.slice(at.n), ...takes.slice(0, at.n - 1)].find(t => !t.removed) || null : null
   return jsxs('div', { className: 'tli-strip', 'data-testid': 'tl-clipstrip', children: [
     jsx('span', { className: 'tli-strip-t', title: clip.label, children: `${clip.label}${at ? ` · take ${at.n} of ${takes.length}` : ''} · ${durationText(clip.duration, model.rate)}` }, 't'),
     // Board E5-A 496 clip sheet: Swap take always stands there; without another take it says why (lane w10-cut item 7).
@@ -235,6 +240,7 @@ const INSPECTOR_CSS = `
 .tli-takes{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
 .tlv .tli-take{position:relative;aspect-ratio:16/9;min-height:var(--fw-ctl-h,1.75rem);padding:0;border:1px solid var(--fw-line);border-radius:0;background:var(--fw-s0);color:var(--fw-t1);cursor:pointer;overflow:hidden}
 .tlv .tli-take img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.tlv .tli-take[aria-disabled=true]{opacity:.4;cursor:default} /* a deleted take keeps its place and number, not selectable */
 .tlv .tli-take span{position:absolute;left:2px;bottom:2px;padding:0 4px;background:var(--fw-s0);color:var(--fw-t1);font-size:var(--fw-fs,.75rem)}
 .tlv .tli-take[aria-pressed=true]{outline:2px solid var(--ui-text-primary);outline-offset:-2px}
 .tlv .tli-take:focus-visible{outline:2px solid var(--fw-accent);outline-offset:1px}

@@ -1134,7 +1134,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Delete a take after the independent review: +12 generation/take_delete_1.py (the check file's exact name and text,
     # the bound on known projects, the path key, the ledger read across scopes, the other takes at the same path, the
     # request mentions, the cut and slot use). 2157 -> 2169.
-    assert len(declarations) == 2169
+    # Delete a take after the maintainer's answer in #51: +2 generation/take_delete_1.py (_take_delete_base_timeline_enrich,
+    # _timeline_enrich: a deleted take is not swapped in or put into a cut). 2169 -> 2171.
+    assert len(declarations) == 2171
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1595,8 +1597,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # take is neither offered for a continuation nor named in a lineage). 2102 -> 2157; 8e5d4cd0.. -> 0c0be522..
     # After the independent review: +12 in generation/take_delete_1.py; body changed there _take_probe_sweep,
     # _take_delete_files, _take_delete_usage, _take_delete_plan. 2157 -> 2169; 0c0be522.. -> ef96d58c..
+    # After #51: +2 there; body changed _take_delete_cut_use and _take_delete_usage (the take that plays at a place is used,
+    # another take of the place is not). 2169 -> 2171; ef96d58c.. -> f6e4932a..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'ef96d58c33f49f91448e896650499c06fd034bf78026b2e77f83e278873caedb'
+        'f6e4932aa2ce4200347a8b02daf6eb622256b37ee16e566595c8853cede3e9ed'
     )
 
 
