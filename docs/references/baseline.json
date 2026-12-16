@@ -6,7 +6,7 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "70e7ee1fbb805070a952fdbe30676db43109c1e47ebb81d7600de17feda625a2"
+      "sha256": "57b7dd7ca1a009d46828aa02cdb88ef1622a4ca732ec941a5d4e9486f2f1a754"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
@@ -756,12 +756,12 @@
         "image/edits_1.py": "8368c92b13bbb41ce790c2405f4c56f522ebe792c5eaa7c97414238fa03492ab",
         "image/export_1.py": "f0e3a112cd6d97a7f283dcc0b478c9c5b9baa01bbc41808211e1dc1c6ba76aba",
         "image/import_1.py": "3f1a809ab2d9968612fbbe4a23f9509916fa6e79c39ca29dc4270ca16e095502",
-        "image/loras_1.py": "9b5316ec20fae638d8ba51b8722c9e12bba2125d042e81ed7c05ee99afbe6c5d",
+        "image/loras_1.py": "1b7e2bee07b8c7e42edb99b76247ad3f6b129502e6d816dc0da97e31b335d0d9",
         "image/mask_1.py": "daa1bc3368b64dc57dc681bad87a9d0ffdf83ca65e483b94fd331a288bf2ae1a",
-        "image/model_files_1.py": "57ba981b384b4d3dfcacb81e03c59db310c2dd48809391042840fb188531a8fe",
+        "image/model_files_1.py": "457d4d4ee5df0ad20a00f65e376f9ca06fd324c98f5f3795c956152bd4426466",
         "image/preview_1.py": "f85f5f37998c51c6a66b51de770c68c24ab493fd5348d928adb017aa4c498506",
         "image/preview_bootstrap_1.py": "eab59c5888bcf3504638e980f211bad09795d9b591cfb41e5740802b7ae01597",
-        "image/producer_1.py": "c4d0c64b4f5cc5066160b31b187019e3808ccb7fd72e84d53b0156ffed11b026",
+        "image/producer_1.py": "f2d82792bc5ef60e61715d9659e4ee699b3cd2f366e1e1b9932f15e6a6915ff9",
         "image/producer_models_1.py": "dc4e646df505c639b482da6590fb486c7d7eeb9b6f84b0df2989e40f43d925f8",
         "image/source_catalog_1.py": "250e1c82bf4a8c663bff5aec01b76aba722c31ccb96b4f093fe5e8b753fdeca6",
         "image/upscale_1.py": "4ec7b1fb12cdbda6cd78db1bb2cb1f558a836fc6c4a57573ef4d3d12412d4eaf",
