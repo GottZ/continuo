@@ -110,10 +110,12 @@ export function useShootDirtyDecision(ctx) {
   // Mount-bound dirty-transition guard: the parent consults this before any
   // Track or Shoot context change while the timing draft is dirty. The cleanup
   // removes exactly this registration so no stale guard survives unmount.
+  // With it, whether the draft holds unsaved changes, read without a question (a project that is gone; Start says so).
+  const musicDraftUnsaved = useCallback(() => Boolean(ctx.musicTimingDraftRef.current && ctx.musicTimingDraftRef.current.dirty === true), [])
   useEffect(() => {
-    registerShootDirtyGuard(requestMusicDirtyDecision)
+    registerShootDirtyGuard(requestMusicDirtyDecision, musicDraftUnsaved)
     return () => unregisterShootDirtyGuard(requestMusicDirtyDecision)
-  }, [requestMusicDirtyDecision])
+  }, [requestMusicDirtyDecision, musicDraftUnsaved])
   return {
   saved, migrated, contextEpochRef, musicBridgeWindowId,
   musicDirtyTransitionRef, latestTimingSaveRef, musicDirtyTransitionTokenRef, musicDirtyDecision,

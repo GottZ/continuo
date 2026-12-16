@@ -5,8 +5,9 @@
 // reload. The page now opens the project it shows again (/projects/open-recent) and sends the refused call once more,
 // unchanged, when a second send cannot do anything twice (a read, a poll, an idempotency id or a revision). One
 // opening serves the calls refused at the same time, a call is sent again at most once, nothing is opened for another
-// project or after a switch, a refusal that opening does not fix stops the openings, only an answer that the project
-// is gone shows its reason on Start, and a passing failure keeps the page and allows a later opening.
+// project or after a switch, a refusal that opening does not fix stops the openings for that route, only an answer
+// that the project is gone from its folder shows its reason on Start (never while the artist opens another project),
+// and a passing failure (also a project missing from the recent list) keeps the page and allows a later opening.
 
 const assert = require('assert')
 const { importCandidate, mount, runSuite } = require('./lib/mount.cjs')
@@ -46,7 +47,8 @@ const backend = new Function('url', 'opts', `
   const notOpen = S.restarted && JSON.stringify(body).includes('${PID}')
   if (url === '/projects/recent') return { projects: [{ project_id: '${PID}', name: 'Lighthouse', available: true, item_count: 0 }] }
   if (url === '/projects/open-recent') {
-    if (S.restarted && S.reopenFails) return { error: { code: 'project_not_found', message: 'Project folder not found' } }
+    if (S.restarted && S.reopenFails) return { error: { code: 'project_manifest_missing', message: 'The project folder no longer has its project file' } }
+    if (S.restarted && S.reopenAnswer === 'not-listed') return { error: { code: 'project_not_found', message: 'Project folder not found' } }
     if (S.restarted && S.reopenAnswer === 'busy') return { error: { code: 'project_busy', message: 'Project is busy' } }
     if (S.restarted && S.reopenAnswer === 'offline') return { error: { code: 'project_unavailable', message: 'Project is unavailable' } }
     if (S.restarted && S.reopenAnswer === '503') throw Object.assign(new Error('503: {"detail":"Service Unavailable"}'), { statusCode: 503 })
@@ -65,8 +67,29 @@ const backend = new Function('url', 'opts', `
   return undefined
 `)
 
-async function openedPage(before = '') {
-  const m = await mount(target, { seed: { 'filmSuite.page.module': 'image' }, rest: backend })
+// Two projects on Start (Lighthouse is the one shown first); an opening named in S.hold waits until the check answers it.
+const twoProjects = new Function('url', 'opts', `
+  const S = window.__state, body = (opts && opts.body) || {}
+  S.log = S.log || []
+  S.log.push({ url, body: JSON.parse(JSON.stringify(body)) })
+  if (url === '/projects/recent') return { projects: [{ project_id: '${PID}', name: 'Lighthouse', available: true, item_count: 0 }, { project_id: '${OTHER}', name: 'Harbour', available: true, item_count: 0 }] }
+  if (url === '/projects/open-recent') {
+    const id = body.project_id
+    const answer = id === '${PID}' && S.restarted ? { error: { code: 'project_manifest_missing', message: 'The project folder no longer has its project file' } }
+      : { project: { project_id: id, name: id === '${PID}' ? 'Lighthouse' : 'Harbour', revision: 1 }, shoot: { revision: 1, state: {} } }
+    if (!(S.hold || []).includes(id)) return answer
+    return new Promise(resolve => { S.release = S.release || {}; S.release[id] = () => resolve(answer) })
+  }
+  if (url === '/models/catalog') return ${JSON.stringify(catalog)}
+  if (url === '/projects/image-producer/workflow-health') return { state: 'ready_static', inference_tested: false }
+  if (url === '/projects/image-producer/workflow-submit') {
+    const e = new Error('409: {"error":{"code":"project_not_open","message":"No project is open in this Continuo process"}}'); e.statusCode = 409; throw e
+  }
+  return undefined
+`)
+
+async function openedPage(before = '', rest = backend) {
+  const m = await mount(target, { seed: { 'filmSuite.page.module': 'image' }, rest })
   if (before) await m.page.evaluate(before)
   await m.page.locator(`[data-testid="project-recent"][data-project="${PID}"]`).click()
   await m.page.getByTestId('fim-family').click()
@@ -100,7 +123,7 @@ void runSuite('project-reopen', async check => {
       await m.page.evaluate(() => { window.__state.restarted = true; window.__state.reopenFails = true; window.__state.log = [] })
       await m.page.getByTestId('fim-generate').click()
       await m.page.locator('[data-testid="project-start"] .fss-error').waitFor({ timeout: 10000 })
-      assert.match(await m.page.locator('[data-testid="project-start"] .fss-error').innerText(), /Project folder not found/)
+      assert.match(await m.page.locator('[data-testid="project-start"] .fss-error').innerText(), /Project file missing from its folder/)
       assert.equal(await m.page.locator(`[data-testid="project-recent"][data-project="${PID}"]`).count(), 1)
       const calls = await log(m)
       assert.equal(calls.filter(r => r.url === '/projects/open-recent').length, 1)
@@ -199,13 +222,13 @@ void runSuite('project-reopen', async check => {
     let answer = () => refused('project_busy')
     const host = fakeRest(path => (path === '/projects/open-recent' ? answer() : refused('project_not_open')))
     const gone = []
-    hooks.onProjectReopenFailed((projectId, epoch, payload) => gone.push([projectId, payload.error.code]))
+    hooks.onProjectReopenFailed((projectId, epoch, payload) => { gone.push([projectId, payload.error.code]); return true })
     try {
       const rest = hooks.withProjectReopen(host.raw, shownAs(PID), () => at)
       const call = () => rest('/x', { method: 'POST', body: { owner_scope: OWNER } })
       const opensAt = []
       for (const [step, next] of [[0, null], [5_000, null], [10_000, () => refusedThrown('project_io_failed')], [25_000, null],
-        [30_000, () => refused('project_not_found')], [400_000, null]]) {
+        [30_000, () => refused('project_manifest_missing')], [400_000, null]]) {
         at = step
         if (next) answer = next
         const before = host.opens().length
@@ -213,7 +236,7 @@ void runSuite('project-reopen', async check => {
         if (host.opens().length > before) opensAt.push(step)
       }
       assert.deepEqual(opensAt, [0, 10_000, 30_000])
-      assert.deepEqual(gone, [[PID, 'project_not_found']])
+      assert.deepEqual(gone, [[PID, 'project_manifest_missing']])
       assert.equal(host.calls.filter(c => c.path === '/x').length, 6)
     } finally { hooks.onProjectReopenFailed(null) }
   })
@@ -242,8 +265,10 @@ void runSuite('project-reopen', async check => {
       ['/submit', { method: 'POST', body: { project_id: PID, client_request_id: 'take-request-0001' } }],
       ['/projects/state', { method: 'PUT', body: { ...ref, expected_revision: 3, state: {} } }]
     ]
-    for (const [path, options] of once) assert.deepEqual(await rest(path, options), refused('project_not_open'), path)
-    for (const [path, options] of twice) assert.deepEqual(await rest(path, options), { ok: path }, path)
+    // All refused in the same moment, as after a restart: one opening serves them.
+    const answers = await Promise.all([...once, ...twice].map(([path, options]) => rest(path, options)))
+    once.forEach(([path], i) => assert.deepEqual(answers[i], refused('project_not_open'), path))
+    twice.forEach(([path], i) => assert.deepEqual(answers[once.length + i], { ok: path }, path))
     assert.equal(host.opens().length, 1)
     for (const [path] of once) assert.equal(sent.get(path), 1, path)
     for (const [path] of twice) assert.equal(sent.get(path), 2, path)
@@ -285,4 +310,172 @@ void runSuite('project-reopen', async check => {
     assert.deepEqual(await rest('/y', { method: 'POST', body: { project_id: PID } }), refused('project_not_open'))
     assert.equal(host.opens().length, 1)
   })
+
+  await check('a project that is not in the recent list stays on the page: project_not_found from the opening is a passing failure', async () => {
+    const m = await openedPage()
+    try {
+      await m.page.evaluate(() => { window.__state.restarted = true; window.__state.reopenAnswer = 'not-listed'; window.__state.log = [] })
+      await m.page.getByTestId('fim-generate').click()
+      await m.page.locator('[data-testid="fim-issue"], [data-testid="project-start"] .fss-error').first().waitFor({ timeout: 10000 })
+      const startNote = () => m.page.evaluate(() => [...document.querySelectorAll('[data-testid="project-start"] .fss-error')].map(e => e.textContent).join(' | '))
+      assert.equal(await startNote(), '')
+      assert.equal(await m.page.locator('[data-testid="project-start"][data-decided="false"]').count(), 0)
+      assert.match(await m.page.locator('[data-testid="fim-issue"]').innerText(), /No project is open/)
+      const calls = await log(m)
+      assert.equal(calls.filter(r => r.url === '/projects/open-recent').length, 1)
+      assert.equal(calls.filter(r => r.url === '/projects/image-producer/workflow-submit').length, 1)
+    } finally { await m.close() }
+    let at = 0
+    let open = false
+    let answer = refused('project_not_found')
+    const gone = []
+    hooks.onProjectReopenFailed(projectId => { gone.push(projectId); return true })
+    try {
+      const host = fakeRest(path => {
+        if (path === '/projects/open-recent') { if (answer) return answer; open = true; return opened(PID) }
+        return open ? { ok: path } : refused('project_not_open')
+      })
+      const rest = hooks.withProjectReopen(host.raw, shownAs(PID), () => at)
+      const importing = { method: 'POST', body: { owner_scope: OWNER, operation_id: 'imgop_' + '9'.repeat(32) } }
+      assert.deepEqual(await rest('/projects/image-producer/import', importing), refused('project_not_open'))
+      at = 10_000
+      answer = null  // the recent list names the project again (another window opened it)
+      assert.deepEqual(await rest('/projects/image-producer/import', importing), { ok: '/projects/image-producer/import' })
+      assert.deepEqual(gone, [])
+      assert.equal(host.opens().length, 2)
+    } finally { hooks.onProjectReopenFailed(null) }
+  })
+
+  await check('a late answer that the shown project is gone does not undo the project the artist is opening meanwhile', async () => {
+    const m = await openedPage('', twoProjects)
+    try {
+      await m.page.evaluate(([a, b]) => { window.__state.restarted = true; window.__state.hold = [a, b] }, [PID, OTHER])
+      await m.page.getByTestId('fim-generate').click()
+      await m.page.waitForFunction(a => Boolean(window.__state.release && window.__state.release[a]), PID)  // the page opens Lighthouse again
+      await m.page.click('[data-testid="film-suite-project"]')
+      await m.page.click('[data-testid="project-menu-all"]')
+      await m.page.locator(`[data-testid="project-recent"][data-project="${OTHER}"]`).click()
+      await m.page.waitForFunction(b => Boolean(window.__state.release && window.__state.release[b]), OTHER)  // the artist opens Harbour
+      await m.page.evaluate(a => window.__state.release[a](), PID)  // Lighthouse is gone, answered while Harbour opens
+      // Its answer has arrived: Generate shows its refusal (the page kept Lighthouse), or Start shows why it left.
+      await m.page.waitForFunction(() => document.querySelector('[data-testid="fim-issue"], [data-testid="project-start"] .fss-error'))
+      await m.page.evaluate(b => window.__state.release[b](), OTHER)
+      const shownName = () => m.page.evaluate(() => (document.querySelector('[data-testid="film-suite-project"] .fsp-project-text') || {}).textContent || '')
+      await m.page.waitForFunction(() => document.querySelector('[data-testid="film-suite-project"] .fsp-project-text')?.textContent === 'Harbour'
+        || document.querySelector('[data-testid="project-start"][data-decided="false"] .fss-error'), null, { timeout: 5000 })
+      assert.equal(await m.page.evaluate(() => [...document.querySelectorAll('[data-testid="project-start"] .fss-error')].map(e => e.textContent).join(' | ')), '')
+      assert.equal(await shownName(), 'Harbour')
+      assert.equal(await m.page.evaluate(() => JSON.parse(sessionStorage.getItem('hermes.film-suite.shoot-context/v1') || 'null')?.project_id), OTHER)
+      assert.deepEqual(m.errors, [])
+    } finally { await m.close() }
+  })
+
+  await check('Add to film names its project in target_scope: its preview is recovered, and a call naming two projects is not', async () => {
+    const scope = projectId => ({ scope_kind: 'film_binding_new_reference', project_id: projectId, binding_id: null, film_reference_id: null })
+    assert.equal(hooks.requestedProject('/projects/film-image/preview', { method: 'POST', body: { target_scope: scope(PID) } }), PID)
+    assert.equal(hooks.requestedProject('/projects/film-image/prepare', { method: 'POST', body: { owner_scope: OWNER, target_scope: scope(OTHER) } }), null)
+    let open = false
+    const host = fakeRest(path => {
+      if (path === '/projects/open-recent') { open = true; return opened(PID) }
+      return open ? { kind: 'film_image_preview_new_reference_ready', path } : refused('image_film_unavailable')
+    })
+    const rest = hooks.withProjectReopen(host.raw, shownAs(PID), () => 0)
+    const preview = { method: 'POST', body: { schema: 'studio.image-operation/2', kind: 'film_image_preview_new_reference', branch_version: 'new_reference/1',
+      expected_revision: 0, target_scope: scope(PID), label: 'Kept picture' } }
+    const mixed = { method: 'POST', body: { owner_scope: OWNER, expected_revision: 0, target_scope: scope(OTHER) } }
+    assert.deepEqual(await rest('/projects/film-image/prepare', mixed), refused('image_film_unavailable'))
+    assert.equal(host.opens().length, 0)
+    assert.deepEqual(await rest('/projects/film-image/preview', preview), { kind: 'film_image_preview_new_reference_ready', path: '/projects/film-image/preview' })
+    assert.equal(host.opens().length, 1)
+    assert.equal(host.calls.filter(c => c.path === '/projects/film-image/preview').length, 2)
+  })
+
+  await check('a backend that starts again soon after an opening is opened again: a call refused after the opening gets its own', async () => {
+    let at = 0
+    let open = false
+    const host = fakeRest(path => {
+      if (path === '/projects/open-recent') { open = true; return opened(PID) }
+      return open ? { ok: path } : refused('project_not_open')
+    })
+    const rest = hooks.withProjectReopen(host.raw, shownAs(PID), () => at)
+    const generate = { method: 'POST', body: { owner_scope: OWNER, operation_id: 'imgop_' + '7'.repeat(32) } }
+    const dismiss = { method: 'POST', body: { owner_scope: OWNER, job_ids: ['imgjob_' + '3'.repeat(32)] } }  // goes once: no id, not a read
+    const submit = '/projects/image-producer/workflow-submit'
+    assert.deepEqual(await rest(submit, generate), { ok: submit })
+    at = 5_000
+    open = false  // the backend started again 5 s after the opening
+    assert.deepEqual(await rest(submit, generate), { ok: submit })
+    at = 8_000
+    open = false  // and again: a call that does not go again opens at most once in 10 s
+    assert.deepEqual(await rest('/jobs/dismiss', dismiss), refused('project_not_open'))
+    at = 16_000
+    assert.deepEqual(await rest('/jobs/dismiss', dismiss), refused('project_not_open'))
+    assert.deepEqual(await rest('/jobs/dismiss', dismiss), { ok: '/jobs/dismiss' })
+    at = 60_000
+    open = false
+    assert.deepEqual(await rest(submit, generate), { ok: submit })
+    assert.equal(host.opens().length, 4)
+  })
+
+  await check('a call that only found an opening made for another call marks nothing when it is refused again', async () => {
+    let at = 0
+    let open = false
+    let answerLate = null
+    const host = fakeRest(path => {
+      if (path === '/projects/open-recent') { open = true; return opened(PID) }
+      if (path === '/projects/image-producer/status' && !answerLate) return new Promise(resolve => { answerLate = () => resolve(refused('project_not_open')) })
+      return open ? { ok: path } : refused('project_not_open')
+    })
+    const rest = hooks.withProjectReopen(host.raw, shownAs(PID), () => at)
+    const status = { method: 'POST', body: { owner_scope: OWNER, image_producer_job_id: 'imgjob_' + '4'.repeat(32) } }
+    const polling = rest('/projects/image-producer/status', status)  // sent before the opening, answered after it
+    await new Promise(resolve => setTimeout(resolve, 0))
+    assert.deepEqual(await rest('/jobs/list', { method: 'POST', body: { owner_scope: OWNER } }), { ok: '/jobs/list' })
+    open = false  // the backend started again right after the opening
+    answerLate()
+    assert.deepEqual(await polling, refused('project_not_open'))  // sent again without an opening of its own, refused again
+    assert.equal(host.opens().length, 1)
+    at = 60_000
+    assert.deepEqual(await rest('/projects/image-producer/status', status), { ok: '/projects/image-producer/status' })
+    assert.equal(host.opens().length, 2)
+  })
+
+  await check('a route that opening does not fix stops only itself: a later restart is still recovered for every other route', async () => {
+    let at = 0
+    let open = false
+    const host = fakeRest(path => {
+      if (path === '/projects/open-recent') { open = true; return opened(PID) }
+      if (path === '/media/feed') return refused('project_unavailable')  // damaged media marks: refused whatever is open
+      return open ? { ok: path } : refused('project_not_open')
+    })
+    const rest = hooks.withProjectReopen(host.raw, shownAs(PID), () => at)
+    const feed = { method: 'POST', body: { schema: 'studio.media-feed/1', owner_scope: OWNER } }
+    const generate = { method: 'POST', body: { owner_scope: OWNER, operation_id: 'imgop_' + '8'.repeat(32) } }
+    const submit = '/projects/image-producer/workflow-submit'
+    assert.deepEqual(await rest('/media/feed', feed), refused('project_unavailable'))
+    at = 1_000
+    assert.deepEqual(await rest('/media/feed', feed), refused('project_unavailable'))
+    assert.equal(host.opens().length, 1)
+    at = 120_000
+    open = false  // a real restart later in the same session
+    assert.deepEqual(await rest(submit, generate), { ok: submit })
+    assert.deepEqual(await rest('/media/feed', feed), refused('project_unavailable'))
+    assert.equal(host.opens().length, 2)
+    assert.equal(host.calls.filter(c => c.path === '/media/feed').length, 4)
+  })
+
+  await check('when the project is gone from its folder, Start says that unsaved timing changes were not kept', async () => {
+    for (const unsaved of [true, false]) {
+      const m = await openedPage()
+      try {
+        await m.page.evaluate(u => { window.__hooks.registerShootDirtyGuard(() => null, () => u); window.__state.restarted = true; window.__state.reopenFails = true }, unsaved)
+        await m.page.getByTestId('fim-generate').click()
+        await m.page.locator('[data-testid="project-start"] .fss-error').first().waitFor({ timeout: 10000 })
+        const line = m.page.locator('[data-testid="start-draft-lost"]')
+        assert.equal(await line.count(), unsaved ? 1 : 0, `unsaved ${unsaved}`)
+        if (unsaved) assert.equal(await line.innerText(), 'Unsaved timing changes were not kept')
+      } finally { await m.close() }
+    }
+  })
+
 })

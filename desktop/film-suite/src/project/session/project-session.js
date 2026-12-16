@@ -4,7 +4,7 @@
 // old ShootPane: restore race token, fail-closed load, dirty transition guard,
 // active-work block.
 import { SHOOT_CONTEXT_NO_PROJECT, SHOOT_CONTEXT_PROJECT, activeWorkBlocker, copyProjectSetup, currentShootState, failClosedShootSession, resolveShootSession, shootSessionStorage, writeShootSession } from "../context/project-state-keys.js";
-import { shootDirtyTransitionGuard } from "../dirty-guard.js";
+import { shootDirtyTransitionGuard, shootDraftUnsaved } from "../dirty-guard.js";
 import { nextContextEpoch } from "../epoch.js";
 import { usePluginEvent, usePollInterval } from "../../shared/api/plugin-events.js";
 import { rest } from "../../shared/api/runtime.js";
@@ -21,18 +21,21 @@ import { requestPage } from "../../page/page-request.js";
 const $projectDecision = atom(null)
 // Start screen state. `open` is an explicit re-open while a decision exists;
 // with no decision the start screen is always shown and cannot be left.
-const CHOOSER_IDLE = { open: false, recent: [], error: '', busy: '', create: null, name: '', copy: false }
+const CHOOSER_IDLE = { open: false, recent: [], error: '', busy: '', create: null, name: '', copy: false, draftLost: false }
 const $projectChooser = atom(CHOOSER_IDLE)
 // Lease id of the one mounted surface that renders the start screen.
 const $projectDialogHost = atom(null)
 
-const patchChooser = next => $projectChooser.set({ ...$projectChooser.get(), ...('error' in next ? { errorCode: '' } : {}), ...next })
+const patchChooser = next => $projectChooser.set({ ...$projectChooser.get(), ...('error' in next ? { errorCode: '', draftLost: false } : {}), ...next })
 
 // Any explicit chooser decision (Continue / Open / Create / recent) bumps this
 // token. The async persisted-project restore captures the token at dispatch
 // and ignores its own late response if the user has decided in the meantime,
 // so a slow /projects/open-recent can never undo an explicit choice.
 let decisionToken = 0
+// Openings the artist (or Hermes) started that have not answered yet. While one is pending it decides what the page
+// shows, and openRecent has already written its project into the session.
+let explicitOpenings = 0
 let initialized = false
 let restoreStarted = false
 
@@ -157,14 +160,20 @@ function loadRecent() {
     })
 }
 
-// Opening the project the page shows again, after its backend started again, answered that the project is gone
-// (project-reopen.js; a passing failure keeps the page): the page leaves it as a failed restore does, and Start names
-// the reason beside the ways to open it again.
+// Opening the project the page shows again, after its backend started again, answered that the project is gone from
+// its folder (project-reopen.js; a passing failure keeps the page): the page leaves it as a failed restore does, and
+// Start names the reason beside the ways to open it again. Not while an opening the artist started is pending (that
+// opening decides, and a late answer about the project shown before it must not clear the session it wrote), and not
+// for a project the page no longer shows. A timing draft cannot be saved into a project that is gone: Start says that
+// its unsaved changes were not kept. Returns whether the page left the project.
 onProjectReopenFailed((projectId, epoch, payload) => {
   const shown = $shootContext.get()
-  if (!shown || !shown.project || shown.project.project_id !== projectId || (shown.contextEpoch || 0) !== epoch) return
+  if (explicitOpenings || !shown || !shown.project || shown.project.project_id !== projectId || (shown.contextEpoch || 0) !== epoch) return false
+  const draftLost = shootDraftUnsaved()
   failProjectLoad(payload)
+  if (draftLost) patchChooser({ draftLost: true })
   loadRecent()
+  return true
 })
 
 function startRestore() {
@@ -211,6 +220,7 @@ async function openRecent(project) {
   // Explicit choice: supersede any in-flight persisted-project restore before
   // we mutate the session, so a late restore response can't override this.
   decisionToken += 1
+  explicitOpenings += 1
   writeShootSession(storage, { kind: SHOOT_CONTEXT_PROJECT, project_id: projectId })
   patchChooser({ busy: 'open', error: '' })
   try {
@@ -227,6 +237,8 @@ async function openRecent(project) {
     if (payload && payload.landing === 'timeline') requestPage('timeline')
   } catch {
     failProjectLoad()
+  } finally {
+    explicitOpenings -= 1
   }
 }
 
@@ -241,6 +253,7 @@ async function openDirectory(create = false) {
     return
   }
   patchChooser({ busy: 'open', error: '' })
+  explicitOpenings += 1
   try {
     const payload = await rest('/projects/open', {
       method: 'POST',
@@ -264,6 +277,8 @@ async function openDirectory(create = false) {
     commitDecision({ ...next, contextEpoch: nextContextEpoch() })
   } catch {
     failProjectLoad()
+  } finally {
+    explicitOpenings -= 1
   }
 }
 
@@ -284,6 +299,7 @@ async function createProject() {
     return
   }
   const storage = shootSessionStorage()
+  explicitOpenings += 1
   try {
     const payload = await rest('/projects/create', {
       method: 'POST',
@@ -316,6 +332,8 @@ async function createProject() {
     commitDecision({ ...next, contextEpoch: nextContextEpoch(), created: true })
   } catch {
     patchChooser({ error: 'The project could not be created.' })
+  } finally {
+    explicitOpenings -= 1
   }
 }
 

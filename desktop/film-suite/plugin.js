@@ -60590,11 +60590,23 @@ var MUSIC_TIMING_MIXED_REGION_LIMIT = 256;
 
 // desktop/film-suite/src/project/dirty-guard.js
 var shootDirtyTransitionGuard = null;
-function registerShootDirtyGuard(guard) {
+var shootDraftProbe = null;
+function registerShootDirtyGuard(guard, unsaved = null) {
   shootDirtyTransitionGuard = typeof guard === "function" ? guard : null;
+  shootDraftProbe = shootDirtyTransitionGuard && typeof unsaved === "function" ? unsaved : null;
 }
 function unregisterShootDirtyGuard(guard) {
-  if (shootDirtyTransitionGuard === guard) shootDirtyTransitionGuard = null;
+  if (shootDirtyTransitionGuard === guard) {
+    shootDirtyTransitionGuard = null;
+    shootDraftProbe = null;
+  }
+}
+function shootDraftUnsaved() {
+  try {
+    return Boolean(shootDraftProbe && shootDraftProbe());
+  } catch {
+    return false;
+  }
 }
 
 // desktop/film-suite/src/project/epoch.js
@@ -60606,23 +60618,33 @@ var nextContextEpoch = () => {
 
 // desktop/film-suite/src/shared/api/project-reopen.js
 var NOT_OPEN = /* @__PURE__ */ new Set(["project_not_open", "image_film_unavailable", "project_unavailable"]);
-var DEFINITIVE = /* @__PURE__ */ new Set(["project_not_found", "project_manifest_missing", "project_folder_missing", "project_scope_mismatch"]);
+var DEFINITIVE = /* @__PURE__ */ new Set(["project_manifest_missing", "project_folder_missing", "project_scope_mismatch"]);
 var PROJECT_ID = /^prj_[0-9a-f]{32}$/;
 var OWNER_PREFIX = "film_owner:";
 var OPENING_PATH = /^\/projects\/(?:open|open-recent|create)(?:[?#]|$)/;
 var REOPEN_SETTLE_MS = 1e4;
 var REOPEN_WAIT_MAX_MS = 3e5;
+var NOT_OPENED = Object.freeze({ opened: false, fresh: false });
 var READ_ROUTE = /\/(?:read|status|list|feed|poster|revisions|peaks|picture|contexts|catalog|thumb|thumbs|probe|health|capabilities)$/;
 var IDEMPOTENCY_IDS = ["operation_id", "client_request_id"];
 var failedHandler = null;
 function onProjectReopenFailed(handler) {
   failedHandler = typeof handler === "function" ? handler : null;
 }
+function pageLeft(projectId, epoch, payload) {
+  try {
+    return Boolean(failedHandler) && failedHandler(projectId, epoch, payload) === true;
+  } catch {
+    return false;
+  }
+}
 var projectOfScope = (value) => typeof value === "string" && value.startsWith(OWNER_PREFIX) ? value.slice(OWNER_PREFIX.length) : null;
 var bodyOf = (options) => options && options.body && typeof options.body === "object" && !Array.isArray(options.body) ? options.body : {};
+var projectOfPart = (part) => part && typeof part === "object" ? part.project_id : null;
+var routeOf = (path) => String(path || "").split(/[?#]/)[0];
 function requestedProject(path, options) {
   const body2 = bodyOf(options);
-  const named = [projectOfScope(body2.owner_scope), body2.project_id, body2.project_ref && body2.project_ref.project_id];
+  const named = [projectOfScope(body2.owner_scope), body2.project_id, projectOfPart(body2.project_ref), projectOfPart(body2.target_scope)];
   const query = String(path || "").split("?")[1];
   if (query) {
     const params = new URLSearchParams(query.split("#")[0]);
@@ -60634,7 +60656,7 @@ function requestedProject(path, options) {
 function sentAgain(path, options) {
   const body2 = bodyOf(options);
   const method = String(options && options.method || (options && options.body !== void 0 ? "POST" : "GET")).toUpperCase();
-  if (method === "GET" || method === "POST" && READ_ROUTE.test(String(path || "").split(/[?#]/)[0])) return true;
+  if (method === "GET" || method === "POST" && READ_ROUTE.test(routeOf(path))) return true;
   return IDEMPOTENCY_IDS.some((key) => typeof body2[key] === "string" && body2[key] !== "") || Number.isInteger(body2.expected_revision);
 }
 function answerCode(outcome) {
@@ -60662,31 +60684,33 @@ function withProjectReopen(raw, shown, now = Date.now) {
   const projects = /* @__PURE__ */ new Map();
   function stateOf(projectId, epoch) {
     const key = `${projectId}|${epoch}`;
-    if (!projects.has(key)) projects.set(key, { opening: null, openedAt: -Infinity, stopped: false, waitUntil: -Infinity, passing: 0 });
+    if (!projects.has(key)) {
+      projects.set(key, { opening: null, opened: 0, openedAt: -Infinity, imageDown: false, gone: false, stops: /* @__PURE__ */ new Set(), waitUntil: -Infinity, passing: 0 });
+    }
     return projects.get(key);
   }
-  function reopen(projectId, epoch) {
-    const state = stateOf(projectId, epoch);
+  function reopen(state, projectId, epoch, sentAfter, again) {
+    if (state.opened > sentAfter) return Promise.resolve({ opened: true, fresh: false });
     if (state.opening) return state.opening;
-    if (state.stopped || now() < state.waitUntil) return Promise.resolve(false);
-    if (now() - state.openedAt < REOPEN_SETTLE_MS) return Promise.resolve(true);
+    if (now() < state.waitUntil) return Promise.resolve(NOT_OPENED);
+    if (!again && now() - state.openedAt < REOPEN_SETTLE_MS) return Promise.resolve(NOT_OPENED);
     state.opening = settled(Promise.resolve().then(() => raw("/projects/open-recent", { method: "POST", body: { project_id: projectId }, timeoutMs: 3e4 }))).then((outcome) => {
       const payload = "value" in outcome ? outcome.value : null;
       if (payload && payload.project && payload.project.project_id === projectId) {
-        state.stopped = imageDown(payload);
+        state.opened += 1;
         state.openedAt = now();
         state.passing = 0;
-        return !state.stopped;
+        state.imageDown = imageDown(payload);
+        return state.imageDown ? NOT_OPENED : { opened: true, fresh: true };
       }
       const code2 = answerCode(outcome);
-      if (DEFINITIVE.has(code2)) {
-        state.stopped = true;
-        if (failedHandler) failedHandler(projectId, epoch, payload || { error: { code: code2 } });
-        return false;
+      if (DEFINITIVE.has(code2) && pageLeft(projectId, epoch, payload || { error: { code: code2 } })) {
+        state.gone = true;
+        return NOT_OPENED;
       }
       state.passing += 1;
       state.waitUntil = now() + Math.min(REOPEN_SETTLE_MS * 2 ** (state.passing - 1), REOPEN_WAIT_MAX_MS);
-      return false;
+      return NOT_OPENED;
     }).finally(() => {
       state.opening = null;
     });
@@ -60700,14 +60724,19 @@ function withProjectReopen(raw, shown, now = Date.now) {
     const projectId = OPENING_PATH.test(String(path || "")) ? null : requestedProject(path, options);
     const before = projectId ? shown() : null;
     if (!before || before.projectId !== projectId || before.imageDown) return raw(path, options);
+    const state = stateOf(projectId, before.epoch);
+    const sentAfter = state.opened;
     const first = await settled(raw(path, options));
     const code2 = answerCode(first);
     if (!NOT_OPEN.has(code2) || !sameProject(before, projectId)) return deliver(first);
-    const opened = await reopen(projectId, before.epoch);
-    if (!opened || !sameProject(before, projectId) || !sentAgain(path, options)) return deliver(first);
-    const again = await settled(raw(path, options));
-    if (answerCode(again) === code2) stateOf(projectId, before.epoch).stopped = true;
-    return deliver(again);
+    const stop2 = `${routeOf(path)}|${code2}`;
+    if (state.gone || state.imageDown || state.stops.has(stop2)) return deliver(first);
+    const again = sentAgain(path, options);
+    const opening = await reopen(state, projectId, before.epoch, sentAfter, again);
+    if (!opening.opened || !again || !sameProject(before, projectId)) return deliver(first);
+    const second = await settled(raw(path, options));
+    if (opening.fresh && answerCode(second) === code2) state.stops.add(stop2);
+    return deliver(second);
   };
 }
 
@@ -60726,11 +60755,12 @@ function requestPage(page, payload = null) {
 
 // desktop/film-suite/src/project/session/project-session.js
 var $projectDecision = atom8(null);
-var CHOOSER_IDLE = { open: false, recent: [], error: "", busy: "", create: null, name: "", copy: false };
+var CHOOSER_IDLE = { open: false, recent: [], error: "", busy: "", create: null, name: "", copy: false, draftLost: false };
 var $projectChooser = atom8(CHOOSER_IDLE);
 var $projectDialogHost = atom8(null);
-var patchChooser = (next) => $projectChooser.set({ ...$projectChooser.get(), ..."error" in next ? { errorCode: "" } : {}, ...next });
+var patchChooser = (next) => $projectChooser.set({ ...$projectChooser.get(), ..."error" in next ? { errorCode: "", draftLost: false } : {}, ...next });
 var decisionToken = 0;
+var explicitOpenings = 0;
 var initialized = false;
 var restoreStarted = false;
 function initProjectSession() {
@@ -60844,9 +60874,12 @@ function loadRecent() {
 }
 onProjectReopenFailed((projectId, epoch, payload) => {
   const shown = $shootContext.get();
-  if (!shown || !shown.project || shown.project.project_id !== projectId || (shown.contextEpoch || 0) !== epoch) return;
+  if (explicitOpenings || !shown || !shown.project || shown.project.project_id !== projectId || (shown.contextEpoch || 0) !== epoch) return false;
+  const draftLost = shootDraftUnsaved();
   failProjectLoad(payload);
+  if (draftLost) patchChooser({ draftLost: true });
   loadRecent();
+  return true;
 });
 function startRestore() {
   if (restoreStarted) return;
@@ -60882,6 +60915,7 @@ async function openRecent(project) {
   if (!projectId || !rest) return;
   const storage = shootSessionStorage();
   decisionToken += 1;
+  explicitOpenings += 1;
   writeShootSession(storage, { kind: SHOOT_CONTEXT_PROJECT, project_id: projectId });
   patchChooser({ busy: "open", error: "" });
   try {
@@ -60895,6 +60929,8 @@ async function openRecent(project) {
     if (payload && payload.landing === "timeline") requestPage("timeline");
   } catch {
     failProjectLoad();
+  } finally {
+    explicitOpenings -= 1;
   }
 }
 async function openDirectory(create = false) {
@@ -60907,6 +60943,7 @@ async function openDirectory(create = false) {
     return;
   }
   patchChooser({ busy: "open", error: "" });
+  explicitOpenings += 1;
   try {
     const payload = await rest("/projects/open", {
       method: "POST",
@@ -60930,6 +60967,8 @@ async function openDirectory(create = false) {
     commitDecision({ ...next, contextEpoch: nextContextEpoch() });
   } catch {
     failProjectLoad();
+  } finally {
+    explicitOpenings -= 1;
   }
 }
 function cancelCreateProject() {
@@ -60951,6 +60990,7 @@ async function createProject() {
     return;
   }
   const storage = shootSessionStorage();
+  explicitOpenings += 1;
   try {
     const payload = await rest("/projects/create", {
       method: "POST",
@@ -60983,6 +61023,8 @@ async function createProject() {
     commitDecision({ ...next, contextEpoch: nextContextEpoch(), created: true });
   } catch {
     patchChooser({ error: "The project could not be created." });
+  } finally {
+    explicitOpenings -= 1;
   }
 }
 function chooseNoProject() {
@@ -61186,10 +61228,11 @@ function useShootDirtyDecision(ctx) {
       })
     ]
   });
+  const musicDraftUnsaved = useCallback(() => Boolean(ctx.musicTimingDraftRef.current && ctx.musicTimingDraftRef.current.dirty === true), []);
   useEffect(() => {
-    registerShootDirtyGuard(requestMusicDirtyDecision);
+    registerShootDirtyGuard(requestMusicDirtyDecision, musicDraftUnsaved);
     return () => unregisterShootDirtyGuard(requestMusicDirtyDecision);
-  }, [requestMusicDirtyDecision]);
+  }, [requestMusicDirtyDecision, musicDraftUnsaved]);
   return {
     saved,
     migrated,
@@ -117589,6 +117632,8 @@ function ProjectStartScreen({ onDropFiles = null } = {}) {
       jsxs124("div", { className: "fss-in", children: [
         ...body2,
         !create && chooser.error ? jsxs124("p", { className: "fss-error", role: "alert", children: [chooser.error, chooser.errorCode ? jsx145("small", { children: ` (${chooser.errorCode})` }) : null] }, "error") : null,
+        // The project the page showed is gone from its folder (project-session.js): its timing draft could not be saved there.
+        !create && chooser.draftLost ? jsx145("p", { className: "fss-error", role: "alert", "data-testid": "start-draft-lost", children: "Unsaved timing changes were not kept" }, "draft") : null,
         dropNote ? jsx145("p", { className: "fss-error", role: "alert", "data-testid": "start-drop-note", children: dropNote }, "drop") : null
       ] }, "in"),
       drag ? jsx145("div", { className: "fss-drop", "data-testid": "start-drop", "aria-hidden": "true", children: jsx145("span", { className: "fss-drop-t", children: "Drop to open" }) }, "drop") : null
