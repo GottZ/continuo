@@ -175,7 +175,8 @@ class CatalogCreateWorkflowAdapter:
     def effective_prompt(self, entry: dict, expected_body: dict) -> str | None:
         queued = entry.get("prompt") if isinstance(entry, Mapping) else None
         if (not isinstance(queued, (list, tuple)) or len(queued) < 4
-                or queued[2] != expected_body["prompt"] or not _shared().echo_owned(queued[3], expected_body["extra_data"])):
+                or not _shared().graph_owned(queued[2], expected_body["prompt"])
+                or not _shared().echo_owned(queued[3], expected_body["extra_data"])):
             raise WorkflowRequestError("history is not owned by this request")
         manifest, _ = self.load_assets(expected_body["extra_data"]["studio"]["target_id"])
         node = (entry.get("outputs") or {}).get(manifest["outputs"]["effective_prompt"]["node_id"])

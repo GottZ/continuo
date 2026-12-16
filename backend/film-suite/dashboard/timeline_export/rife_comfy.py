@@ -107,7 +107,7 @@ def interpolate(ffmpeg: Path, src: Path, size: tuple[int, int], frames: int, mul
                     "-i", str(src), "-start_number", "0", str(pngs / "f%06d.png")], check=True, timeout=1800,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=child_env())
     _get("/queue", timeout=10)  # read the queue first; the prompt waits behind the artist's
-    prompt = workflow(pngs, frames, mult, "film-suite-rife")
+    prompt = _endpoint.engine_graph(workflow(pngs, frames, mult, "film-suite-rife"), _endpoint.comfy_origin())  # model files: the engine's separator
     try:
         answer = _post("/prompt", {"prompt": prompt, "client_id": "film-suite-" + uuid.uuid4().hex[:12]})
     finally:

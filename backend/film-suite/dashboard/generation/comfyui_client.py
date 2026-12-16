@@ -26,7 +26,7 @@ from typing import Any, Mapping
 
 from .bounded_download import DownloadError, ExclusiveSink
 
-from .comfy_endpoint import DEFAULT_ORIGIN, comfy_origin  # noqa: F401 - DEFAULT_ORIGIN stays exported
+from .comfy_endpoint import DEFAULT_ORIGIN, comfy_origin, engine_graph, names_model_folders  # noqa: F401 - DEFAULT_ORIGIN stays exported
 import importlib.util as _idle_util
 import pathlib as _idle_path
 
@@ -448,7 +448,12 @@ class ComfyUIClient:
         await self._request("POST", "/interrupt", body={"prompt_id": owned_id}, stream=True)
         return {"cancelled": True}
 
+    def _engine_graph(self, prompt: dict) -> dict:
+        return engine_graph(prompt, self.origin)
+
     async def submit(self, prompt: dict, *, client_id: str | None = None, extra_data: dict | None = None) -> dict:
+        if names_model_folders(prompt):  # a model file in a subfolder goes with the engine's separator (comfy_endpoint)
+            prompt = await asyncio.to_thread(self._engine_graph, prompt)
         body: dict[str, Any] = {"prompt": prompt}
         if client_id is not None:
             body["client_id"] = client_id

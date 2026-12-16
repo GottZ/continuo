@@ -14,10 +14,14 @@ variable or setting raises ValueError (a stated fact), never a silent fallback t
 Trust rule: an origin is scheme + host + port only - no credentials, no path, no query, no fragment; redirects are
 never followed. Without the variable or the setting no other host is ever reached.
 
+Every client sends its graph through ``engine_graph``: a model file in a subfolder goes with the separator of the
+computer the engine runs on (``engine_system``), not with this computer's.
+
 Standalone (stdlib only, no package-relative imports): modules that are loaded by path import it by path.
 """
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import os
@@ -29,6 +33,7 @@ import types
 import socket
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
 URL_ENV = "FILM_SUITE_COMFY_URL"
@@ -53,6 +58,8 @@ if not hasattr(_STATE, "lock"):
     _STATE.missed_at = None  # monotonic time of the last probe in which nothing answered
     _STATE.candidates = LOCAL_CANDIDATES
     _STATE.blocked = frozenset()  # origins never asked (the test session blocks the artist's 8188 and 8000)
+if not hasattr(_STATE, "systems"):
+    _STATE.systems = {}  # origin -> (monotonic time read, the engine's system.os or None): engine_system
 
 # BCK-249: the client id this process sends with its prompts and listens under. ComfyUI sends a prompt's progress and
 # preview frames only to the websocket whose clientId is the prompt's client_id, and a second websocket with the same
@@ -199,6 +206,107 @@ def ask(origin: str, timeout: float = TEST_TIMEOUT_SECONDS) -> dict[str, object]
             "reason": None}
 
 
+# A model file in a subfolder is named with the path separator of the computer ComfyUI runs on: it lists
+# "krea2\\x.safetensors" on Windows and "krea2/x.safetensors" elsewhere, and refuses any other spelling ("Value not in
+# list"). A graph carries the separator of the computer Continuo runs on (LoRA chains) or a fixed one (pinned workflow
+# files), so every client sends its copy with the engine's own separator, taken from ``system.os`` of /system_stats
+# (sys.platform; older ComfyUI reports os.name). The engine's file lists would give the exact spelling, but they are not
+# at hand when a job is sent (a read per loader and per job); the system is one read per address, kept as briefly as
+# the engine's live lists (model_availability) so a restarted engine is read anew. Only a loader's model file changes:
+# an input named like ComfyUI's file lists (lora_name, unet_name, clip_name2, ModelPatchLoader's name, ...) whose value
+# is a relative path with a model file suffix. Prompts and every other text stay as they are, and so do the caller's
+# graph, snapshots and pins. Without an answer, or with a system not named here, the graph goes as it is.
+SYSTEM_SECONDS = 30.0
+MODEL_FILE_SUFFIXES = (".safetensors", ".ckpt", ".pt", ".pt2", ".pth", ".bin", ".pkl", ".gguf", ".sft", ".onnx")
+WINDOWS_SYSTEMS = frozenset({"win32", "nt"})
+POSIX_SYSTEMS = ("linux", "darwin", "posix", "freebsd", "openbsd", "netbsd", "dragonfly", "sunos", "aix", "cygwin", "msys")
+
+
+def engine_separator(system: object) -> str | None:
+    """The separator of an engine on ``system`` (its ``system.os``); None for a system not named above."""
+    if type(system) is not str:
+        return None
+    if system in WINDOWS_SYSTEMS:
+        return "\\"
+    return "/" if system.startswith(POSIX_SYSTEMS) else None
+
+
+def model_file_input(name: object, value: object) -> bool:
+    """Whether ``name: value`` is a loader's model file in a subfolder (``lora_name: "krea2/x.safetensors"``)."""
+    if type(name) is not str or type(value) is not str:
+        return False
+    key = name.rstrip("0123456789")
+    if key != "name" and not key.endswith("_name"):
+        return False
+    return (("/" in value or "\\" in value) and value.lower().endswith(MODEL_FILE_SUFFIXES) and value[:1] not in "/\\"
+            and ":" not in value and not any(ord(ch) < 32 for ch in value))
+
+
+def names_model_folders(graph: object) -> bool:
+    """Whether an API-format graph names a model file in a subfolder."""
+    return isinstance(graph, Mapping) and any(
+        model_file_input(name, value) for node in graph.values() if isinstance(node, Mapping)
+        and isinstance(node.get("inputs"), Mapping) for name, value in node["inputs"].items())
+
+
+def engine_spelling(graph: object, system: object) -> object:
+    """``graph`` with every model file in a subfolder spelled with the separator of an engine on ``system`` (its
+    ``system.os``): a new graph sharing every unchanged node, or ``graph`` itself when nothing changes or the system is
+    unknown. ``graph`` is never changed."""
+    separator = engine_separator(system)
+    if separator is None or not isinstance(graph, Mapping):
+        return graph
+    other = "/" if separator == "\\" else "\\"
+    changed = {}
+    for node_id, node in graph.items():
+        inputs = node.get("inputs") if isinstance(node, Mapping) else None
+        if not isinstance(inputs, Mapping):
+            continue
+        spelled = {name: value.replace(other, separator) for name, value in inputs.items()
+                   if model_file_input(name, value) and other in value}
+        if spelled:
+            changed[node_id] = {**node, "inputs": {**inputs, **spelled}}
+    return {**graph, **changed} if changed else graph
+
+
+def same_graph(echoed: object, sent: object) -> bool:
+    """Whether ComfyUI's stored copy of a prompt (``prompt[2]`` in /history and /queue) is the graph Continuo compiled:
+    equal, or equal once model files in subfolders are spelled alike (the client sends them with the engine's separator)."""
+    return echoed == sent or engine_spelling(echoed, "linux") == engine_spelling(sent, "linux")
+
+
+def engine_system(origin: str, timeout: float = TEST_TIMEOUT_SECONDS) -> str | None:
+    """``system.os`` of the engine at ``origin`` (``GET /system_stats`` under the trust rule), kept per address for
+    ``SYSTEM_SECONDS``; another address is always read anew, and ``forget`` drops every kept answer. None when the
+    engine does not answer or does not say."""
+    try:
+        normalized = normalize(origin)
+    except ValueError:
+        return None
+    kept_in = _STATE.systems  # forget() during the read replaces it: the answer then goes with the dropped one
+    kept = kept_in.get(normalized)
+    if kept is not None and time.monotonic() - kept[0] < SYSTEM_SECONDS:
+        return kept[1]
+    if normalized in _STATE.blocked or (os.environ.get(NO_PROBE_ENV, "") and normalized in LOCAL_CANDIDATES):
+        return None
+    try:
+        with _opener.open(normalized + "/system_stats", timeout=timeout) as response:  # noqa: S310 - trust rule above
+            data = json.loads(response.read(1024 * 1024))
+    except (OSError, ValueError, TypeError, http.client.HTTPException):
+        return None  # no answer: asked again with the next graph that needs it
+    system = data.get("system") if isinstance(data, dict) else None
+    value = system.get("os") if isinstance(system, dict) else None
+    value = value if type(value) is str and 0 < len(value) <= 32 else None
+    kept_in[normalized] = (time.monotonic(), value)
+    return value
+
+
+def engine_graph(graph: object, origin: str) -> object:
+    """What a client sends to the engine at ``origin`` for ``graph``: model files in subfolders with the engine's
+    separator (engine_spelling); the engine is asked only when the graph names one."""
+    return engine_spelling(graph, engine_system(origin)) if names_model_folders(graph) else graph
+
+
 def configured_origin() -> str | None:
     """The variable's address, else the setting's, normalized; None when neither is set. Invalid raises ValueError."""
     value = os.environ.get(URL_ENV, "")
@@ -296,9 +404,10 @@ def block(origins) -> None:
 
 
 def forget() -> None:
-    """Drop the kept probe result (the next client asks the local ports again)."""
+    """Drop the kept probe result and every engine's kept system (the next client asks again)."""
     with _STATE.lock:
         _STATE.found, _STATE.missed_at = None, None
+        _STATE.systems = {}
 
 
 __all__ = [
@@ -306,4 +415,6 @@ __all__ = [
     "is_product_client_id", "process_client_id",
     "block", "configured_origin", "current_label", "engine_state", "forget", "invalid_reason", "is_engine_label", "is_loopback_host", "label_of", "normalize", "origin_source",
     "plugin_setting", "reachable", "setting_text", "tried_labels", "unreachable_reason",
+    "MODEL_FILE_SUFFIXES", "SYSTEM_SECONDS", "engine_graph", "engine_separator", "engine_spelling", "engine_system", "model_file_input",
+    "names_model_folders", "same_graph",
 ]
