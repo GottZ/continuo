@@ -55,7 +55,7 @@
     "music-take jobs (Audio music)",
     "ComfyUI job watchers (websocket to 127.0.0.1 while a generation you submitted runs)",
     "picture-mask jobs (asyncio tasks for a mask you asked for)",
-    "model download line (one thread while files you chose with Download in the Image model picker load into ComfyUI's models folder on this computer, one file after the other; it ends when none waits; Stop ends it after the current block, and what arrived stays beside the destination as <name>.continuo-part for the next Download)",
+    "model download line (one thread while files you chose with Download in the Image model picker load into ComfyUI's models folder on this computer, one file after the other; it ends when none waits; Stop ends it after the current block, and what arrived stays beside the destination, its name ending in .continuo-part, for the next Download)",
     "style-board thumbnail downloads (a small thread pool while a style board you opened has no cached thumbnails)",
     "image readiness check (one short thread while the model list is read: it asks ComfyUI which nodes and files it has and waits at most 60 seconds)",
     "graphics memory release (one thread, started when Continuo sends work to ComfyUI: every 30 seconds it reads ComfyUI's queue and its newest history entry at the ComfyUI address in use; when nothing has run there for the minutes set under Free graphics memory after, default 10, it asks ComfyUI once to unload its models and free graphics memory, then ends; 0 minutes turns it off)",
