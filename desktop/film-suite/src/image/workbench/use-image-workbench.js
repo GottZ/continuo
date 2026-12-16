@@ -2,6 +2,7 @@ import { useImageTarget } from "./parts/use-image-target.js";
 import { useImageState } from "./parts/use-image-state.js";
 import { useImageGeneration } from "./parts/use-image-generation.js";
 import { useImageBridge } from "./parts/use-image-bridge.js";
+import { useEffect, useRef } from "../../shared/util/react.js";
 // Migrated declarations: original text and comments preserved.
 
 
@@ -50,7 +51,18 @@ function useImageWorkbench(options = {}) {
     get options() { return options }, get stopFollowing() { return stopFollowing }
   });
 
-  const imageTarget = useImageTarget(modelCatalog, profile, ownerScope);
+  // The first key, click or typed text in Image ends the default model's fallback choice (use-image-target.js). A ref,
+  // not state: a render in the middle of the typing event would reset the controlled prompt field.
+  const touchedRef = useRef(false);
+  useEffect(() => {
+    const root = rootRef && rootRef.current;
+    if (touchedRef.current || !root) return undefined;
+    const mark = () => { touchedRef.current = true; };
+    const events = ['pointerdown', 'keydown', 'input'];
+    for (const name of events) root.addEventListener(name, mark, true);
+    return () => { for (const name of events) root.removeEventListener(name, mark, true); };
+  });
+  const imageTarget = useImageTarget(modelCatalog, profile, ownerScope, touchedRef);
 
   // The picture is read once per run and kept in memory as a data URL: the
   // renderer never learns where the file lives, only the bytes of a run it

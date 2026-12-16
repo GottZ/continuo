@@ -6,7 +6,7 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "8fd9e84cc92b1da03fa840ff9248b631c6cb9bded5a47652a3e5648241b295ed"
+      "sha256": "90c1a98e931abc5ead07ca5444be3ee92151ae87d0fcf3955fb13ddc6abc11f5"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
@@ -898,7 +898,7 @@
         "__init__.py": "becd3557b99010a3a1e76cea6ebe15ba40d391888ae8be7cc29f5eb0d47dd3fc",
         "approved_roots.py": "df11c4965ea29be428e242d2b914a2bb03df9e4b2119e4c974aa9dfdf5209a57",
         "image_core/__init__.py": "791054902bd0b83a591eea83556a9f49a4f2db1d9264fb0a3685b8368ef7a388",
-        "image_core/caller_scope.py": "41ce4baf6c91cd1ab3b6eaea7c70f8a5afda59c530f01c2c5ed748978e5441d9",
+        "image_core/caller_scope.py": "5587e0f609d9d871dfb4068cbd2c255ae10000c61682ee216e01a1eb21e37384",
         "image_core/composition_root.py": "8234f6c0088b8d373ff5c8e1005a6f5e98737af96632b630fe5c16e1759e762c",
         "image_core/film_adoption.py": "485d32ecd3e2c29341681cb102d64a5a66ce2761f8e98312aeaf9d7bebe8f95e",
         "image_core/film_binding_contract.py": "bcb1f5df2008ebcaaa2392d18d911966791c62a0c91e5f810a98f1f7773a6613",
