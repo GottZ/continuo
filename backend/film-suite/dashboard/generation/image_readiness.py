@@ -112,6 +112,14 @@ async def _infos(client: Any, engine: Mapping[str, Any], classes: list[str], cac
     return out
 
 
+def forget(address: str | None = None) -> None:
+    """Drop the kept answers of the engine at ``address`` (``host:port``; every engine's when None): a model file just
+    arrived there, so the next read asks it again. Another engine's answers stay."""
+    with _LOCK:
+        for key in [key for key in _CACHE if address is None or key[0] == address]:
+            del _CACHE[key]
+
+
 def _unreachable(target_id: str, provider_id: str) -> dict[str, Any]:
     engine = comfy_endpoint.engine_state(answered=False)
     return {"schema": SCHEMA, "target_id": target_id, "provider_id": provider_id, "state": "unreachable", "ready": False,

@@ -13,6 +13,7 @@ import { IMAGE_MODEL_FALLBACK, IMAGE_PRESET_IDS, imageFamilyRows, imageFileRoleL
 import { loraShortName } from "../vary/vary-max-cells.js";
 import { imageGroupedOptions, imageProviderGroup } from "../model/provider-group.js";
 import { imageModelRecents, imagePickFamily, onOpenModelPicker } from "../panel/model-bridge.js";
+import { ModelDownloadButton, ModelDownloadDialog, familyDownload, useModelDownloads } from "./model-download.js";
 import { cn } from "@hermes/plugin-sdk";
 import { jsx, jsxs } from "react/jsx-runtime";
 
@@ -31,6 +32,10 @@ function FimModelHeader({ modelCatalog, state, profile, onPreset, onRecheck, spe
   const [showUnavailable, setShowUnavailable] = useState(false)
   const [recents, setRecents] = useState(imageModelRecents)
   const rootRef = useRef(null)
+  // A model the engine cannot run for want of files: its row offers Download (model-download.js); a file that arrived
+  // makes the picker read the catalog and the engine's file lists again.
+  const downloads = useModelDownloads(() => { if (onRecheck) onRecheck(); if (onLoadFiles) onLoadFiles(true) })
+  const [downloading, setDownloading] = useState('')
   const selected = imageTarget?.descriptor ? imageTarget.variant : null
   const selectedFamily = selected ? modelCatalog.families.find(f => f.id === imageTarget.familyId) : null
   const view = selected ? { familyLabel: selectedFamily.label, presetLabel: selected.label, fileName: imageModelFileName((Object.values(selected.files)[0] || [])[0]?.name || ''), files: Object.entries(selected.files).map(([role, items]) => ({ role, items })), health: { state: imageTarget.health?.state || 'loading', text: imageTarget.health?.state === 'ready_static' ? 'Static checks ready' : imageTarget.health?.state || 'Checking…', title: selected.evidence?.reason || 'Static checks do not prove inference' }, fromLayer: true } : imageModelView(modelCatalog, state, profile)
@@ -55,6 +60,7 @@ function FimModelHeader({ modelCatalog, state, profile, onPreset, onRecheck, spe
   }, [open])
   useEffect(() => { if (open === 'files' && specV2 && onLoadFiles && !liveFiles) onLoadFiles(false) }, [open, Boolean(specV2)])
   useEffect(() => onOpenModelPicker(() => { setRecents(imageModelRecents()); setOpen('family') }), []) // w27-model: Ctrl+K Choose model…
+  useEffect(() => { if (open === 'family' && showUnavailable) void downloads.loadPlan() }, [open, showUnavailable])
   const presetLabel = id => {
     const variant = imageModelVariant(modelCatalog, IMAGE_PRESENTATION.family.id, id)
     const preset = variant ? variant.presets.find(item => item.id === id) || variant.presets[0] : null
@@ -74,7 +80,12 @@ function FimModelHeader({ modelCatalog, state, profile, onPreset, onRecheck, spe
   const runnable = rows.filter(row => row.runnable && hit(row)).sort((a, b) => rank(a) - rank(b))
   const unavailable = rows.filter(row => !row.runnable && hit(row))
   const missingList = [...new Set(rows.flatMap(row => row.missing))]
-  const option = row => jsxs('button', {
+  const option = row => {
+    const button = familyOption(row)
+    const info = row.runnable ? null : familyDownload(downloads, row.id)
+    return info ? jsxs('div', { className: 'fim-model-row', 'data-family': row.id, children: [button, jsx(ModelDownloadButton, { info, familyLabel: row.label, onOpen: () => setDownloading(row.id) }, 'dl')] }, row.id) : button
+  }
+  const familyOption = row => jsxs('button', {
     type: 'button', role: 'option', className: 'fim-model-opt', 'data-testid': 'fim-family-option', 'data-family': row.id, 'data-runnable': row.runnable ? 'true' : 'false',
     'aria-selected': row.id === currentFamily, 'aria-pressed': row.id === currentFamily, disabled: !row.runnable,
     title: row.runnable ? `${row.label} · ${row.variants}${row.note ? ` · ${row.note}` : ''}${row.missing.length ? ` · missing: ${row.missing.join(', ')}` : ''}` : `${row.label} cannot be picked: ${row.reason}${row.missing.length && !row.reason.startsWith('Missing model files') ? ` · Missing: ${row.missing.join(', ')}` : ''}`, 'data-reason': row.runnable ? undefined : row.reason,
@@ -126,6 +137,7 @@ function FimModelHeader({ modelCatalog, state, profile, onPreset, onRecheck, spe
           ] }, 'offb') : null
         ] }, 'fam-panel')
       : null,
+    downloading ? jsx(ModelDownloadDialog, { familyId: downloading, familyLabel: (rows.find(row => row.id === downloading) || {}).label || downloading, downloads, onClose: () => setDownloading('') }, 'dl-dialog') : null,
     open === 'files' && specV2 && onChooseFile
       ? jsxs('div', { className: 'fim-model-panel', 'data-testid': 'fim-model-files', 'data-mode': 'choose', 'data-live': liveFiles ? liveFiles.state || 'loading' : 'off', children: [
           jsxs('div', { className: 'fim-model-ftools', children: [

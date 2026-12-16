@@ -1,0 +1,719 @@
+"""Loading a model's missing files from the Image picker when ComfyUI runs on this computer.
+
+Continuo fetches each file itself: only from its pinned address in workflows/model-sources.json, into ComfyUI's models
+folder (subfolders included), never under the final name before the size and sha256 on record are matched, never over
+a file that is there, resumed after an interruption. The page names a family and file keys, never an address; an
+agent call never starts a download.
+
+The routes and the download line run for real against a temporary models folder. The engine is a stand-in that lists
+that folder as ComfyUI does (GET /experiment/models/<folder>); Hugging Face is a stand-in opener that serves made-up
+bytes for the pinned addresses, with Range, redirects and failures where a test asks for them. The real model catalog
+and model-sources file are used; only the size and sha256 of the files under test are replaced by the made-up bytes.
+"""
+from __future__ import annotations
+
+import asyncio
+import copy
+import hashlib
+import io
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from collections import namedtuple
+from pathlib import Path
+from unittest import mock
+
+import httpx
+from fastapi import FastAPI
+
+from tests.backend.helpers import load_repository_plugin_api
+
+HERE = "http://127.0.0.1:8188"
+ELSEWHERE = "http://192.0.2.10:8188"
+ANIMA = ["diffusion_models/anima-turbo-v1.1.safetensors", "text_encoders/qwen_3_06b_base.safetensors", "vae/qwen_image_vae.safetensors"]
+KREA_EDIT_LORA = "loras/krea2/krea2_general_edit_v2.safetensors"
+GATED = "text_encoders/qwen3.5_9b_flux3_prompt_upsampler_int8_convrot.safetensors"
+REAL_SOURCES = json.loads((Path(__file__).resolve().parents[2] / "workflows" / "model-sources.json").read_text(encoding="utf-8"))
+PART = ".continuo-part"
+LOADERS = {"UNETLoader": ("unet_name", "diffusion_models"), "CLIPLoader": ("clip_name", "text_encoders"),
+           "VAELoader": ("vae_name", "vae"), "LoraLoader": ("lora_name", "loras")}
+
+
+def made_up(key: str, size: int = 300_000) -> bytes:
+    seed = hashlib.sha256(key.encode()).digest()
+    return (seed * (size // len(seed) + 1))[:size]
+
+
+class FakeHub:
+    """Hugging Face as the download sees it: the pinned address answers with the file's bytes (Range honoured unless
+    told otherwise); a test can hold a download half-way, change the bytes, or answer with an error."""
+
+    def __init__(self) -> None:
+        self.content: dict[str, bytes] = {}
+        self.requests: list[dict] = []
+        self.ignore_range = False
+        self.status: dict[str, int] = {}
+        self.final_url: dict[str, str] = {}
+        self.hold_after: int | None = None
+        self.held = threading.Event()
+        self.release = threading.Event()
+
+    def open(self, request: urllib.request.Request, timeout: float | None = None):
+        url = request.full_url
+        headers = {k.lower(): v for k, v in request.header_items()}
+        self.requests.append({"url": url, "range": headers.get("range")})
+        if url in self.status:
+            raise urllib.error.HTTPError(url, self.status[url], "refused", {}, io.BytesIO(b""))
+        data = self.content[url]
+        start = 0
+        status = 200
+        if headers.get("range") and not self.ignore_range:
+            start = int(headers["range"].split("=")[1].rstrip("-"))
+            status = 206
+        return FakeResponse(data[start:], status, self.final_url.get(url, url.replace("huggingface.co", "cas-bridge.xethub.hf.co")), self)
+
+
+class FakeResponse:
+    def __init__(self, data: bytes, status: int, url: str, hub: FakeHub) -> None:
+        self.data, self.status, self.url, self.hub, self.sent = data, status, url, hub, 0
+
+    def read1(self, size: int = -1) -> bytes:
+        """What has arrived, up to 64 KiB (a socket's worth), as http.client's read1 gives it."""
+        if self.hub.hold_after is not None and self.sent >= self.hub.hold_after:
+            self.hub.held.set()
+            self.hub.release.wait(10)
+            self.hub.hold_after = None
+        size = min(size if size > 0 else len(self.data), 65536)
+        chunk = self.data[self.sent:self.sent + size]
+        self.sent += len(chunk)
+        return chunk
+
+    def read(self, size: int = -1) -> bytes:
+        """As http.client's read: blocks until ``size`` bytes or the end, so a large block hides the progress."""
+        out = b""
+        while (size < 0 or len(out) < size) and (chunk := self.read1(size - len(out) if size > 0 else -1)):
+            out += chunk
+        return out
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class FakeEngine:
+    """ComfyUI on this computer as far as the routes see it: it lists the models folder (names with subfolders, sizes),
+    answers /object_info and /system_stats."""
+
+    def __init__(self, api, models: Path) -> None:
+        self.api, self.models = api, models
+        self.reachable = True
+        self.absent_classes: set[str] = set()
+
+    def error(self, status: int | None):
+        cls = self.api._comfy_client_module.ComfyClientError
+        return cls("ComfyUI HTTP %s" % status if status else "ComfyUI unreachable", reason_code="unreachable", http_status=status)
+
+    def install(self, test: unittest.TestCase) -> None:
+        engine = self
+        client = self.api._comfy_client_module.ComfyUIClient
+
+        def listed(folder):
+            root = engine.models / folder
+            return [{"name": p.relative_to(root).as_posix(), "pathIndex": 0, "size": p.stat().st_size}
+                    for p in sorted(root.rglob("*")) if p.is_file() and p.suffix in (".safetensors", ".sft", ".gguf", ".pth", ".bin")]
+
+        async def system_stats(_self):
+            if not engine.reachable:
+                raise engine.error(None)
+            return {"system": {"comfyui_version": "0.45.1"}, "devices": []}
+
+        async def object_info(_self, class_type):
+            if not engine.reachable:
+                raise engine.error(None)
+            if class_type in engine.absent_classes:
+                return {}
+            if class_type in LOADERS:  # a loader's options are the files of its folder, as ComfyUI lists them
+                field, folder = LOADERS[class_type]
+                return {class_type: {"input": {"required": {field: [[row["name"] for row in listed(folder)], {}]}}, "output": []}}
+            return {class_type: {"input": {"required": {}}, "output": []}}
+
+        async def model_files(_self, folder):
+            if not engine.reachable:
+                raise engine.error(None)
+            return listed(folder)
+
+        async def models(_self, folder):
+            if not engine.reachable:
+                raise engine.error(None)
+            return [row["name"] for row in listed(folder)]
+
+        for name, fn in (("system_stats", system_stats), ("object_info", object_info), ("model_files", model_files), ("models", models)):
+            patch = mock.patch.object(client, name, fn, create=True)
+            patch.start()
+            test.addCleanup(patch.stop)
+
+
+class ModelDownloadTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.api = load_repository_plugin_api()
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.models = self.tmp / "models"
+        for folder in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
+            (self.models / folder).mkdir(parents=True)
+        self.sources = copy.deepcopy(REAL_SOURCES)
+        self.hub = FakeHub()
+        for key in [*ANIMA, KREA_EDIT_LORA, GATED]:
+            self.serve(key)
+        sources_path = self.tmp / "model-sources.json"
+        sources_path.write_text(json.dumps(self.sources), encoding="utf-8")
+        self.state = self.tmp / "model-downloads.json"
+        patches = [mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": HERE, "FILM_SUITE_COMFY_MODELS": str(self.models)}),
+                   mock.patch.object(self.api, "_MODEL_SOURCES_PATH", sources_path),
+                   mock.patch.object(self.api, "_model_download_state_path", return_value=self.state),
+                   mock.patch.object(self.api._dl_fetch, "opener", return_value=self.hub)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        readiness = self.api._image_readiness_module()
+        readiness._CACHE.clear()
+        self.addCleanup(readiness._CACHE.clear)
+        self.addCleanup(self.settle)
+        self.addCleanup(self.drop_engine_lists)
+        self.engine = FakeEngine(self.api, self.models)
+        self.engine.install(self)
+        # Anima's VAE is shared with other families: it is on the engine, the other two files are not.
+        self.place(ANIMA[2])
+        self.app = FastAPI()
+        self.app.include_router(self.api.router)
+
+    def drop_engine_lists(self) -> None:
+        self.api._image_engine_lists_drop(self.api._IMAGE_ENGINE_LISTS_FROM["origin"])
+        self.api._IMAGE_ENGINE_LISTS_FROM["origin"] = None
+
+    def serve(self, key: str, size: int = 300_000) -> bytes:
+        data = made_up(key, size)
+        entry = self.sources["models"][key]
+        entry.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+        self.hub.content[entry["url"]] = data
+        return data
+
+    def place(self, key: str, data: bytes | None = None) -> Path:
+        entry = self.sources["models"][key]
+        path = self.models / entry["folder"] / entry["name"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self.hub.content[entry["url"]] if data is None else data)
+        return path
+
+    def dest(self, key: str) -> Path:
+        entry = self.sources["models"][key]
+        return self.models / entry["folder"] / entry["name"]
+
+    def settle(self) -> None:
+        self.hub.release.set()
+        deadline = time.time() + 20
+        while self.api._DL_LINE["thread"] is not None and time.time() < deadline:
+            time.sleep(0.02)
+        self.api._DL_LINE["waiting"].clear()
+
+    def call(self, method: str, path: str, body: dict | None = None, params: dict | None = None) -> httpx.Response:
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://t", timeout=60) as c:
+                return await c.request(method, path, json=body, params=params)
+        return asyncio.run(run())
+
+    def plan(self) -> dict:
+        response = self.call("GET", "/models/download", params={"plan": "1"})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def start(self, family: str, files: list[str]) -> httpx.Response:
+        return self.call("POST", "/models/download/start", {"family": family, "files": files})
+
+    def finish(self, timeout: float = 20) -> dict:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            tasks = self.call("GET", "/models/download").json()["tasks"]
+            if not any(task["state"] in ("waiting", "running") for task in tasks.values()):
+                return tasks
+            time.sleep(0.05)
+        self.fail("the downloads did not end")
+
+    # --- what the page is told -----------------------------------------------------------------------------------
+    def test_the_plan_names_each_missing_file_with_size_licence_and_this_computer(self) -> None:
+        answer = self.plan()
+        self.assertEqual((answer["engine"]["on"], answer["check"]), ("this computer", "sha256"))
+        self.assertEqual(answer["families"]["anima"]["missing"], ANIMA[:2])
+        for key in ANIMA[:2]:
+            row, entry = answer["files"][key], self.sources["models"][key]
+            self.assertEqual((row["name"], row["folder"], row["bytes"], row["license"], row["state"], row["can"], row["why"]),
+                             (entry["name"], entry["folder"], entry["bytes"], entry["license"], "missing", True, None))
+            self.assertNotIn("url", row)  # the page never gets an address it could send back
+
+    def test_a_subfolder_file_can_be_loaded_and_a_gated_file_stays_by_hand(self) -> None:
+        answer = self.plan()
+        self.assertTrue(answer["files"][KREA_EDIT_LORA]["can"], answer["files"][KREA_EDIT_LORA])
+        gated = answer["files"][GATED]
+        self.assertEqual((gated["can"], gated["why"]["code"]), (False, "gated"))
+        self.assertEqual(gated["url"], self.sources["models"][GATED]["url"])  # by hand: the pinned address to copy
+        response = self.start("flux3_klein", [GATED])
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["started"], [])
+        self.assertEqual(self.hub.requests, [])
+
+    def test_the_node_classes_the_engine_still_lacks_are_named(self) -> None:
+        self.engine.absent_classes = {"Krea2EditGroundedEncode"}
+        self.assertIn("Krea2EditGroundedEncode", self.plan()["families"]["krea2"]["nodes_missing"])
+
+    # --- loading -------------------------------------------------------------------------------------------------
+    def test_all_missing_files_arrive_checked_and_the_model_is_no_longer_missing(self) -> None:
+        response = self.start("anima", ANIMA[:2])
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["started"], ANIMA[:2])
+        tasks = self.finish()
+        for key in ANIMA[:2]:
+            self.assertEqual((tasks[key]["state"], tasks[key]["checked"]), ("done", "sha256"), tasks[key])
+            entry = self.sources["models"][key]
+            self.assertEqual(self.dest(key).read_bytes(), self.hub.content[entry["url"]])
+            self.assertFalse(Path(str(self.dest(key)) + PART).exists())
+        self.assertEqual([r["url"] for r in self.hub.requests], [self.sources["models"][k]["url"] for k in ANIMA[:2]])
+        self.assertNotIn("anima", self.plan()["families"])
+
+    def test_one_file_can_be_loaded_on_its_own(self) -> None:
+        self.assertEqual(self.start("anima", [ANIMA[1]]).json()["started"], [ANIMA[1]])
+        self.finish()
+        self.assertTrue(self.dest(ANIMA[1]).is_file())
+        self.assertFalse(self.dest(ANIMA[0]).exists())
+        self.assertEqual(self.plan()["families"]["anima"]["missing"], [ANIMA[0]])
+
+    def test_a_file_lands_in_its_subfolder(self) -> None:
+        self.start("krea2", [KREA_EDIT_LORA])
+        tasks = self.finish()
+        self.assertEqual(tasks[KREA_EDIT_LORA]["state"], "done", tasks[KREA_EDIT_LORA])
+        self.assertTrue((self.models / "loras" / "krea2" / "krea2_general_edit_v2.safetensors").is_file())
+
+    def test_nothing_is_under_the_final_name_while_it_loads(self) -> None:
+        self.hub.hold_after = 131072
+        self.start("anima", [ANIMA[0]])
+        self.assertTrue(self.hub.held.wait(10))
+        self.assertFalse(self.dest(ANIMA[0]).exists())
+        self.assertTrue(Path(str(self.dest(ANIMA[0])) + PART).is_file())
+        running = self.call("GET", "/models/download").json()["tasks"][ANIMA[0]]
+        self.assertEqual(running["state"], "running")
+        self.assertGreaterEqual(running["done_bytes"], 131072)
+        self.assertNotIn("dest", running)  # no path of this computer goes to the page
+        self.hub.release.set()
+        self.assertEqual(self.finish()[ANIMA[0]]["state"], "done")
+
+    def test_a_file_whose_sha256_differs_is_never_put_in_place(self) -> None:
+        url = self.sources["models"][ANIMA[0]]["url"]
+        self.hub.content[url] = bytes(reversed(self.hub.content[url]))  # same size, other bytes
+        self.start("anima", [ANIMA[0]])
+        task = self.finish()[ANIMA[0]]
+        self.assertEqual((task["state"], task["code"]), ("failed", "sha256"), task)
+        self.assertIn("sha256", task["reason"])
+        self.assertFalse(self.dest(ANIMA[0]).exists())
+        self.assertFalse(Path(str(self.dest(ANIMA[0])) + PART).exists())
+
+    def test_another_file_of_that_name_is_never_replaced(self) -> None:
+        path = self.place(ANIMA[0], b"not the pinned file")
+        row = self.plan()["files"][ANIMA[0]]
+        self.assertEqual((row["state"], row["can"], row["why"]["code"]), ("different", False, "different"))
+        self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [])
+        time.sleep(0.2)
+        self.assertEqual(path.read_bytes(), b"not the pinned file")
+        self.assertEqual(self.hub.requests, [])
+
+    def test_a_file_that_appears_while_loading_is_kept_and_the_download_says_so(self) -> None:
+        self.hub.hold_after = 131072
+        self.start("anima", [ANIMA[0]])
+        self.assertTrue(self.hub.held.wait(10))
+        self.dest(ANIMA[0]).write_bytes(b"put there by hand")
+        self.hub.release.set()
+        task = self.finish()[ANIMA[0]]
+        self.assertEqual((task["state"], task["code"]), ("failed", "exists"), task)
+        self.assertEqual(self.dest(ANIMA[0]).read_bytes(), b"put there by hand")
+
+    def test_an_interrupted_file_goes_on_from_its_part(self) -> None:
+        data = self.hub.content[self.sources["models"][ANIMA[0]]["url"]]
+        part = Path(str(self.dest(ANIMA[0])) + PART)
+        part.write_bytes(data[:100_000])
+        self.assertEqual(self.plan()["files"][ANIMA[0]]["part_bytes"], 100_000)
+        self.start("anima", [ANIMA[0]])
+        self.assertEqual(self.finish()[ANIMA[0]]["state"], "done")
+        self.assertEqual(self.hub.requests[-1]["range"], "bytes=100000-")
+        self.assertEqual(self.dest(ANIMA[0]).read_bytes(), data)
+
+    def test_a_server_that_ignores_the_range_starts_the_part_over(self) -> None:
+        data = self.hub.content[self.sources["models"][ANIMA[0]]["url"]]
+        Path(str(self.dest(ANIMA[0])) + PART).write_bytes(b"x" * 1000)
+        self.hub.ignore_range = True
+        self.start("anima", [ANIMA[0]])
+        self.assertEqual(self.finish()[ANIMA[0]]["state"], "done")
+        self.assertEqual(self.dest(ANIMA[0]).read_bytes(), data)
+
+    def test_stop_keeps_what_arrived_and_resume_goes_on_from_there(self) -> None:
+        self.hub.hold_after = 131072
+        self.start("anima", [ANIMA[0]])
+        self.assertTrue(self.hub.held.wait(10))
+        stop = self.call("POST", "/models/download/stop", {"files": [ANIMA[0]]})
+        self.assertEqual(stop.status_code, 200, stop.text)
+        self.hub.release.set()
+        task = self.finish()[ANIMA[0]]
+        self.assertEqual(task["state"], "stopped", task)
+        self.assertFalse(self.dest(ANIMA[0]).exists())
+        kept = Path(str(self.dest(ANIMA[0])) + PART).stat().st_size
+        self.assertGreater(kept, 0)
+        self.assertEqual(task["done_bytes"], kept)
+        self.start("anima", [ANIMA[0]])
+        self.assertEqual(self.finish()[ANIMA[0]]["state"], "done")
+        self.assertEqual(self.hub.requests[-1]["range"], f"bytes={kept}-")
+
+    def test_a_waiting_file_leaves_the_line_on_stop(self) -> None:
+        self.hub.hold_after = 65536
+        self.start("anima", ANIMA[:2])
+        self.assertTrue(self.hub.held.wait(10))
+        self.call("POST", "/models/download/stop", {"files": [ANIMA[1]]})
+        self.hub.release.set()
+        tasks = self.finish()
+        self.assertEqual((tasks[ANIMA[0]]["state"], tasks[ANIMA[1]]["state"]), ("done", "stopped"))
+        self.assertEqual([r["url"] for r in self.hub.requests], [self.sources["models"][ANIMA[0]]["url"]])
+
+    def test_two_clicks_load_each_file_once(self) -> None:
+        self.hub.hold_after = 65536
+
+        async def both():
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://t", timeout=60) as c:
+                body = {"family": "anima", "files": ANIMA[:2]}
+                return await asyncio.gather(c.post("/models/download/start", json=body), c.post("/models/download/start", json=body))
+
+        first, second = asyncio.run(both())
+        self.assertEqual(sorted(first.json()["started"] + second.json()["started"]), sorted(ANIMA[:2]))
+        self.hub.release.set()
+        self.finish()
+        self.assertEqual(sorted(r["url"] for r in self.hub.requests), sorted(self.sources["models"][k]["url"] for k in ANIMA[:2]))
+
+    def test_refusals_of_hugging_face_are_plain_facts(self) -> None:
+        url0, url1 = (self.sources["models"][k]["url"] for k in ANIMA[:2])
+        self.hub.status.update({url0: 401, url1: 404})
+        self.start("anima", ANIMA[:2])
+        tasks = self.finish()
+        self.assertEqual((tasks[ANIMA[0]]["code"], tasks[ANIMA[1]]["code"]), ("refused", "gone"))
+        self.assertIn("HTTP 401", tasks[ANIMA[0]]["reason"])
+        self.assertFalse(any(self.dest(k).exists() for k in ANIMA[:2]))
+
+    def test_a_redirect_away_from_hugging_face_is_refused(self) -> None:
+        url = self.sources["models"][ANIMA[0]]["url"]
+        self.hub.final_url[url] = "https://files.example.net/blob"
+        self.start("anima", [ANIMA[0]])
+        task = self.finish()[ANIMA[0]]
+        self.assertEqual((task["state"], task["code"]), ("failed", "redirect"), task)
+        self.assertFalse(self.dest(ANIMA[0]).exists())
+        handler = self.api._dl_fetch._HostRedirects()
+        request = urllib.request.Request(url)
+        with self.assertRaises(self.api._dl_fetch.FetchError):
+            handler.redirect_request(request, None, 302, "Found", {}, "https://files.example.net/blob")
+        self.assertIsNotNone(handler.redirect_request(request, None, 302, "Found", {}, "https://cas-bridge.xethub.hf.co/x"))
+
+    def test_too_little_disk_space_is_said_before_any_byte(self) -> None:
+        usage = namedtuple("usage", "total used free")
+        with mock.patch.object(self.api._dl_fetch.shutil, "disk_usage", return_value=usage(10**12, 10**12, 1000)):
+            self.start("anima", [ANIMA[0]])
+            task = self.finish()[ANIMA[0]]
+        self.assertEqual((task["state"], task["code"]), ("failed", "disk_space"), task)
+        self.assertEqual(self.hub.requests, [])
+
+    def test_a_download_that_hermes_dropped_reads_as_stopped_with_what_is_on_disk(self) -> None:
+        part = Path(str(self.dest(ANIMA[0])) + PART)
+        part.write_bytes(b"x" * 4096)
+        engine = self.api._comfy_endpoint_module.comfy_label()
+        self.state.write_text(json.dumps({"schema": "studio.model-downloads/1", "engines": {engine: {ANIMA[0]: {
+            "state": "running", "bytes": 300_000, "done_bytes": 0, "family": "anima", "dest": str(self.dest(ANIMA[0]))}}}}), encoding="utf-8")
+        task = self.call("GET", "/models/download").json()["tasks"][ANIMA[0]]
+        self.assertEqual((task["state"], task["done_bytes"], task["code"]), ("stopped", 4096, "interrupted"))
+
+    def test_after_a_restart_of_hermes_the_file_goes_on_from_its_part(self) -> None:
+        data = self.hub.content[self.sources["models"][ANIMA[0]]["url"]]
+        Path(str(self.dest(ANIMA[0])) + PART).write_bytes(data[:70_000])
+        engine = self.api._comfy_endpoint_module.comfy_label()
+        self.state.write_text(json.dumps({"schema": "studio.model-downloads/1", "engines": {engine: {ANIMA[0]: {
+            "state": "running", "bytes": len(data), "done_bytes": 65536, "family": "anima", "dest": str(self.dest(ANIMA[0]))}}}}), encoding="utf-8")
+        self.assertEqual(self.call("GET", "/models/download").json()["tasks"][ANIMA[0]]["state"], "stopped")
+        self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [ANIMA[0]])
+        self.assertEqual(self.finish()[ANIMA[0]]["state"], "done")
+        self.assertEqual(self.hub.requests[-1]["range"], "bytes=70000-")
+        self.assertEqual(self.dest(ANIMA[0]).read_bytes(), data)
+
+    def test_a_part_name_another_program_holds_open_is_named_and_the_file_is_in_place(self) -> None:
+        real_unlink = os.unlink
+
+        def held(path, *args, **kwargs):
+            if str(path).endswith(PART):
+                raise PermissionError(13, "held open by another program")
+            return real_unlink(path, *args, **kwargs)
+
+        with mock.patch.object(self.api._dl_fetch.os, "unlink", held), mock.patch.object(self.api._dl_fetch, "LOCKED_PAUSE_S", 0):
+            self.start("anima", [ANIMA[0]])
+            task = self.finish()[ANIMA[0]]
+        self.assertEqual((task["state"], task["leftover"]), ("done", "anima-turbo-v1.1.safetensors" + PART), task)
+        self.assertTrue(self.dest(ANIMA[0]).is_file())
+
+    def test_a_loaded_file_that_was_deleted_since_can_be_loaded_again(self) -> None:
+        self.start("anima", [ANIMA[0]])
+        self.assertEqual(self.finish()[ANIMA[0]]["state"], "done")
+        self.dest(ANIMA[0]).unlink()  # moved away or deleted in the models folder
+        answer = self.plan()
+        self.assertEqual((answer["files"][ANIMA[0]]["state"], answer["files"][ANIMA[0]]["can"]), ("missing", True))
+        self.assertNotIn(ANIMA[0], answer["tasks"])  # "done" holds only while the file is there
+        self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [ANIMA[0]])
+        self.assertEqual(self.finish()[ANIMA[0]]["state"], "done")
+        self.assertTrue(self.dest(ANIMA[0]).is_file())
+        self.assertEqual(len(self.hub.requests), 2)
+
+    def test_a_state_file_that_cannot_be_written_stops_neither_the_download_nor_the_line(self) -> None:
+        real_write = self.api._dl_write
+
+        def refused_from_the_line(engines):
+            if threading.current_thread().name == "film-suite-model-download":
+                raise PermissionError(13, "the state file is held by another program")
+            return real_write(engines)
+
+        with mock.patch.object(self.api, "_dl_write", refused_from_the_line), mock.patch.object(self.api, "_DL_SAVE_EVERY_BYTES", 1):
+            self.start("anima", [ANIMA[0]])
+            task = self.finish()[ANIMA[0]]
+            self.assertEqual((task["state"], task["checked"]), ("done", "sha256"), task)
+            self.assertTrue(self.dest(ANIMA[0]).is_file())
+            deadline = time.time() + 10
+            while self.api._DL_LINE["thread"] is not None and time.time() < deadline:
+                time.sleep(0.02)
+            self.assertIsNone(self.api._DL_LINE["thread"])
+            self.assertIsNone(self.api._DL_LINE["current"])
+            # The line is free for the next file.
+            self.assertEqual(self.start("anima", [ANIMA[1]]).json()["started"], [ANIMA[1]])
+            self.assertEqual(self.finish()[ANIMA[1]]["state"], "done")
+        self.assertTrue(self.dest(ANIMA[1]).is_file())
+
+    def test_the_line_goes_on_when_recording_a_file_fails(self) -> None:
+        real_set = self.api._dl_set
+
+        def first_running_refused(engine_key, key, entry):
+            if threading.current_thread().name == "film-suite-model-download" and entry and entry.get("state") == "running" and key == ANIMA[0]:
+                raise OSError(28, "No space left on device")
+            return real_set(engine_key, key, entry)
+
+        with mock.patch.object(self.api, "_dl_set", first_running_refused):
+            self.start("anima", ANIMA[:2])
+            tasks = self.finish()
+        self.assertEqual((tasks[ANIMA[0]]["state"], tasks[ANIMA[1]]["state"]), ("done", "done"), tasks)
+        self.assertIsNone(self.api._DL_LINE["thread"])
+
+    def test_an_unexpected_error_after_one_file_does_not_hold_up_the_next(self) -> None:
+        calls = []
+
+        def forget_fails(*_args):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("an engine list cache that cannot be cleared")
+
+        with mock.patch.object(self.api, "_dl_forget_lists", forget_fails):
+            self.start("anima", ANIMA[:2])
+            tasks = self.finish()
+        self.assertEqual((tasks[ANIMA[0]]["state"], tasks[ANIMA[1]]["state"]), ("done", "done"), tasks)
+        self.assertTrue(self.dest(ANIMA[1]).is_file())
+
+    def test_a_loaded_model_counts_as_installed_at_once_not_after_the_kept_lists_expire(self) -> None:
+        name = "anima-turbo-v1.1.safetensors"
+        availability = self.api._image_model_availability()
+        self.assertNotIn(name, asyncio.run(self.api._image_live_model_files())["diffusion_model"])  # kept for 30 s
+        self.assertNotIn(name, availability.live_names("diffusion_models") or {"-"})
+        self.start("anima", [ANIMA[0]])
+        self.assertEqual(self.finish()[ANIMA[0]]["state"], "done")
+        # Every list kept from this engine goes together (caches and availability lists), so the next look reads it anew.
+        self.assertIsNone(self.api._IMAGE_MODEL_FILES_CACHE["lists"])
+        self.assertIsNone(availability.live_names("diffusion_models"))
+        self.assertIn(name, asyncio.run(self.api._image_live_model_files())["diffusion_model"])
+        self.assertIn(name, availability.live_names("diffusion_models"))
+
+    def test_a_switch_of_address_while_a_file_loads_keeps_the_lists_of_the_new_engine(self) -> None:
+        readiness = self.api._image_readiness_module()
+        self.hub.hold_after = 131072
+        self.start("anima", [ANIMA[0]])
+        self.assertTrue(self.hub.held.wait(10))
+        with mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": "http://127.0.0.1:8199"}):
+            asyncio.run(self.api._image_live_model_files())  # the new engine's lists, kept for its address
+            kept_from = self.api._IMAGE_ENGINE_LISTS_FROM["origin"]
+            now = time.monotonic()
+            readiness._CACHE[("127.0.0.1:8199", "0.45.1")] = (now, {"UNETLoader": {}})
+            readiness._CACHE[("127.0.0.1:8188", "0.45.1")] = (now, {"UNETLoader": {}})
+            self.hub.release.set()
+            deadline = time.time() + 20
+            while self.api._DL_LINE["thread"] is not None and time.time() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(self.dest(ANIMA[0]).is_file())  # the file arrived on the engine it was started for
+            self.assertEqual(self.api._IMAGE_ENGINE_LISTS_FROM["origin"], kept_from)
+            self.assertIsNotNone(self.api._IMAGE_MODEL_FILES_CACHE["lists"])
+            self.assertGreater(self.api._IMAGE_MODEL_FILES_CACHE["until"], time.monotonic())
+            self.assertIsNotNone(self.api._image_model_availability().live_names("diffusion_models"))
+            self.assertIn(("127.0.0.1:8199", "0.45.1"), readiness._CACHE)
+            self.assertNotIn(("127.0.0.1:8188", "0.45.1"), readiness._CACHE)
+
+    # --- who may start, and what the page may send ---------------------------------------------------------------
+    def test_an_agent_call_never_starts_a_download(self) -> None:
+        token = self.api._FILM_CALLER.set("hermes")
+        try:
+            response = self.start("anima", ANIMA[:2])
+        finally:
+            self.api._FILM_CALLER.reset(token)
+        self.assertEqual((response.status_code, response.json()["error"]["code"]), (403, "person_only"))
+        self.assertEqual(self.hub.requests, [])
+
+    def test_the_page_cannot_send_an_address_or_a_file_of_another_family(self) -> None:
+        sneaky = self.call("POST", "/models/download/start", {"family": "anima", "files": [ANIMA[0]], "url": "https://example.com/x"})
+        self.assertEqual((sneaky.status_code, sneaky.json()["error"]["code"]), (422, "invalid_request"))
+        other = self.start("anima", [KREA_EDIT_LORA])
+        self.assertEqual((other.status_code, other.json()["error"]["code"]), (422, "file_not_in_family"))
+        self.assertEqual(self.hub.requests, [])
+
+    def test_an_engine_on_another_computer_is_not_loaded_into_from_here(self) -> None:
+        with mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": ELSEWHERE}):
+            answer = self.plan()
+            row = answer["files"][ANIMA[0]]
+            self.assertEqual((answer["engine"]["on"], row["can"], row["why"]["code"]), ("192.0.2.10", False, "elsewhere"))
+            response = self.start("anima", ANIMA[:2])
+        self.assertEqual((response.status_code, response.json()["error"]["code"]), (409, "elsewhere"))
+        self.assertEqual(self.hub.requests, [])
+
+
+def load_model_fetch():
+    """generation/model_fetch.py on its own (stdlib only), as the route loads it: no plugin, no Hermes checkout."""
+    import importlib.util
+    path = Path(__file__).resolve().parents[2] / "backend" / "film-suite" / "dashboard" / "generation" / "model_fetch.py"
+    spec = importlib.util.spec_from_file_location("film_suite_model_fetch_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ModelFetchTests(unittest.TestCase):
+    """generation/model_fetch.py on its own, on every CI platform: Windows paths and locks, no hard links."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.fetch = load_model_fetch()
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.data = made_up("fetch", 200_000)
+        self.url = "https://huggingface.co/o/r/resolve/" + "c" * 40 + "/f.safetensors"
+        self.hub = FakeHub()
+        self.hub.content[self.url] = self.data
+
+    def run_fetch(self, dest: Path) -> bool:
+        return self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), open_url=self.hub.open)
+
+    def test_without_hard_links_the_file_is_put_in_place_through_a_name_of_its_own(self) -> None:
+        dest = self.dir / "sub" / "f.safetensors"
+        with mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")):
+            self.assertTrue(self.run_fetch(dest))
+        self.assertEqual(dest.read_bytes(), self.data)
+        self.assertEqual(sorted(p.name for p in dest.parent.iterdir()), ["f.safetensors"])
+
+    def test_without_hard_links_a_file_that_appeared_is_not_replaced(self) -> None:
+        dest = self.dir / "f.safetensors"
+        real_open = os.open
+
+        def late(path, flags, *args):
+            if str(path) == str(dest):
+                dest.write_bytes(b"theirs")
+            return real_open(path, flags, *args)
+
+        with mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")), mock.patch.object(self.fetch.os, "open", late):
+            with self.assertRaises(self.fetch.FetchError) as caught:
+                self.run_fetch(dest)
+        self.assertEqual(caught.exception.code, "exists")
+        self.assertEqual(dest.read_bytes(), b"theirs")
+
+    def test_a_rename_refused_for_a_moment_is_tried_again_on_windows(self) -> None:
+        calls = []
+
+        def flaky():
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError(13, "the process cannot access the file because it is being used by another process")
+
+        with mock.patch.object(self.fetch.os, "name", "nt"), mock.patch.object(self.fetch, "LOCKED_PAUSE_S", 0):
+            self.fetch._when_free(flaky)
+        self.assertEqual(len(calls), 3)
+        with mock.patch.object(self.fetch.os, "name", "posix"), self.assertRaises(PermissionError):
+            self.fetch._when_free(lambda: (_ for _ in ()).throw(PermissionError(13, "refused")))
+
+    def test_windows_paths_take_their_long_form(self) -> None:
+        from pathlib import PureWindowsPath
+        with mock.patch.object(self.fetch.os, "name", "nt"), mock.patch.object(self.fetch, "Path", PureWindowsPath):
+            self.assertEqual(str(self.fetch.long_path("C:\\Users\\artist\\ComfyUI\\models\\loras\\krea2\\x.safetensors")),
+                             "\\\\?\\C:\\Users\\artist\\ComfyUI\\models\\loras\\krea2\\x.safetensors")
+            self.assertEqual(str(self.fetch.long_path("\\\\nas\\share\\models\\x.safetensors")), "\\\\?\\UNC\\nas\\share\\models\\x.safetensors")
+            self.assertEqual(str(self.fetch.long_path("\\\\?\\C:\\m\\x.safetensors")), "\\\\?\\C:\\m\\x.safetensors")
+            part = self.fetch.part_path(self.fetch.long_path("C:\\m\\x.safetensors"))
+            self.assertEqual(str(part), "\\\\?\\C:\\m\\x.safetensors" + PART)
+        self.assertEqual(self.fetch.long_path("/srv/m/x.safetensors"), Path("/srv/m/x.safetensors"))
+
+    def test_a_folder_deeper_than_260_characters_works(self) -> None:
+        deep = self.dir
+        while len(str(deep)) < 280:
+            deep = deep / ("subfolder-of-a-deep-models-tree-" + "x" * 20)
+        dest = deep / "f.safetensors"
+        self.assertTrue(self.run_fetch(dest))
+        self.assertEqual(self.fetch.long_path(dest).read_bytes(), self.data)
+
+    def test_a_part_held_open_by_another_program_for_a_moment_is_still_put_in_place(self) -> None:
+        dest = self.dir / "f.safetensors"
+        real_link = os.link
+        released = threading.Event()
+
+        def link_then_hold(src, dst, *args, **kwargs):
+            real_link(src, dst, *args, **kwargs)
+            holder = open(src, "rb")  # on Windows this refuses the part's removal until it is closed
+            threading.Timer(0.6, lambda: (holder.close(), released.set())).start()
+
+        with mock.patch.object(self.fetch.os, "link", link_then_hold), mock.patch.object(self.fetch, "LOCKED_PAUSE_S", 0.1):
+            clean = self.run_fetch(dest)
+        released.wait(5)
+        self.assertTrue(clean)
+        self.assertEqual(dest.read_bytes(), self.data)
+        self.assertFalse(self.fetch.part_path(dest).exists())
+
+    def test_stop_holds_while_a_part_is_read_back(self) -> None:
+        dest = self.dir / "f.safetensors"
+        self.fetch.part_path(dest).write_bytes(self.data[:150_000])
+        stop = threading.Event()
+        stop.set()
+        with self.assertRaises(self.fetch.Stopped):
+            self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), stop=stop, open_url=self.hub.open)
+        self.assertEqual(self.hub.requests, [])
+        self.assertEqual(self.fetch.part_path(dest).stat().st_size, 150_000)
+
+    def test_only_a_pinned_hugging_face_address_is_fetched(self) -> None:
+        for url in ("https://huggingface.co/o/r/resolve/main/f.safetensors", "http://huggingface.co/o/r/resolve/" + "c" * 40 + "/f.safetensors",
+                    "https://example.com/o/r/resolve/" + "c" * 40 + "/f.safetensors"):
+            with self.assertRaises(self.fetch.FetchError) as caught:
+                self.fetch.fetch(url, self.dir / "f.safetensors", len(self.data), hashlib.sha256(self.data).hexdigest(), open_url=self.hub.open)
+            self.assertEqual(caught.exception.code, "no_source")
+        self.assertEqual(self.hub.requests, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

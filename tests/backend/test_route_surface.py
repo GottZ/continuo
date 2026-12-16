@@ -186,6 +186,9 @@ def test_route_surface_matches_c599f7f():
         # Control catalog (GEM-245, lane l130-catalog): studio.controls/1, every control value of Video, Image, Audio and
         # Cut with its graph input, route field and tool argument; agent tool continuo_controls. Read-only.
         ['POST', '/generation/controls'],
+        # Model downloads from the Image picker: what a family lacks and the downloads (read), start (a click on the page
+        # only, never an agent call) and stop; ComfyUI on this computer gets the files from Continuo itself.
+        ['GET', '/models/download'], ['POST', '/models/download/start'], ['POST', '/models/download/stop'],
     ]
     assert all(pair not in expected for pair in additions)
     assert actual == sorted(expected + additions)
@@ -1132,7 +1135,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # One mark for every kept engine list: -1 image/model_files_1.py _image_engine_lists_origin; +4 _IMAGE_ENGINE_LISTS_FROM,
     # _image_engine_lists_from, _image_engine_lists_kept, _image_engine_lists_local. 2105 -> 2108.
     # An engine that does not answer: +1 image/model_files_1.py _image_engine_lists_drop. 2108 -> 2109.
-    assert len(declarations) == 2109
+    # Model downloads: new generation/model_download_1.py (+37: the state file and the download line, the plan per family,
+    # the engine's lists, the three routes with their request models). 2109 -> 2146.
+    assert len(declarations) == 2146
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1610,8 +1615,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # bodies changed _image_engine_lists_from, _image_live_model_files, _image_engine_model_lists, _image_model_missing
     # (the read that failed drops its own lists) and image/loras_1.py _image_live_loras. 2108 -> 2109;
     # eada983b.. -> d39bfa22..
+    # Model downloads: new generation/model_download_1.py (GET /models/download, POST /models/download/start and
+    # /stop); no existing body changed. 2109 -> 2146; d39bfa22.. -> 8411c0c5..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'd39bfa228196a58c322cf7e3b45a1bc9d01f947bf602424c37297eeaaa3f888c'
+        '8411c0c55bd6e30a04dedcf40e0ac5b0829e072a9255544361e0e99dc72bf339'
     )
 
 

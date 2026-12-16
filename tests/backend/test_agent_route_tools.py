@@ -197,6 +197,11 @@ def test_all_mounted_routes_are_mapped_or_explicitly_non_agent(api):
         ("POST", "/music/range"): "One writer: Hermes sets IN–OUT with continuo_music_action set_selection; the Audio page stores it",
         ("POST", "/projects/previz/clip"): "Only the renderer has the rendered normal-pass frames (lane w20-plan2 guide seam, no UI)",
         ("POST", "/projects/subtitles/frame"): "Only the renderer shows a cue's picture over the viewer (lane w23-subs); Hermes reads the cues with continuo_subtitles_read",
+        # Model downloads: the Image picker's Download. Only a person's click starts one; the page reads its plan and
+        # progress and may stop it. Hermes reads the missing files with continuo_models_missing.
+        ("GET", "/models/download"): "Renderer reads the Download plan and progress of the Image picker; agents use continuo_models_missing",
+        ("POST", "/models/download/start"): "Only a person's click starts a model download",
+        ("POST", "/models/download/stop"): "Stops a download the person started in the Image picker",
     }
     mounted = {(method, route.path) for route in api.router.routes for method in route.methods}
     assert mapped.isdisjoint(exclusions)

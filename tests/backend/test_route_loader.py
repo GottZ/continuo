@@ -202,9 +202,14 @@ class TopLevelRouteLoaderTests(unittest.TestCase):
         # Model & capability layer (masterplan package 1): read-only catalog.
         self.assertIn(("/models/catalog", ("POST",)), routes)
         # lane w5-backend item 5 adds the read-only GET /models/missing; the model-choices read (MOD-059) adds the read-only
-        # POST /models/choices: the /models/ surface is exactly these three, each with its one method.
+        # POST /models/choices; the model downloads add GET /models/download and POST /models/download/start and /stop:
+        # the /models/ surface is exactly these six, each with its one method.
         self.assertEqual(sorted(path for path, _methods in routes if path.startswith("/models/")),
-                         ["/models/catalog", "/models/choices", "/models/missing"])
+                         ["/models/catalog", "/models/choices", "/models/download", "/models/download/start",
+                          "/models/download/stop", "/models/missing"])
+        self.assertIn(("/models/download/start", ("POST",)), routes)
+        self.assertEqual([type(route).__name__ for route in module.router.routes if route.path.startswith("/models/download")],
+                         ["ModelDownloadValidationRoute"] * 3)
         self.assertIn(("/models/choices", ("POST",)), routes)
         self.assertEqual([type(route).__name__ for route in module.router.routes if route.path == "/models/choices"],
                          ["ModelChoicesValidationRoute"])

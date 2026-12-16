@@ -1,0 +1,242 @@
+"""One pinned model file into a ComfyUI models folder on this computer.
+
+Used by the Image model picker's Download when ComfyUI runs on this computer. The file comes only from its pinned
+Hugging Face address in workflows/model-sources.json (``resolve/<40-hex commit>/...``); a redirect may only lead to
+Hugging Face's own file hosts. It is written to ``<name>.continuo-part`` beside the destination, never under the
+final name: an interrupted download leaves the part, and the next one asks only for the rest (HTTP Range). The file
+is put in place only when its size and its sha256 are the ones on record, and never over a file that is already
+there. Stdlib only, so the module is loaded on its own and needs no package.
+"""
+from __future__ import annotations
+
+import errno
+import hashlib
+import http.client
+import os
+import re
+import shutil
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Callable
+
+PART_SUFFIX = ".continuo-part"
+CHUNK_BYTES = 1 << 20
+SPARE_BYTES = 256 * 1024 * 1024  # free space kept beyond the file itself
+TIMEOUT_S = 60
+USER_AGENT = "continuo-model-download"
+HUB = "https://huggingface.co/"  # the only origin a pinned address may have
+PINNED = re.compile(re.escape(HUB) + r"[A-Za-z0-9][\w.\-]*/[\w.\-]+/resolve/[0-9a-f]{40}/[^?#\s]+")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+LOCKED_TRIES = 20  # Windows: a file a virus scanner or ComfyUI's folder scan holds open is retried this often
+LOCKED_PAUSE_S = 0.25
+
+
+class FetchError(Exception):
+    """A finite failure; ``code`` for the page's logic, ``text`` the fact the page shows."""
+
+    def __init__(self, code: str, text: str, *, part_kept: bool = False) -> None:
+        super().__init__(text)
+        self.code = code
+        self.text = text
+        self.part_kept = part_kept
+
+
+class Stopped(Exception):
+    """The person stopped the download; the part stays for the next one."""
+
+
+def gb(count: int) -> str:
+    return f"{count / 1e9:.1f} GB"
+
+
+def file_host_allowed(url: str) -> bool:
+    """Hugging Face itself or one of its file hosts (*.hf.co), over https."""
+    parts = urllib.parse.urlsplit(url)
+    host = (parts.hostname or "").lower()
+    return parts.scheme == "https" and (host == "huggingface.co" or host.endswith(".hf.co") or host.endswith(".huggingface.co"))
+
+
+class _HostRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001 - urllib's signature
+        target = urllib.parse.urljoin(req.full_url, newurl)
+        if not file_host_allowed(target):
+            host = urllib.parse.urlsplit(target).hostname or "an unknown host"
+            raise FetchError("redirect", f"Hugging Face sent the download on to {host}, which is not one of its file hosts")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_HostRedirects())
+
+
+def part_path(dest: Path) -> Path:
+    return dest.with_name(dest.name + PART_SUFFIX)
+
+
+def long_path(path: Path | str) -> Path:
+    """On Windows an absolute path in its long form (``\\\\?\\``), so a deep models folder plus a subfolder and the
+    part suffix still opens past 260 characters; elsewhere the path as it is."""
+    path = Path(path)
+    if os.name != "nt" or not path.is_absolute():
+        return path
+    text = str(path)
+    if text.startswith("\\\\?\\"):
+        return path
+    if text.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + text[2:])
+    return Path("\\\\?\\" + text)
+
+
+def _when_free(action: Callable[[], None]) -> None:
+    """Run a rename or delete; on Windows a file held open by another program refuses it for a moment, so retry."""
+    for attempt in range(LOCKED_TRIES):
+        try:
+            action()
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == LOCKED_TRIES - 1:
+                raise
+            time.sleep(LOCKED_PAUSE_S)
+
+
+def _http_failure(status: int) -> FetchError:
+    if status in (401, 403):
+        return FetchError("refused", f"Hugging Face refused the download (HTTP {status}): the file needs a sign-in or an accepted licence")
+    if status == 404:
+        return FetchError("gone", "Hugging Face no longer has the pinned file (HTTP 404)")
+    return FetchError("http", f"Hugging Face answered HTTP {status}", part_kept=True)
+
+
+def _publish(part: Path, dest: Path) -> bool:
+    """Put the checked part in place without ever replacing a file that is there. False when the part's own name
+    could not be removed afterwards (a hard link: the file is in place, the part's name stays beside it)."""
+    exists = FetchError("exists", "Another file of this name arrived in the folder meanwhile; it was left as it is")
+    try:
+        os.link(part, dest)
+    except FileExistsError as exc:
+        raise exists from exc
+    except OSError:
+        # A file system without hard links (FAT, exFAT, some shares): claim the name with an empty file of our own,
+        # then move the part onto it.
+        try:
+            fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError as exc:
+            raise exists from exc
+        os.close(fd)
+        try:
+            _when_free(lambda: os.replace(part, dest))  # win_io: exempt (a fresh model file of many GB: _when_free waits longer)
+        except OSError as exc:
+            os.unlink(dest)
+            raise FetchError("locked", "The checked file could not be put in place: another program holds it open",
+                             part_kept=True) from exc
+        return True
+    try:
+        _when_free(lambda: os.unlink(part))
+    except OSError:
+        return False
+    return True
+
+
+def fetch(url: str, dest: Path, size: int, sha256: str, *, stop: threading.Event | None = None,
+          progress: Callable[[int], None] | None = None, open_url: Callable | None = None) -> bool:
+    """Download ``url`` to ``dest``: resumed from its part, checked by size and sha256, put in place without replacing.
+
+    Returns False when the file is in place but its part's name stayed beside it. Raises FetchError with the fact, or
+    Stopped. ``open_url`` replaces the network opener (tests).
+    """
+    if not PINNED.fullmatch(url or ""):
+        raise FetchError("no_source", "No pinned download address is on record for this file")
+    if not isinstance(size, int) or size <= 0 or not SHA256.fullmatch(sha256 or ""):
+        raise FetchError("no_check", "No size and sha256 are on record, so the file could not be checked")
+    dest = long_path(dest)
+    part = part_path(dest)
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise FetchError("no_write", f"The folder {dest.parent.name} could not be created ({exc.strerror or 'refused'})") from exc
+    if dest.exists():
+        raise FetchError("exists", "A file of this name is already in the folder; it was left as it is")
+    have = part.stat().st_size if part.is_file() else 0
+    if have > size:
+        part.unlink()
+        have = 0
+    free = shutil.disk_usage(dest.parent).free
+    if free < size - have + SPARE_BYTES:
+        raise FetchError("disk_space", f"The disk has {gb(free)} free; this file needs {gb(size - have)} more", part_kept=bool(have))
+    digest = hashlib.sha256()
+    if have:
+        with part.open("rb") as handle:
+            for block in iter(lambda: handle.read(CHUNK_BYTES), b""):
+                if stop is not None and stop.is_set():
+                    raise Stopped()  # reading back a part of many GB takes a while; Stop holds here too
+                digest.update(block)
+    if progress:
+        progress(have)
+    if have < size:
+        headers = {"User-Agent": USER_AGENT}
+        if have:
+            headers["Range"] = f"bytes={have}-"
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            response = (open_url or opener().open)(request, timeout=TIMEOUT_S)
+        except FetchError as exc:
+            exc.part_kept = bool(have)
+            raise
+        except urllib.error.HTTPError as exc:
+            failure = _http_failure(exc.code)
+            failure.part_kept = bool(have)
+            raise failure from exc
+        except (OSError, http.client.HTTPException) as exc:
+            raise FetchError("connection", "The connection to Hugging Face could not be made", part_kept=bool(have)) from exc
+        with response:
+            status = getattr(response, "status", 200)
+            final = getattr(response, "url", None) or (response.geturl() if hasattr(response, "geturl") else url)
+            if not file_host_allowed(final):
+                raise FetchError("redirect", "The download came from a host that is not one of Hugging Face's", part_kept=bool(have))
+            if have and status != 206:
+                have = 0  # the server sends the whole file: start the part over
+                digest = hashlib.sha256()
+            # read1: whatever has arrived, up to a block, so progress and Stop follow a slow connection closely
+            read = getattr(response, "read1", None) or response.read
+            try:
+                with part.open("ab" if have else "wb") as out:
+                    while True:
+                        if stop is not None and stop.is_set():
+                            raise Stopped()
+                        try:
+                            block = read(CHUNK_BYTES)
+                        except (OSError, http.client.HTTPException) as exc:
+                            raise FetchError("connection", "The connection to Hugging Face broke off", part_kept=True) from exc
+                        if not block:
+                            break
+                        if have + len(block) > size:
+                            raise FetchError("size", f"Hugging Face sent more than the {size} bytes on record")
+                        out.write(block)
+                        digest.update(block)
+                        have += len(block)
+                        if progress:
+                            progress(have)
+                    out.flush()
+                    os.fsync(out.fileno())
+            except OSError as exc:
+                if exc.errno == errno.ENOSPC:
+                    raise FetchError("disk_full", "The disk is full", part_kept=True) from exc
+                raise FetchError("no_write", f"The file could not be written ({exc.strerror or 'refused'})", part_kept=True) from exc
+            except FetchError as exc:
+                if exc.code == "size":
+                    part.unlink(missing_ok=True)
+                raise
+    if have != size:
+        raise FetchError("short", f"The download ended at {have} of {size} bytes", part_kept=True)
+    if digest.hexdigest() != sha256:
+        try:
+            _when_free(lambda: part.unlink(missing_ok=True))
+        except OSError as exc:
+            raise FetchError("sha256", "The file's sha256 differs from the one on record; its part could not be removed: "
+                             "another program holds it open", part_kept=True) from exc
+        raise FetchError("sha256", "The file's sha256 differs from the one on record; the downloaded data was removed")
+    return _publish(part, dest)

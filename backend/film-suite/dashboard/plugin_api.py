@@ -220,6 +220,7 @@ _load_route_area("projects/review_1.py", globals())  # Take A/B review: comparis
 _load_route_area("projects/timeline_qc_1.py", globals())  # File QC of the written movie in Deliver (lane w5-review)
 _load_route_area("generation/job_authors_1.py", globals())  # who sent a job / wrote the shot: hermes | artist (lane w5-backend)
 _load_route_area("generation/model_sources_1.py", globals())  # GET /models/missing: model files a workflow needs here (lane w5-backend)
+_load_route_area("generation/model_download_1.py", globals())  # /models/download: load a model's missing files from the Image picker
 _load_route_area("generation/model_choices_1.py", globals())  # POST /models/choices: per role the files that fit, and why not (MOD-059)
 _load_route_area("music/song_map_1.py", globals())  # song map: one clock, measured tracks (lane w6-song)
 _load_route_area("music/range_1.py", globals())  # song IN-OUT stored per project (lane p12-aud)
