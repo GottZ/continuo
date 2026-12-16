@@ -6,7 +6,7 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "95f6dcb150465c1ee1a51f7a84194d8cb252d0e1b3246e0c0722b7e8678e2e0a"
+      "sha256": "a3a080c206d49e54af5e93c4da4bc7ce3ccd508c0d891b60a95ba1f655204edc"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
@@ -836,7 +836,7 @@
         "shared/responses_1.py": "bcece2933098d4da783302f1e60996e9f3548e11606a3010d85215ed6915df46",
         "shared/routers_1.py": "a64b6e67f956b2df203bfe03f0d6b28e3b51a86ee13224d3d1a43bbd7c377900",
         "shared/settings_1.py": "1a05ecadda0aab7c9d1c54e41381060b8cd698adba69332b60999be0a4531354",
-        "shared/suite_bridge.py": "2fe71105e7503d65138bdc51aa4332e90c52ada65f1c1e6538df17c754bcbe25",
+        "shared/suite_bridge.py": "540f5cc438492ecb001d1eedd5fc564bfa165e70cec73dcb5c6571e11b6f29a7",
         "shared/validation_1.py": "b6cf7e3ead6379cc1f9679ad192e3651822e138bab46d60105e8e9c617bb4ab3",
         "styles/README.md": "41b86a382d72a0a561c22a8195ff243afc1b2d77162086fbefc7cced7d3a0519",
         "styles/__init__.py": "17c9c7ede10a37a0c12b8ec64dc6206ff7800ac5b51b6008d7c7a057d2e8663b",
