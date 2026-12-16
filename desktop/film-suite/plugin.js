@@ -88486,13 +88486,44 @@ function captionPromptNote(grammar) {
   return grammar === "ideogram_json" ? "Reads JSON captions · plain words go out as a built caption" : "";
 }
 
+// desktop/film-suite/src/image/workbench/parts/image-fallback-target.js
+function imageFallbackTarget(modelCatalog) {
+  if (!modelCatalog || !Array.isArray(modelCatalog.families) || modelCatalog.engine?.reachable !== true) return null;
+  const byId2 = (id) => modelCatalog.families.find((f2) => f2.id === id);
+  if (byId2(IMAGE_PRESENTATION.family.id)?.variants.some(imageVariantRunnable)) return null;
+  const proven = (v) => v.evidence?.state === "rendered";
+  const picks = [];
+  for (const row2 of imageFamilyRows(modelCatalog)) {
+    const family = byId2(row2.id);
+    if (!row2.runnable || family.provider_group) continue;
+    const variants = family.variants.filter((v2) => v2.workflow && imageVariantRunnable(v2));
+    const creates = variants.filter((v2) => v2.workflow.capabilities?.create);
+    const pool = creates.length ? creates : variants;
+    const v = pool.find(proven) || pool[0];
+    if (v) picks.push({ familyId: row2.id, variantId: v.id, proven: proven(v) });
+  }
+  const pick = picks.find((p) => p.proven) || picks[0];
+  return pick ? { familyId: pick.familyId, variantId: pick.variantId } : null;
+}
+
 // desktop/film-suite/src/image/workbench/parts/use-image-target.js
-function useImageTarget(modelCatalog, profile, ownerScope) {
+function useImageTarget(modelCatalog, profile, ownerScope, touchedRef = null) {
   const [selection, setSelection] = useState(() => storageGet("filmSuite.image.target", null));
   const [drafts, setDrafts] = useState(() => storageGet("filmSuite.image.targetDrafts", {}));
-  const familyId = selection?.familyId || IMAGE_PRESENTATION.family.id;
+  const [fallback, setFallback] = useState(null);
+  const [firstProfile] = useState(profile);
+  useEffect(() => {
+    if (fallback !== null || selection) return;
+    if (!touchedRef || touchedRef.current || profile !== firstProfile || imageModelRecents()[0] === IMAGE_PRESENTATION.family.id) {
+      setFallback(false);
+      return;
+    }
+    if (modelCatalog) setFallback(imageFallbackTarget(modelCatalog) || false);
+  }, [modelCatalog, selection, fallback, profile]);
+  const chosen = selection || fallback || null;
+  const familyId = chosen?.familyId || IMAGE_PRESENTATION.family.id;
   const family = modelCatalog?.families.find((f2) => f2.id === familyId);
-  const variant2 = family?.variants.find((v) => v.id === (selection?.variantId || profile));
+  const variant2 = family?.variants.find((v) => v.id === (chosen?.variantId || profile));
   const descriptor = variant2?.workflow || null;
   const targetId = descriptor?.target_id || variant2?.suite_targets?.[0] || "";
   const draftKey2 = `${ownerScope}|${targetId}`;
@@ -88523,6 +88554,7 @@ function useImageTarget(modelCatalog, profile, ownerScope) {
     const next = v.workflow ? { familyId: familyId2, variantId: v.id } : null;
     storageSet("filmSuite.image.target", next);
     setSelection(next);
+    setFallback(false);
   };
   const references = (descriptor?.media_roles || []).flatMap((r) => media[r.id] || []);
   const run = descriptor?.run || null;
@@ -91140,7 +91172,20 @@ function useImageWorkbench(options = {}) {
       return stopFollowing;
     }
   });
-  const imageTarget = useImageTarget(modelCatalog, profile, ownerScope);
+  const touchedRef = useRef(false);
+  useEffect(() => {
+    const root = rootRef && rootRef.current;
+    if (touchedRef.current || !root) return void 0;
+    const mark = () => {
+      touchedRef.current = true;
+    };
+    const events = ["pointerdown", "keydown", "input"];
+    for (const name2 of events) root.addEventListener(name2, mark, true);
+    return () => {
+      for (const name2 of events) root.removeEventListener(name2, mark, true);
+    };
+  });
+  const imageTarget = useImageTarget(modelCatalog, profile, ownerScope, touchedRef);
   const {
     stopFollowing,
     submitGeneration,
