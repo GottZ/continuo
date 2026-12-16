@@ -8,6 +8,7 @@ import { shootDirtyTransitionGuard } from "../dirty-guard.js";
 import { nextContextEpoch } from "../epoch.js";
 import { usePluginEvent, usePollInterval } from "../../shared/api/plugin-events.js";
 import { rest } from "../../shared/api/runtime.js";
+import { onProjectReopenFailed } from "../../shared/api/project-reopen.js";
 import { $shootContext } from "../../shared/api/state.js";
 import { pickPaths } from "../../shared/util/paths/is-url.js";
 import { useEffect, useState } from "../../shared/util/react.js";
@@ -155,6 +156,15 @@ function loadRecent() {
       if (recentAgain && !recentTimer) { recentAgain = false; loadRecent() }
     })
 }
+
+// The project the page shows could not be opened again after its backend started again (project-reopen.js): the
+// page leaves it as a failed restore does, and Start names the reason beside the ways to open it again.
+onProjectReopenFailed((projectId, epoch, payload) => {
+  const shown = $shootContext.get()
+  if (!shown || !shown.project || shown.project.project_id !== projectId || (shown.contextEpoch || 0) !== epoch) return
+  failProjectLoad(payload)
+  loadRecent()
+})
 
 function startRestore() {
   if (restoreStarted) return

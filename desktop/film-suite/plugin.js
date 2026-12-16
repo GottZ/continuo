@@ -60604,6 +60604,96 @@ var nextContextEpoch = () => {
   return contextEpoch;
 };
 
+// desktop/film-suite/src/shared/api/project-reopen.js
+var NOT_OPEN = /* @__PURE__ */ new Set(["project_not_open", "image_film_unavailable", "project_unavailable"]);
+var PROJECT_ID = /^prj_[0-9a-f]{32}$/;
+var OWNER_PREFIX = "film_owner:";
+var OPENING_PATH = /^\/projects\/(?:open|open-recent|create)(?:[?#]|$)/;
+var REOPEN_SETTLE_MS = 1e4;
+var failedHandler = null;
+function onProjectReopenFailed(handler) {
+  failedHandler = typeof handler === "function" ? handler : null;
+}
+var projectOfScope = (value) => typeof value === "string" && value.startsWith(OWNER_PREFIX) ? value.slice(OWNER_PREFIX.length) : null;
+function requestedProject(path, options) {
+  const body2 = options && options.body && typeof options.body === "object" && !Array.isArray(options.body) ? options.body : {};
+  const named = [projectOfScope(body2.owner_scope), body2.project_id, body2.project_ref && body2.project_ref.project_id];
+  const query = String(path || "").split("?")[1];
+  if (query) {
+    const params = new URLSearchParams(query.split("#")[0]);
+    named.push(projectOfScope(params.get("scope")), projectOfScope(params.get("owner_scope")), params.get("project_id"));
+  }
+  const ids = named.filter((id) => typeof id === "string" && PROJECT_ID.test(id));
+  return ids.length && ids.every((id) => id === ids[0]) ? ids[0] : null;
+}
+function answerCode(outcome) {
+  if ("value" in outcome) {
+    const error = outcome.value && typeof outcome.value === "object" ? outcome.value.error : null;
+    return error && typeof error.code === "string" ? error.code : "";
+  }
+  const match = /^(\d{3}):\s*([\s\S]*)$/.exec(String(outcome.error && outcome.error.message || ""));
+  if (!match) return "";
+  try {
+    const body2 = JSON.parse(match[2]);
+    return body2 && body2.error && typeof body2.error.code === "string" ? body2.error.code : "";
+  } catch {
+    return "";
+  }
+}
+var deliver = (outcome) => "value" in outcome ? outcome.value : Promise.reject(outcome.error);
+var thrownStatus = (error) => Number((/^(\d{3}):/.exec(String(error && error.message || "")) || [])[1]) || 0;
+var imageDown = (payload) => Boolean(payload && payload.modules && payload.modules.image && payload.modules.image.state === "unavailable");
+function withProjectReopen(raw, shown) {
+  const opening = /* @__PURE__ */ new Map();
+  const openedAt = /* @__PURE__ */ new Map();
+  const failed2 = /* @__PURE__ */ new Set();
+  function reopen(projectId, epoch) {
+    const key = `${projectId}|${epoch}`;
+    if (opening.has(key)) return opening.get(key);
+    if (failed2.has(key)) return Promise.resolve(false);
+    if (Date.now() - (openedAt.get(key) || -Infinity) < REOPEN_SETTLE_MS) return Promise.resolve(true);
+    const run = Promise.resolve().then(() => raw("/projects/open-recent", { method: "POST", body: { project_id: projectId }, timeoutMs: 3e4 })).then((payload) => {
+      if (payload && payload.project && payload.project.project_id === projectId) {
+        if (imageDown(payload)) {
+          failed2.add(key);
+          return false;
+        }
+        openedAt.set(key, Date.now());
+        return true;
+      }
+      failed2.add(key);
+      if (failedHandler) failedHandler(projectId, epoch, payload || null);
+      return false;
+    }, (error) => {
+      failed2.add(key);
+      const status = thrownStatus(error);
+      if (failedHandler) failedHandler(projectId, epoch, status ? { error: { code: `http_${status}` } } : null);
+      return false;
+    }).finally(() => opening.delete(key));
+    opening.set(key, run);
+    return run;
+  }
+  const sameProject = (before, projectId) => {
+    const now = shown();
+    return Boolean(now && now.projectId === projectId && now.epoch === before.epoch);
+  };
+  return async function rest2(path, options) {
+    const projectId = OPENING_PATH.test(String(path || "")) ? null : requestedProject(path, options);
+    const before = projectId ? shown() : null;
+    if (!before || before.projectId !== projectId || before.imageDown) return raw(path, options);
+    let first;
+    try {
+      first = { value: await raw(path, options) };
+    } catch (error) {
+      first = { error };
+    }
+    if (!NOT_OPEN.has(answerCode(first)) || !sameProject(before, projectId)) return deliver(first);
+    const opened = await reopen(projectId, before.epoch);
+    if (!opened || !sameProject(before, projectId)) return deliver(first);
+    return raw(path, options);
+  };
+}
+
 // desktop/film-suite/src/project/session/project-session.js
 import { atom as atom8, useValue as useValue4 } from "@hermes/plugin-sdk";
 
@@ -60735,6 +60825,12 @@ function loadRecent() {
     }
   });
 }
+onProjectReopenFailed((projectId, epoch, payload) => {
+  const shown = $shootContext.get();
+  if (!shown || !shown.project || shown.project.project_id !== projectId || (shown.contextEpoch || 0) !== epoch) return;
+  failProjectLoad(payload);
+  loadRecent();
+});
 function startRestore() {
   if (restoreStarted) return;
   restoreStarted = true;
@@ -101078,14 +101174,14 @@ var REFERENCE_CSS = `
 .fmc-refopt:hover,.fmc-refopt[aria-selected=true]{background:var(--fw-hover)}
 .fmc-ref{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fw-fs);color:var(--ui-text-primary)}
 `;
-function projectOfScope(ownerScope) {
+function projectOfScope2(ownerScope) {
   const m = /^film_owner:(prj_[0-9a-f]{32})$/.exec(String(ownerScope || ""));
   return m ? { project_id: m[1] } : null;
 }
 function useItemMenuHost(ownerScope, onOpenLarge = null) {
   const [menu, setMenu] = useState(null);
   const [namer, setNamer] = useState(null);
-  const project = projectOfScope(ownerScope);
+  const project = projectOfScope2(ownerScope);
   const script = useProjectScript(project);
   useProjectReferences(project);
   const open = (event, item) => {
@@ -114970,12 +115066,12 @@ function useOwnDeliverStores() {
 function DeliverScope({ stores, children }) {
   return React7.createElement(deliverContext().Provider, { value: stores }, children);
 }
-function useDeliverPage(deliver, setDeliver, available) {
+function useDeliverPage(deliver2, setDeliver, available) {
   const { state: $deliverState2, request: $deliverRequest2 } = useDeliverStores();
   useEffect(() => {
     const now = $deliverState2.get();
-    if (now.open !== deliver || now.available !== available) $deliverState2.set({ open: deliver, available });
-  }, [deliver, available, $deliverState2]);
+    if (now.open !== deliver2 || now.available !== available) $deliverState2.set({ open: deliver2, available });
+  }, [deliver2, available, $deliverState2]);
   useEffect(() => {
     const apply = () => {
       const ask = $deliverRequest2.get();
@@ -116217,8 +116313,8 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
   const [inspOver, setInspOver] = useState(false);
   const [dragText, setDragText] = useState("");
   const [menu, setMenu] = useState(null);
-  const [deliver, setDeliver] = useState(false);
-  useDeliverPage(deliver, setDeliver, Boolean(model));
+  const [deliver2, setDeliver] = useState(false);
+  useDeliverPage(deliver2, setDeliver, Boolean(model));
   const [cutSheet, setCutSheet] = useState(false);
   const [pane, setPane] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
@@ -116248,7 +116344,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
     $cutInspectorRequest.set(null);
     setInspShown(inspRequest.visible === true);
   }, [inspRequest]);
-  const inspDocked = wide && !deliver && Boolean(project && model) && inspShown;
+  const inspDocked = wide && !deliver2 && Boolean(project && model) && inspShown;
   useEffect(() => {
     $cutInspector.set({ ...$cutInspector.get(), visible: inspShown, docked: inspDocked, wide });
   }, [inspShown, inspDocked, wide]);
@@ -116288,7 +116384,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
       if (model) setDeliver((d) => !d);
       return true;
     }
-    if (deliver || cutSheet) return false;
+    if (deliver2 || cutSheet) return false;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === "[" && wide) {
       setInspShown(!inspShown);
       return true;
@@ -116855,7 +116951,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
     };
     const col = [
       // w33-design GEM-201 point 1: the page bar is the top row of the work column (Deliver brings its own).
-      deliver ? null : jsx144(TimelineReadouts, {
+      deliver2 ? null : jsx144(TimelineReadouts, {
         edit,
         model,
         transport,
@@ -116870,12 +116966,12 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
           setCutSheet((c) => !c);
         },
         cutOpen: cutSheet,
-        onShowInspector: wide && !deliver && !inspShown ? () => setInspShown(true) : null,
+        onShowInspector: wide && !deliver2 && !inspShown ? () => setInspShown(true) : null,
         onAdd: onOpenMedia ? pickForCut : null,
         /* lane w14-cut item 4: also on the empty cut (pick mode stays reachable when V1's primary shows the column) */
         addTitle: cutPlace(model, transport.frame).title.replace("Add to cut: ", "Add from Media: ")
       }, "bar"),
-      deliver ? null : jsxs123("div", { className: "tlv-viewer", "data-testid": "tl-viewer", "data-viewer": srcShown ? "source" : "timeline", children: [
+      deliver2 ? null : jsxs123("div", { className: "tlv-viewer", "data-testid": "tl-viewer", "data-viewer": srcShown ? "source" : "timeline", children: [
         jsxs123("div", { className: "tlv-vhead", children: [
           jsxs123("div", { className: "fw-seg tlv-vseg", role: "group", "aria-label": "Viewer", "data-testid": "tl-viewer-switch", children: [
             jsx144("button", { type: "button", className: "fw-tlbtn", "aria-pressed": !srcShown, "data-viewer": "timeline", title: "Show the cut (Esc)", onClick: () => setViewer("timeline"), children: "Timeline" }, "t"),
@@ -116924,14 +117020,14 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
       ] }, "viewer"),
       splitter,
       // Deliver (board E7-resolve) brings its own viewer and transport; the Cut's viewer, transport and tool row step aside.
-      deliver ? null : jsx144(TransportBar, { transport, model, tcTestid: "tl-tc" }, "transport"),
+      deliver2 ? null : jsx144(TransportBar, { transport, model, tcTestid: "tl-tc" }, "transport"),
       menu ? jsx144(ClipMenu, { menu: { ...menu, title: "Clip" }, model, items: menuItems(menu), onRun: (it) => runMenu(it, menu), onClose: () => setMenu(null) }, "menu") : null,
-      deliver ? null : jsx144(ToolRow, { tool, onTool: (id) => setPrefs({ tool: id }), toggles: { snap: snapOn, linked: linkedOn, beats: beatsOn }, onToggle: (key) => setPrefs({ [key]: !{ snap: snapOn, linked: linkedOn, beats: beatsOn }[key] }), onReset: () => setPrefs({ tool: void 0, snap: void 0, linked: void 0, beats: void 0 }), edit, view: viewRef, fit: fitTool() }, "tools"),
+      deliver2 ? null : jsx144(ToolRow, { tool, onTool: (id) => setPrefs({ tool: id }), toggles: { snap: snapOn, linked: linkedOn, beats: beatsOn }, onToggle: (key) => setPrefs({ [key]: !{ snap: snapOn, linked: linkedOn, beats: beatsOn }[key] }), onReset: () => setPrefs({ tool: void 0, snap: void 0, linked: void 0, beats: void 0 }), edit, view: viewRef, fit: fitTool() }, "tools"),
       // The Hermes line sits between the tool row and the tracks (board E5-A): "Hermes … · Show change · Undo".
       hermes.entry ? jsx144(HermesDidLine2, { entry: hermes.entry, busy: hermes.busy, error: hermes.error, onUndo: hermes.undo, onDismiss: hermes.dismiss, onShow: hermes.entry.ids.size ? showHermes : null }, "hermes") : null,
       edit.note ? jsx144(EditNote, { note: edit.note, onShow: edit.showChange, onDismiss: edit.dismissNote }, "note") : null,
       !edit.note && subs.note ? jsx144(EditNote, { note: subs.note, onShow: subs.refetch, onDismiss: subs.dismiss }, "subnote") : null,
-      deliver ? jsx144(DeliverPage, { project, doc: doc2, model, marks: transport.marks, edit, ownerScope, visible, onClose: () => setDeliver(false) }, "deliver") : null,
+      deliver2 ? jsx144(DeliverPage, { project, doc: doc2, model, marks: transport.marks, edit, ownerScope, visible, onClose: () => setDeliver(false) }, "deliver") : null,
       cutSheet ? jsx144(CutSheet, { project, doc: doc2, model, state: edit.state || doc2 && doc2.state || defaultState(), edit, playhead: transport.frame, onSeek: transport.seek, onClose: () => setCutSheet(false) }, "cut") : null,
       jsx144(TimelineTracks, {
         model,
@@ -116958,7 +117054,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
       jsx144("div", { className: "tlv-col", children: col }, "col"),
       ...inspDocked ? PaneSplitters({ panes: inspPane, fwW: pane.w + cutPanes.media, dockOpen: false, flip: true, inspLabel: "Inspector width", testids: ["tl-split-insp", "tl-split-none"] }) : [],
       // Deliver is a page of its own (board E7-pro): no inspector beside it, the page takes the whole width.
-      deliver ? null : wide ? inspShown ? selection && selection.kind === "sub" && subs.data ? jsx144(SubtitleInspector, { subs, model, selection, playhead: transport.frame, onSelect: setSelection, onClose: () => setInspShown(false), hideTitle: "Hide the inspector (Ctrl+[)" }, "insp") : jsx144(CutInspector, { ...insp, onClose: () => setInspShown(false), hideTitle: "Hide the inspector (Ctrl+[)" }, "insp") : null : inspOver ? jsx144(CutInspectorOver, { insp, onClose: () => setInspOver(false) }, "insp") : selection && selection.kind === "sub" && subs.data ? jsx144("div", { className: "tlv-over tlv-sheet", "data-testid": "tl-inspector-over", children: jsx144(SubtitleInspector, { subs, model, selection, playhead: transport.frame, onSelect: setSelection, onClose: () => setSelection(null), hideTitle: "Close (Esc)" }) }, "insp") : null
+      deliver2 ? null : wide ? inspShown ? selection && selection.kind === "sub" && subs.data ? jsx144(SubtitleInspector, { subs, model, selection, playhead: transport.frame, onSelect: setSelection, onClose: () => setInspShown(false), hideTitle: "Hide the inspector (Ctrl+[)" }, "insp") : jsx144(CutInspector, { ...insp, onClose: () => setInspShown(false), hideTitle: "Hide the inspector (Ctrl+[)" }, "insp") : null : inspOver ? jsx144(CutInspectorOver, { insp, onClose: () => setInspOver(false) }, "insp") : selection && selection.kind === "sub" && subs.data ? jsx144("div", { className: "tlv-over tlv-sheet", "data-testid": "tl-inspector-over", children: jsx144(SubtitleInspector, { subs, model, selection, playhead: transport.frame, onSelect: setSelection, onClose: () => setSelection(null), hideTitle: "Close (Esc)" }) }, "insp") : null
     ] });
   };
   return jsxs123("div", {
@@ -134615,13 +134711,19 @@ function revealPath(path) {
   if (!path || !canRevealPath()) return Promise.resolve(false);
   return Promise.resolve(os.revealPath(path)).catch(() => false);
 }
+function shownProject() {
+  const context = $shootContext.get();
+  const projectId = context && context.kind === "project" && context.project ? context.project.project_id : null;
+  const imageDown2 = Boolean(context.modules && context.modules.image && context.modules.image.state === "unavailable");
+  return typeof projectId === "string" && projectId ? { projectId, epoch: context.contextEpoch || 0, imageDown: imageDown2 } : null;
+}
 var runtime_default = {
   id: ID,
   // FRM-009: Hermes' plugin list and Ctrl+K show this name (contrib/runtime-loader.ts: plugin.name ?? plugin.id).
   name: "Continuo",
   description: "Continuo film suite: Script, Image, Video, Cut, Audio and Deliver",
   register(ctx) {
-    rest = ctx.rest;
+    rest = withProjectReopen(ctx.rest, shownProject);
     Promise.resolve().then(() => rest("/projects/image-producer/session", { method: "POST" })).catch(() => {
     });
     setSdkDoors(ctx);
@@ -135709,6 +135811,8 @@ __filmSuiteTestHooks.AudioEditInspector = AudioEditInspector;
 __filmSuiteTestHooks.previzNormalClip = previzNormalClip;
 __filmSuiteTestHooks.previzEvaluate = evaluate;
 __filmSuiteTestHooks.previzSampleTimes = sampleTimes;
+__filmSuiteTestHooks.withProjectReopen = withProjectReopen;
+__filmSuiteTestHooks.requestedProject = requestedProject;
 export {
   __filmSuiteTestHooks,
   runtime_default as default

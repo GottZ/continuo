@@ -6,6 +6,8 @@ import { FilmSuiteStatusItem } from "../../shoot/classic/film-suite-status-item.
 import { registerEngineSettings } from "../../settings/engine-settings-page.js";
 import { ID } from "../util/constants.js";
 import { canRequestFolder, canRevealPath, grantFor, os, pickOpenFile, readGrantedDataUrl, refreshGrants, requestFolder, setSdkDoors } from "./sdk-doors.js";
+import { withProjectReopen } from "./project-reopen.js";
+import { $shootContext } from "./state.js";
 import { PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA, host } from "@hermes/plugin-sdk";
 import { jsx } from "react/jsx-runtime";
 
@@ -41,13 +43,22 @@ function runAppAction(id) {
   return !result || result.ok !== false
 }
 
+// The project the page shows, for the one wrapper every page call goes through (project-reopen.js).
+function shownProject() {
+  const context = $shootContext.get()
+  const projectId = context && context.kind === 'project' && context.project ? context.project.project_id : null
+  const imageDown = Boolean(context.modules && context.modules.image && context.modules.image.state === 'unavailable')
+  return typeof projectId === 'string' && projectId ? { projectId, epoch: context.contextEpoch || 0, imageDown } : null
+}
+
 export default {
   id: ID,
   // FRM-009: Hermes' plugin list and Ctrl+K show this name (contrib/runtime-loader.ts: plugin.name ?? plugin.id).
   name: 'Continuo',
   description: 'Continuo film suite: Script, Image, Video, Cut, Audio and Deliver',
   register(ctx) {
-    rest = ctx.rest
+    // A backend that started again while the page stayed open has no project open: the page opens its own again.
+    rest = withProjectReopen(ctx.rest, shownProject)
     // Bootstrap the in-process agent scope through the verified Desktop HTTP gate.
     // A refused or unavailable backend must never block plugin registration.
     Promise.resolve().then(() => rest('/projects/image-producer/session', { method: 'POST' })).catch(() => {})
