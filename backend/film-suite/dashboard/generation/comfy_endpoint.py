@@ -60,6 +60,9 @@ if not hasattr(_STATE, "lock"):
     _STATE.blocked = frozenset()  # origins never asked (the test session blocks the artist's 8188 and 8000)
 if not hasattr(_STATE, "systems"):
     _STATE.systems = {}  # origin -> (monotonic time read, the engine's system.os or None, seconds kept): engine_system
+if not hasattr(_STATE, "systems_lock"):
+    # engine_system's short writes; not _STATE.lock, which comfy_origin holds while it probes the local ports
+    _STATE.systems_lock = threading.Lock()
 
 # BCK-249: the client id this process sends with its prompts and listens under. ComfyUI sends a prompt's progress and
 # preview frames only to the websocket whose clientId is the prompt's client_id, and a second websocket with the same
@@ -215,9 +218,10 @@ def ask(origin: str, timeout: float = TEST_TIMEOUT_SECONDS) -> dict[str, object]
 # the engine's live lists (model_availability) so a restarted engine is read anew. Only a loader's model file changes:
 # an input named like ComfyUI's file lists (lora_name, unet_name, clip_name2, ModelPatchLoader's name, ...) whose value
 # is a relative path with a model file suffix. Prompts and every other text stay as they are, and so do the caller's
-# graph, snapshots and pins. Without an answer, or with a system not named here, the graph goes as it is. A read that
-# fails is kept for MISS_SECONDS (as long as the local probe keeps a miss), so a switched-off or hanging engine costs
-# each submit no second wait. Every check of a model file against the engine's lists compares by path (model_listed),
+# graph, snapshots and pins. Without an answer, or with a system not named here, the graph goes as it is. A read
+# without a usable answer (no answer, an error, no or an unknown system.os) is kept for MISS_SECONDS (as long as the
+# local probe keeps a miss), so a switched-off, starting or hanging engine costs each submit no second wait and is
+# asked again soon. Every check of a model file against the engine's lists compares by path (model_listed),
 # so readiness admits what engine_graph then sends in the engine's spelling.
 SYSTEM_SECONDS = 30.0
 MISS_SECONDS = RETRY_SECONDS
@@ -301,8 +305,10 @@ def same_graph(echoed: object, sent: object) -> bool:
 
 def engine_system(origin: str, timeout: float = TEST_TIMEOUT_SECONDS) -> str | None:
     """``system.os`` of the engine at ``origin`` (``GET /system_stats`` under the trust rule), kept per address for
-    ``SYSTEM_SECONDS``, a failed read for ``MISS_SECONDS``; another address is always read anew, and ``forget`` drops
-    every kept answer. None when the engine does not answer or does not say."""
+    ``SYSTEM_SECONDS`` when it names a system with a known separator, otherwise (no answer, an error, no or an unknown
+    ``system.os``) for ``MISS_SECONDS``. A read without a usable answer never replaces what a later read kept while it
+    ran. Another address is always read anew, and ``forget`` drops every kept answer. None when the engine does not
+    answer or does not say."""
     try:
         normalized = normalize(origin)
     except ValueError:
@@ -317,13 +323,17 @@ def engine_system(origin: str, timeout: float = TEST_TIMEOUT_SECONDS) -> str | N
         with _opener.open(normalized + "/system_stats", timeout=timeout) as response:  # noqa: S310 - trust rule above
             data = json.loads(response.read(1024 * 1024))
     except (OSError, ValueError, TypeError, http.client.HTTPException):
-        kept_in[normalized] = (time.monotonic(), None, MISS_SECONDS)  # the next submits do not wait for it again
-        return None
+        data = None  # no answer: kept briefly, the next submits do not wait for it again
     system = data.get("system") if isinstance(data, dict) else None
     value = system.get("os") if isinstance(system, dict) else None
     value = value if type(value) is str and 0 < len(value) <= 32 else None
-    kept_in[normalized] = (time.monotonic(), value, SYSTEM_SECONDS)
-    return value
+    seconds = SYSTEM_SECONDS if engine_separator(value) else MISS_SECONDS
+    with _STATE.systems_lock:  # the write only; the read above holds no lock
+        current = kept_in.get(normalized)
+        if seconds == SYSTEM_SECONDS or current is kept:
+            kept_in[normalized] = (time.monotonic(), value, seconds)
+            return value
+    return current[1]  # a later read kept its answer while this one ran
 
 
 def engine_graph(graph: object, origin: str) -> object:

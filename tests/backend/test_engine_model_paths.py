@@ -31,6 +31,7 @@ DASHBOARD = repository_root() / "backend" / "film-suite" / "dashboard"
 _PACKAGE = "engine_model_paths_test_generation"
 _SILENT = object()  # the engine answers /system_stats with an error
 _GARBLED = object()  # the engine answers /system_stats with no HTTP status line at all
+_STARTING = object()  # the engine answers /system_stats with 200 and no system at all
 KREA2_LORA = "krea2\\krea2_general_edit_v2.safetensors"  # pinned in the Krea 2 edit graphs, written on Windows
 # canonical sha256 of what dev builds for the requests below (snapshots and the compiled Krea 2 edit graph)
 DEV_EDIT_SNAPSHOT = "3fcc223b65d14e59365637c2ba02d2bad316906c71e4340551c75775f8e2af5b"
@@ -96,15 +97,17 @@ class _Engine:
                 if self.path != "/system_stats":
                     return self._answer(404, {})
                 engine.asked += 1
-                if engine.on_ask is not None:
-                    engine.on_ask()
-                if engine.system is _SILENT:
+                answer = engine.on_ask() if engine.on_ask is not None else None  # a hook may answer this one read
+                answer = engine.system if answer is None else answer
+                if answer is _SILENT:
                     return self._answer(500, {})
-                if engine.system is _GARBLED:
+                if answer is _GARBLED:
                     self.wfile.write(b"not http\r\n\r\n")
                     self.close_connection = True
                     return None
-                system = {"comfyui_version": "0.45.1"} if engine.system is None else {"os": engine.system, "comfyui_version": "0.45.1"}
+                if answer is _STARTING:
+                    return self._answer(200, {"error": "starting"})
+                system = {"comfyui_version": "0.45.1"} if answer is None else {"os": answer, "comfyui_version": "0.45.1"}
                 return self._answer(200, {"system": system, "devices": []})
 
             def do_POST(self) -> None:  # noqa: N802 - http.server hook
@@ -271,6 +274,44 @@ def test_a_failed_system_read_is_asked_again_after_a_few_seconds(engine, monkeyp
     time.sleep(0.3)
     _submit(_graph(KREA2_LORA))
     assert e.asked == 2
+
+
+@pytest.mark.parametrize("answer", [_STARTING, None, "os2"])  # 200 without a system, without system.os, an unknown one
+def test_an_answer_without_a_usable_system_is_kept_only_as_briefly_as_a_failed_read(engine, monkeypatch, answer):
+    endpoint = _module("comfy_endpoint")
+    monkeypatch.setattr(endpoint, "MISS_SECONDS", 0.2)
+    e = engine(answer)
+    _submit(_graph(KREA2_LORA))
+    _submit(_graph(KREA2_LORA))
+    assert e.asked == 1 and e.sent()["2"]["inputs"]["lora_name"] == KREA2_LORA
+    e.system = "linux"  # the engine has started and says its system
+    time.sleep(0.3)
+    _submit(_graph(KREA2_LORA))
+    assert e.asked == 2 and e.sent()["2"]["inputs"]["lora_name"] == "krea2/krea2_general_edit_v2.safetensors"
+
+
+def test_a_slow_failed_read_never_replaces_the_answer_of_a_later_read(engine):
+    """Two submits read at once: the first read hangs and fails after the second one got the system."""
+    endpoint = _module("comfy_endpoint")
+    e = engine("linux")
+    started, release, slow = threading.Event(), threading.Event(), []
+
+    def first_read_hangs_then_fails():
+        if started.is_set():
+            return None
+        started.set()
+        release.wait(5)
+        return _SILENT
+    e.on_ask = first_read_hangs_then_fails
+    reader = threading.Thread(target=lambda: slow.append(endpoint.engine_system(e.origin)))
+    reader.start()
+    assert started.wait(5)
+    assert endpoint.engine_system(e.origin) == "linux"  # the later read answers while the first still hangs
+    release.set()
+    reader.join(5)
+    assert slow == ["linux"]  # the slow read takes the later answer instead of keeping its failure
+    _submit(_graph(KREA2_LORA))
+    assert e.asked == 2 and e.sent()["2"]["inputs"]["lora_name"] == "krea2/krea2_general_edit_v2.safetensors"
 
 
 def test_a_switched_off_engine_is_asked_for_its_system_once(engine, monkeypatch):
