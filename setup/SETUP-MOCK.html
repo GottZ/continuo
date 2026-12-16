@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Continuo · Set up ComfyUI (clickable sketch)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* A sketch in the suite's look: Hermes dark theme values as the page-live harness paints them, DESIGN.md tokens. */
+:root{
+  --ui-bg-chrome:#15171a;--ui-bg-sidebar:#010409;--ui-base:#e9e7e4;--ui-accent:#d9ae6b;--dt-primary:#3b6acb;
+  --fw-s1:var(--ui-bg-chrome);--fw-s0:var(--ui-bg-sidebar);--fw-s2:#1b1d20;--fw-s3:#25272a;--fw-track:#202326;
+  --fw-hover:#86acfa19;--fw-sel-bg:#2b2e32;--fw-line:#2e3235;--fw-line-2:#4a4e52;
+  --fw-t1:#e9e7e4f0;--fw-t2:#e9e7e4bd;--fw-t3:#e9e7e48a;--fw-ok:#55a583;--fw-warn:#c08532;--fw-err:#e75e78;
+  --fw-fs:.75rem;--fw-fs-meta:.6875rem;--fw-fs-title:.875rem;--fw-ctl-h:28px;--fw-ctl-h-sm:24px;--fw-bar-h:36px;
+  --fw-r0:2px;--fw-r1:3px;--fw-r2:4px;--fw-r-track:5px
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--fw-s1);color:var(--fw-t1);font:400 var(--fw-fs)/1rem system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input{font:inherit;color:inherit}
+.bar{display:flex;align-items:center;gap:12px;height:var(--fw-bar-h);padding:0 12px;border-bottom:1px solid var(--fw-line)}
+.bar b{font-size:var(--fw-fs-title);font-weight:600}
+.bar .meta{margin-left:auto;color:var(--fw-t3)}
+.mocknote{margin-left:12px;padding:0 6px;border:1px dashed var(--fw-line-2);border-radius:var(--fw-r1);color:var(--fw-t3);font-size:var(--fw-fs-meta)}
+.page{display:grid;grid-template-columns:232px minmax(0,1fr);height:calc(100% - var(--fw-bar-h))}
+.steps{border-right:1px solid var(--fw-line);padding:12px 8px;display:flex;flex-direction:column;gap:2px}
+.step{display:flex;align-items:center;gap:8px;height:var(--fw-ctl-h);padding:0 8px;border:0;border-radius:var(--fw-r1);background:transparent;text-align:left;cursor:pointer;color:var(--fw-t2)}
+.step:hover{background:var(--fw-hover)}
+.step[aria-current=true]{background:var(--fw-sel-bg);color:var(--fw-t1)}
+.step .n{width:16px;color:var(--fw-t3);font-variant-numeric:tabular-nums}
+.step .v{margin-left:auto;color:var(--fw-t3);font-size:var(--fw-fs-meta);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--fw-line-2);flex:none}
+.dot.ok{background:var(--fw-ok)}.dot.warn{background:var(--fw-warn)}.dot.err{background:var(--fw-err)}
+main{overflow:auto;padding:16px 24px 40px}
+section{max-width:760px;display:none;flex-direction:column;gap:12px}
+section.on{display:flex}
+h2{margin:0;font-size:var(--fw-fs-title);font-weight:600}
+.sub{margin:0;color:var(--fw-t3)}
+.row{display:flex;align-items:center;gap:8px;min-height:var(--fw-ctl-h)}
+.lbl{width:68px;flex:none;color:var(--fw-t3)}
+.seg{display:inline-flex;align-self:flex-start;gap:2px;padding:2px;height:var(--fw-ctl-h);border-radius:var(--fw-r-track);background:var(--fw-track)}
+.seg button{border:0;border-radius:var(--fw-r1);background:transparent;padding:0 10px;color:var(--fw-t3);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--fw-sel-bg);color:var(--fw-t1);box-shadow:0 1px 0 #0006}
+.input{height:var(--fw-ctl-h);padding:0 8px;border:1px solid var(--fw-line-2);border-radius:var(--fw-r1);background:var(--fw-s0);min-width:220px}
+.btn{height:var(--fw-ctl-h);padding:0 12px;border:1px solid var(--fw-line-2);border-radius:var(--fw-r1);background:var(--fw-s3);cursor:pointer}
+.btn.sm{height:var(--fw-ctl-h-sm);padding:0 8px}
+.btn.primary{background:var(--dt-primary);border-color:var(--dt-primary);color:#fcfcfc;font-weight:600}
+.btn[aria-disabled=true]{opacity:.4;cursor:default}
+.answer{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:var(--fw-r2);background:var(--fw-s2)}
+.answer .dot{margin-top:4px}
+.answer p{margin:0}
+.answer .next{color:var(--fw-t2);margin-top:4px}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.6875rem;padding:0 4px;border-radius:var(--fw-r0);background:var(--fw-s0)}
+.quiet{color:var(--fw-t3);font-size:var(--fw-fs-meta)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:8px}
+.tile{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--fw-line);border-radius:var(--fw-r2);background:var(--fw-s2);text-align:left;cursor:pointer}
+.tile:hover{border-color:var(--fw-line-2)}
+.tile[aria-pressed=true]{border-color:var(--fw-t2);background:var(--fw-sel-bg)}
+.tile b{font-size:var(--fw-fs-title)}
+.tile .fact{display:flex;justify-content:space-between;color:var(--fw-t2);font-variant-numeric:tabular-nums}
+.tile .lic{color:var(--fw-t3);font-size:var(--fw-fs-meta)}
+table{border-collapse:collapse;width:100%}
+td{padding:6px 8px;border-top:1px solid var(--fw-line);vertical-align:top}
+td.k{color:var(--fw-t3);width:110px}
+td.s{white-space:nowrap}
+.state{display:inline-flex;align-items:center;gap:6px}
+.card{border:1px solid var(--fw-line-2);border-radius:var(--fw-r2);background:var(--fw-s2);padding:12px;display:flex;flex-direction:column;gap:8px}
+.card ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
+.card .head{display:flex;align-items:center;gap:8px}
+.card .head b{font-size:var(--fw-fs-title)}
+.card .head .btn{margin-left:auto}
+.files{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.files li{padding:6px 8px;border-radius:var(--fw-r1);background:var(--fw-s2)}
+.files .line{display:flex;gap:8px}
+.files .line span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meter{height:4px;margin-top:4px;border-radius:var(--fw-r0);background:var(--fw-track);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--fw-t2);transition:width .3s}
+.pic{width:256px;height:256px;border-radius:0;background:radial-gradient(circle at 30% 30%,#d9ae6b,#3b6acb 55%,#15171a);display:flex;align-items:flex-end;padding:6px;color:#fff;font-size:var(--fw-fs-meta)}
+.warnline{color:var(--fw-warn)}
+details summary{cursor:pointer;color:var(--fw-t2)}
+.footer{display:flex;gap:8px;justify-content:flex-end}
+@media (max-width:760px){.page{grid-template-columns:1fr}.steps{flex-direction:row;overflow:auto;border-right:0;border-bottom:1px solid var(--fw-line)}}
+</style>
+</head>
+<body>
+<div class="bar"><b>Set up ComfyUI</b><span class="mocknote">clickable sketch · nothing here talks to an engine</span><span class="meta">Continuo</span></div>
+<div class="page">
+  <nav class="steps" aria-label="Steps">
+    <button class="step" data-step="1" aria-current="true"><span class="dot" id="d1"></span><span class="n">1</span>Connect<span class="v" id="v1"></span></button>
+    <button class="step" data-step="2"><span class="dot" id="d2"></span><span class="n">2</span>Goal<span class="v" id="v2"></span></button>
+    <button class="step" data-step="3"><span class="dot" id="d3"></span><span class="n">3</span>What is missing<span class="v" id="v3"></span></button>
+    <button class="step" data-step="4"><span class="dot" id="d4"></span><span class="n">4</span>Install<span class="v" id="v4"></span></button>
+    <button class="step" data-step="5"><span class="dot" id="d5"></span><span class="n">5</span>Try it<span class="v" id="v5"></span></button>
+  </nav>
+  <main>
+    <!-- Step 1 -->
+    <section id="s1" class="on">
+      <h2>Where does ComfyUI run?</h2>
+      <div class="seg" role="group" aria-label="Where" id="where">
+        <button aria-pressed="false" data-where="here">On this computer</button>
+        <button aria-pressed="true" data-where="other">On another computer</button>
+        <button aria-pressed="false" data-where="none">Not yet</button>
+      </div>
+      <div id="w-here" hidden>
+        <div class="answer"><span class="dot ok"></span><div><p>ComfyUI 0.45.1 answers on this computer (127.0.0.1:8188).</p></div></div>
+      </div>
+      <div id="w-other">
+        <div class="row"><span class="lbl">Address</span><input class="input" id="addr" value="192.0.2.10:8188" aria-label="ComfyUI address"><button class="btn" id="test">Test</button>
+          <span class="mocknote">sketch: answer <select id="case" aria-label="Sketch answer" style="background:var(--fw-s0);border:0;color:inherit">
+            <option value="ok">ComfyUI answers</option><option value="none">nothing answers</option><option value="notcomfy">not ComfyUI</option><option value="old">too old</option></select></span></div>
+        <div id="result"></div>
+        <details><summary>Before you open ComfyUI to the network</summary>
+          <p class="quiet">A ComfyUI that other computers can reach has no sign-in. Everyone in that network can start work on it, see its pictures and make it fetch files. Do this only in a network you trust, such as your home network.</p>
+        </details>
+      </div>
+      <div id="w-none" hidden>
+        <div class="answer"><span class="dot"></span><div><p>Continuo needs ComfyUI to make pictures, video and sound.</p>
+          <p class="next">Install ComfyUI from its own website, start it, then come back here. Continuo finds it on this computer by itself.</p></div></div>
+        <div class="row"><button class="btn">Open the ComfyUI website</button><button class="btn" id="again">Look again</button></div>
+      </div>
+      <div class="footer"><button class="btn primary" id="next1" aria-disabled="true">Next</button></div>
+    </section>
+
+    <!-- Step 2 -->
+    <section id="s2">
+      <h2>What do you want to make first?</h2>
+      <p class="sub">Each goal loads what it needs onto the computer that runs ComfyUI.</p>
+      <div class="tiles" id="tiles">
+        <button class="tile" data-goal="pictures" aria-pressed="false"><b>Pictures</b>
+          <span class="fact"><span>Download</span><span>19.0 GB</span></span>
+          <span class="fact"><span>Graphics memory</span><span>not measured</span></span>
+          <span class="lic">Community licence: free below its revenue threshold or for non-commercial use</span></button>
+        <button class="tile" data-goal="video" aria-pressed="false"><b>Video</b>
+          <span class="fact"><span>Download</span><span>41.1 GB</span></span>
+          <span class="fact"><span>Graphics memory</span><span>not measured</span></span>
+          <span class="lic">Community licence: free below its revenue threshold or for non-commercial use</span></button>
+        <button class="tile" data-goal="voice" aria-pressed="false"><b>Voice</b>
+          <span class="fact"><span>Download</span><span>2.5 GB</span></span>
+          <span class="fact"><span>Graphics memory</span><span>not measured</span></span>
+          <span class="lic">Permissive licence (Apache 2.0) · in progress in Continuo</span></button>
+        <button class="tile" data-goal="music" aria-pressed="false"><b>Music</b>
+          <span class="fact"><span>Download</span><span>3.5 GB</span></span>
+          <span class="fact"><span>Graphics memory</span><span>not measured</span></span>
+          <span class="lic">Community licence: free below its revenue threshold or for non-commercial use</span></button>
+      </div>
+      <p class="quiet">Sizes and licences from workflows/model-sources.json and docs/LICENSES-CHECK.md; graphics memory is not on record per model.</p>
+      <div class="footer"><button class="btn primary" id="next2" aria-disabled="true">Next</button></div>
+    </section>
+
+    <!-- Step 3 -->
+    <section id="s3">
+      <h2>What is missing on 192.0.2.10</h2>
+      <p class="sub" id="goalline">Pictures</p>
+      <table id="inv"></table>
+      <div class="footer"><button class="btn primary" id="next3">Install</button></div>
+    </section>
+
+    <!-- Step 4 -->
+    <section id="s4">
+      <h2>Install</h2>
+      <p class="sub">Continuo loads the model files; the rest needs someone at the computer that runs ComfyUI.</p>
+      <ul class="files" id="dl"></ul>
+      <div class="card" id="card">
+        <div class="head"><b>On the computer that runs ComfyUI</b><button class="btn sm" id="copy">Copy</button></div>
+        <ol id="cardlist"></ol>
+        <p class="quiet">A node package is someone else's program; it runs with full rights on that computer. Each one is named with its source and its pinned version.</p>
+        <div class="row"><button class="btn" id="check">Check again</button><span class="quiet" id="checked"></span></div>
+      </div>
+      <div class="footer"><button class="btn primary" id="next4" aria-disabled="true">Next</button></div>
+    </section>
+
+    <!-- Step 5 -->
+    <section id="s5">
+      <h2>Try it</h2>
+      <p class="sub">One small picture, 512 × 512, seed 42, on 192.0.2.10.</p>
+      <div class="row"><button class="btn primary" id="tryit">Make a test picture</button><span class="quiet" id="trystate"></span></div>
+      <div id="trypic"></div>
+    </section>
+  </main>
+</div>
+<script>
+// Sketch behaviour only: every answer below is canned; the texts are the ones the proposal names.
+const $ = id => document.getElementById(id)
+const GOALS = {
+  pictures: { label: 'Pictures', rows: [
+    ['Engine', 'ComfyUI 0.45.1 on 192.0.2.10', 'there'],
+    ['Download helper', 'comfyui-server-downloader', 'there'],
+    ['Model', 'krea2_turbo_int8_convrot.safetensors · 13.5 GB', 'load'],
+    ['Model', 'qwen3vl_4b_fp8_scaled.safetensors · 5.2 GB', 'load'],
+    ['Model', 'qwen_image_vae.safetensors · 0.3 GB', 'there'],
+    ['Edit, optional', 'krea2_general_edit_v2.safetensors · 1.8 GB (goes into loras/krea2)', 'you'],
+    ['Edit, optional', 'Node package comfyui-krea2edit (Krea2EditGroundedEncode, Krea2EditModelPatch)', 'you'] ] },
+  video: { label: 'Video', rows: [
+    ['Engine', 'ComfyUI 0.45.1 on 192.0.2.10', 'there'],
+    ['Download helper', 'comfyui-server-downloader', 'there'],
+    ['Model', 'minimax_h3_fl2va_pruned_int8_convrot.safetensors and 4 more · 41.1 GB', 'load'],
+    ['Node package', 'comfyui-obvpm-timeline (pinned commit)', 'you'] ] },
+  voice: { label: 'Voice', rows: [
+    ['Engine', 'ComfyUI 0.45.1 on 192.0.2.10', 'there'],
+    ['Model', 'OmniVoice/model.safetensors · 2.5 GB (goes into omnivoice/OmniVoice)', 'you'],
+    ['Node package', 'ComfyUI-OmniVoice-TTS (pinned commit)', 'you'] ] },
+  music: { label: 'Music', rows: [
+    ['Engine', 'ComfyUI 0.45.1 on 192.0.2.10', 'there'],
+    ['Download helper', 'comfyui-server-downloader', 'there'],
+    ['Model', 'stable_audio_3_small_music.safetensors · 2.3 GB', 'load'],
+    ['Model', 't5gemma_b_b_ul2.safetensors · 1.2 GB', 'load'] ] }
+}
+const STATE = { there: ['ok', 'There'], load: ['warn', 'Continuo loads it'], you: ['err', 'Needs you on that computer'] }
+let goal = 'pictures', goalChosen = false, connected = false, installed = false
+function show(n) {
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === 's' + n))
+  document.querySelectorAll('.step').forEach(b => b.setAttribute('aria-current', String(b.dataset.step === String(n))))
+}
+document.querySelectorAll('.step').forEach(b => b.onclick = () => show(b.dataset.step))
+document.querySelectorAll('#where button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#where button').forEach(x => x.setAttribute('aria-pressed', String(x === b)))
+  for (const w of ['here', 'other', 'none']) $('w-' + w).hidden = b.dataset.where !== w
+  setConnected(b.dataset.where === 'here')
+})
+function setConnected(on, text) {
+  connected = on
+  $('d1').className = 'dot' + (on ? ' ok' : '')
+  $('v1').textContent = on ? (text || 'ComfyUI 0.45.1') : ''
+  $('next1').setAttribute('aria-disabled', String(!on))
+}
+$('test').onclick = () => {
+  const addr = $('addr').value.trim(), c = $('case').value
+  const answers = {
+    ok: ['ok', `ComfyUI 0.45.1 answers at ${addr}.`, ''],
+    none: ['err', `Nothing answers at ${addr}.`, 'On that computer, start ComfyUI so other computers can reach it: add <code>--listen 0.0.0.0</code> to its start command, and allow port 8188 in its firewall. Then press Test again.'],
+    notcomfy: ['err', `${addr} answers, but not as ComfyUI.`, 'Check the address and the port: ComfyUI uses 8188 (the desktop app 8000).'],
+    old: ['warn', `ComfyUI 0.24.0 answers at ${addr}.`, 'Pictures and Music work. Video needs ComfyUI 0.25 or later: update ComfyUI on that computer.']
+  }
+  const [tone, fact, next] = answers[c]
+  $('result').innerHTML = `<div class="answer"><span class="dot ${tone}"></span><div><p>${fact}</p>${next ? `<p class="next">${next}</p>` : ''}</div></div>`
+  setConnected(c === 'ok' || c === 'old', c === 'old' ? 'ComfyUI 0.24.0' : 'ComfyUI 0.45.1 · 192.0.2.10')
+}
+$('again').onclick = () => { $('w-none').querySelector('.answer p').textContent = 'Still no ComfyUI on this computer.' }
+$('next1').onclick = () => { if (connected) show(2) }
+document.querySelectorAll('.tile').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tile').forEach(x => x.setAttribute('aria-pressed', String(x === t)))
+  goal = t.dataset.goal; goalChosen = true
+  $('v2').textContent = GOALS[goal].label; $('d2').className = 'dot ok'
+  $('next2').setAttribute('aria-disabled', 'false')
+  render()
+})
+$('next2').onclick = () => { if ($('next2').getAttribute('aria-disabled') === 'false') show(3) }
+function render() {
+  const g = GOALS[goal]
+  $('goalline').textContent = g.label
+  $('inv').innerHTML = g.rows.map(([k, v, s]) => `<tr><td class="k">${k}</td><td>${v}</td><td class="s"><span class="state"><span class="dot ${STATE[s][0]}"></span>${STATE[s][1]}</span></td></tr>`).join('')
+  const you = g.rows.filter(r => r[2] === 'you').length, load = g.rows.filter(r => r[2] === 'load').length
+  if (goalChosen) { $('v3').textContent = `${load} to load · ${you} for you`; $('d3').className = 'dot ' + (you ? 'warn' : 'ok') }
+  $('dl').innerHTML = g.rows.filter(r => r[2] === 'load').map((r, i) => `<li><div class="line"><span>${r[1].split(' · ')[0]}</span><span class="quiet" id="p${i}">0.0 of ${r[1].split(' · ')[1] || ''}</span></div><div class="meter"><i id="m${i}" style="width:0%"></i></div></li>`).join('') || '<li class="quiet">Nothing to load.</li>'
+  const steps = []
+  for (const [k, v, s] of g.rows) if (s === 'you') {
+    if (v.startsWith('Node package')) steps.push(`Install the node package <b>${v.replace('Node package ', '')}</b> (with ComfyUI-Manager: search for its name and install it; without it: copy the package folder into <code>custom_nodes</code>).`)
+    else if (k === 'Node package') steps.push(`Install the node package <b>${v}</b>.`)
+    else steps.push(`Put <b>${v.split(' · ')[0]}</b> into ComfyUI's folder <code>models/${v.includes('(goes into') ? v.split('(goes into ')[1].replace(')', '') : ''}</code>. Continuo cannot place files in a subfolder from here.`)
+  }
+  if (steps.length) steps.push('Restart ComfyUI, then press <b>Check again</b> here.')
+  $('cardlist').innerHTML = steps.map(s => `<li>${s}</li>`).join('')
+  $('card').hidden = !steps.length
+}
+$('next3').onclick = () => { show(4); run() }
+function run() {
+  let t = 0
+  const timer = setInterval(() => {
+    t += 1
+    document.querySelectorAll('#dl li').forEach((li, i) => {
+      const m = $('m' + i); if (!m) return
+      const pct = Math.min(100, t * (12 - i * 3)); m.style.width = pct + '%'
+      const total = (li.querySelector('.quiet').textContent.split(' of ')[1] || '').replace(' GB', '')
+      $('p' + i).textContent = pct >= 100 ? 'Loaded · size checked' : `${(total * pct / 100).toFixed(1)} of ${total} GB`
+    })
+    if (t > 40) { clearInterval(timer); $('v4').textContent = 'files loaded'; $('d4').className = 'dot warn' }
+  }, 150)
+}
+$('copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText($('cardlist').innerText).catch(() => {}); $('copy').textContent = 'Copied' }
+$('check').onclick = () => {
+  installed = true
+  $('checked').textContent = 'Everything for ' + GOALS[goal].label + ' is there.'
+  $('d4').className = 'dot ok'; $('v4').textContent = 'done'; $('next4').setAttribute('aria-disabled', 'false')
+}
+$('next4').onclick = () => { if (installed) show(5) }
+$('tryit').onclick = () => {
+  $('trystate').textContent = 'Running · step 4 of 8'
+  setTimeout(() => {
+    $('trystate').textContent = 'Done in 9 s'
+    $('trypic').innerHTML = '<div class="pic">Test picture · 512 × 512 · seed 42</div>'
+    $('d5').className = 'dot ok'; $('v5').textContent = 'works'
+  }, 1200)
+}
+render()
+</script>
+</body>
+</html>
