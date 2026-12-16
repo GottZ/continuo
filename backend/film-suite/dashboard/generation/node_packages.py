@@ -30,8 +30,9 @@ SOURCES = next((root / "workflows" / "model-sources.json" for root in (_HERE.par
                 if (root / "workflows" / "model-sources.json").is_file()), _HERE.parents[1] / "workflows" / "model-sources.json")
 # ComfyUI's own repository, under its old owner (GitHub sends it on) and its new one: never named as a node package.
 CORE_REPOSITORIES = ("https://github.com/comfyanonymous/ComfyUI", "https://github.com/Comfy-Org/ComfyUI")
-# Only a plain repository address reaches the sentence: no path below it, no query, no space, no line break.
-_REPOSITORY = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+# Only a plain repository address reaches the sentence: no path below it, no query, no space, no line break. The
+# prefix is escaped by re.escape, so the host scan of the catalog check reads github.com here, as everywhere else.
+_REPOSITORY = re.compile(re.escape("https://github.com/") + r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 MAX_PACKAGES = 2
 MAX_CLASSES = 3
