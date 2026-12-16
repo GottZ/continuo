@@ -3,33 +3,55 @@
 // "not open" on every project call (project_not_open, image_film_unavailable, project_unavailable): Generate,
 // Import, the keyframe picture, a running picture's status. Every page call goes through this one wrapper: when a
 // call for the project the page shows is refused that way, the project is opened again the way the page opens it
-// (/projects/open-recent) and the refused call is sent once more, unchanged, so its operation_id and the backend's own
-// idempotency hold. One opening serves every call refused at the same time; a call is sent again at most once; a
-// call for another project, or after the page closed or switched the project, is answered as it came. When the project
-// opens but its Image state does not (modules.image unavailable, for example a stored job no longer reads), opening
-// again cannot help: the refusal is answered as it came, and the project stays open for Video, Audio and Cut.
+// (/projects/open-recent), and a call that a second send cannot do twice (sentAgain) is sent once more, unchanged,
+// so its operation_id and the backend's own idempotency hold. Any other call gets its refusal; the next one finds
+// the project open. One opening serves every call refused at the same time; a call is sent again at most once; a
+// call for another project, or after the page closed or switched the project, is answered as it came.
+// Opening again is for a backend that started again and nothing else:
+// - When the project opens and the same call is still refused the same way (project_unavailable is also the
+//   backend's answer for a damaged project), opening does not fix that refusal: nothing is opened or sent again for
+//   the project until the page opens it itself.
+// - When the project opens but its Image state does not (modules.image unavailable, for example a stored job no
+//   longer reads), opening again cannot help either; the project stays open for Video, Audio and Cut.
+// - Only an answer that the project is gone (DEFINITIVE) takes the page to Start, as a failed restore does. A
+//   passing failure (no answer, a 5xx, project_busy, an offline folder) keeps the page and its unsaved work where
+//   they are, answers the refused call as it came and allows a later opening, after a wait that doubles each time.
 
 const NOT_OPEN = new Set(['project_not_open', 'image_film_unavailable', 'project_unavailable'])
+const DEFINITIVE = new Set(['project_not_found', 'project_manifest_missing', 'project_folder_missing', 'project_scope_mismatch'])
 const PROJECT_ID = /^prj_[0-9a-f]{32}$/
 const OWNER_PREFIX = 'film_owner:'
 // The opening routes themselves are never sent again from here.
 const OPENING_PATH = /^\/projects\/(?:open|open-recent|create)(?:[?#]|$)/
-// After an opening, the calls refused in the same moment are sent again without opening once more; a later refusal
-// (the backend started again) opens again. Bounds the openings to one per this many milliseconds.
+// After an opening, the calls refused in the same moment are sent again without opening once more. A passing failure
+// waits this long before the next opening, twice as long after each further one, at most REOPEN_WAIT_MAX_MS.
 const REOPEN_SETTLE_MS = 10_000
+const REOPEN_WAIT_MAX_MS = 300_000
+
+// What is sent a second time after the opening, decided here only. A second send must not do anything twice:
+// - a read or a poll: a GET, or a POST to a route that only reads. Continuo reads by POST when the request carries a
+//   body (an owner scope, a project reference); its read routes end in one of these words, and none of them changes
+//   the project (a poll such as .../status or /jobs/list may bring a finished result home, once).
+// - a call with its own idempotency id: operation_id (Image) or client_request_id (Video's line); the backend answers
+//   a repeated id with the first answer instead of running it again.
+// - a write against a stated revision (expected_revision): a second write of that revision is refused as a conflict.
+// Everything else (adding footage, stems to Media, queueing an export, dismissing jobs, ...) gets the original refusal.
+const READ_ROUTE = /\/(?:read|status|list|feed|poster|revisions|peaks|picture|contexts|catalog|thumb|thumbs|probe|health|capabilities)$/
+const IDEMPOTENCY_IDS = ['operation_id', 'client_request_id']
 
 let failedHandler = null
 
-/** The project session's answer to an opening that failed (it shows the reason on Start). */
+/** The project session's answer to an opening that found the project gone (it shows the reason on Start). */
 function onProjectReopenFailed(handler) {
   failedHandler = typeof handler === 'function' ? handler : null
 }
 
 const projectOfScope = value => (typeof value === 'string' && value.startsWith(OWNER_PREFIX) ? value.slice(OWNER_PREFIX.length) : null)
+const bodyOf = options => (options && options.body && typeof options.body === 'object' && !Array.isArray(options.body) ? options.body : {})
 
 /** The one project a call names (owner_scope, project_id, project_ref, or the same in its query), else null. */
 function requestedProject(path, options) {
-  const body = options && options.body && typeof options.body === 'object' && !Array.isArray(options.body) ? options.body : {}
+  const body = bodyOf(options)
   const named = [projectOfScope(body.owner_scope), body.project_id, body.project_ref && body.project_ref.project_id]
   const query = String(path || '').split('?')[1]
   if (query) {
@@ -38,6 +60,14 @@ function requestedProject(path, options) {
   }
   const ids = named.filter(id => typeof id === 'string' && PROJECT_ID.test(id))
   return ids.length && ids.every(id => id === ids[0]) ? ids[0] : null
+}
+
+/** True when a second send of this call cannot do anything twice (see READ_ROUTE above). */
+function sentAgain(path, options) {
+  const body = bodyOf(options)
+  const method = String((options && options.method) || (options && options.body !== undefined ? 'POST' : 'GET')).toUpperCase()
+  if (method === 'GET' || (method === 'POST' && READ_ROUTE.test(String(path || '').split(/[?#]/)[0]))) return true
+  return IDEMPOTENCY_IDS.some(key => typeof body[key] === 'string' && body[key] !== '') || Number.isInteger(body.expected_revision)
 }
 
 /** The error code of an answer: a resolved `{error: {code}}`, or the host's thrown "<status>: <json body>". */
@@ -56,73 +86,78 @@ function answerCode(outcome) {
   }
 }
 
+const settled = promise => Promise.resolve(promise).then(value => ({ value }), error => ({ error }))
 const deliver = outcome => ('value' in outcome ? outcome.value : Promise.reject(outcome.error))
-
-/** The status of a thrown host error ("<status>: ..."), else 0. */
-const thrownStatus = error => Number((/^(\d{3}):/.exec(String((error && error.message) || '')) || [])[1]) || 0
 
 const imageDown = payload => Boolean(payload && payload.modules && payload.modules.image && payload.modules.image.state === 'unavailable')
 
+/** The project a page context shows: `{ projectId, epoch, imageDown }`, else null (no context, loose work). */
+function shownProjectOf(context) {
+  const projectId = context && context.kind === 'project' && context.project ? context.project.project_id : null
+  return typeof projectId === 'string' && projectId ? { projectId, epoch: context.contextEpoch || 0, imageDown: imageDown(context) } : null
+}
+
 /**
  * `raw`: the host's ctx.rest. `shown()`: `{ projectId, epoch, imageDown }` of the project the page shows, else null;
- * `imageDown`: the project's open answer said its Image state could not come up.
+ * `imageDown`: the project's open answer said its Image state could not come up. `now`: the clock (tests).
  * Answers a rest function with the same contract as `raw`.
  */
-function withProjectReopen(raw, shown) {
-  const opening = new Map() // project|epoch -> Promise<boolean>
-  const openedAt = new Map() // project|epoch -> time of the last opening that answered the project
-  const failed = new Set() // project|epoch whose opening answered a refusal: not tried again in that epoch
+function withProjectReopen(raw, shown, now = Date.now) {
+  const projects = new Map() // project|epoch -> what the openings of that project found
+
+  function stateOf(projectId, epoch) {
+    const key = `${projectId}|${epoch}`
+    if (!projects.has(key)) projects.set(key, { opening: null, openedAt: -Infinity, stopped: false, waitUntil: -Infinity, passing: 0 })
+    return projects.get(key)
+  }
 
   function reopen(projectId, epoch) {
-    const key = `${projectId}|${epoch}`
-    if (opening.has(key)) return opening.get(key)
-    if (failed.has(key)) return Promise.resolve(false)
-    if (Date.now() - (openedAt.get(key) || -Infinity) < REOPEN_SETTLE_MS) return Promise.resolve(true)
-    const run = Promise.resolve()
-      .then(() => raw('/projects/open-recent', { method: 'POST', body: { project_id: projectId }, timeoutMs: 30_000 }))
-      .then(payload => {
+    const state = stateOf(projectId, epoch)
+    if (state.opening) return state.opening
+    if (state.stopped || now() < state.waitUntil) return Promise.resolve(false)
+    if (now() - state.openedAt < REOPEN_SETTLE_MS) return Promise.resolve(true)
+    state.opening = settled(Promise.resolve().then(() => raw('/projects/open-recent', { method: 'POST', body: { project_id: projectId }, timeoutMs: 30_000 })))
+      .then(outcome => {
+        const payload = 'value' in outcome ? outcome.value : null
         if (payload && payload.project && payload.project.project_id === projectId) {
-          if (imageDown(payload)) {
-            failed.add(key)  // the project is open; its Image state is what fails, and no opening changes that
-            return false
-          }
-          openedAt.set(key, Date.now())
-          return true
+          state.stopped = imageDown(payload)  // the project is open; its Image state is what fails, and no opening changes that
+          state.openedAt = now()
+          state.passing = 0
+          return !state.stopped
         }
-        failed.add(key)
-        if (failedHandler) failedHandler(projectId, epoch, payload || null)
-        return false
-      }, error => {
-        failed.add(key)
-        const status = thrownStatus(error)
-        if (failedHandler) failedHandler(projectId, epoch, status ? { error: { code: `http_${status}` } } : null)
+        const code = answerCode(outcome)
+        if (DEFINITIVE.has(code)) {
+          state.stopped = true
+          if (failedHandler) failedHandler(projectId, epoch, payload || { error: { code } })
+          return false
+        }
+        state.passing += 1
+        state.waitUntil = now() + Math.min(REOPEN_SETTLE_MS * 2 ** (state.passing - 1), REOPEN_WAIT_MAX_MS)
         return false
       })
-      .finally(() => opening.delete(key))
-    opening.set(key, run)
-    return run
+      .finally(() => { state.opening = null })
+    return state.opening
   }
 
   const sameProject = (before, projectId) => {
-    const now = shown()
-    return Boolean(now && now.projectId === projectId && now.epoch === before.epoch)
+    const current = shown()
+    return Boolean(current && current.projectId === projectId && current.epoch === before.epoch)
   }
 
   return async function rest(path, options) {
     const projectId = OPENING_PATH.test(String(path || '')) ? null : requestedProject(path, options)
     const before = projectId ? shown() : null
     if (!before || before.projectId !== projectId || before.imageDown) return raw(path, options)
-    let first
-    try {
-      first = { value: await raw(path, options) }
-    } catch (error) {
-      first = { error }
-    }
-    if (!NOT_OPEN.has(answerCode(first)) || !sameProject(before, projectId)) return deliver(first)
+    const first = await settled(raw(path, options))
+    const code = answerCode(first)
+    if (!NOT_OPEN.has(code) || !sameProject(before, projectId)) return deliver(first)
     const opened = await reopen(projectId, before.epoch)
-    if (!opened || !sameProject(before, projectId)) return deliver(first)
-    return raw(path, options)
+    if (!opened || !sameProject(before, projectId) || !sentAgain(path, options)) return deliver(first)
+    const again = await settled(raw(path, options))
+    // The project opened and the same call is refused the same way: opening does not fix this refusal.
+    if (answerCode(again) === code) stateOf(projectId, before.epoch).stopped = true
+    return deliver(again)
   }
 }
 
-export { onProjectReopenFailed, requestedProject, withProjectReopen };
+export { onProjectReopenFailed, requestedProject, sentAgain, shownProjectOf, withProjectReopen };

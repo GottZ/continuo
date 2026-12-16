@@ -157,8 +157,9 @@ function loadRecent() {
     })
 }
 
-// The project the page shows could not be opened again after its backend started again (project-reopen.js): the
-// page leaves it as a failed restore does, and Start names the reason beside the ways to open it again.
+// Opening the project the page shows again, after its backend started again, answered that the project is gone
+// (project-reopen.js; a passing failure keeps the page): the page leaves it as a failed restore does, and Start names
+// the reason beside the ways to open it again.
 onProjectReopenFailed((projectId, epoch, payload) => {
   const shown = $shootContext.get()
   if (!shown || !shown.project || shown.project.project_id !== projectId || (shown.contextEpoch || 0) !== epoch) return

@@ -3,8 +3,10 @@
 // Behaviour check: a backend that started again while the page stayed open holds no open project, and every project
 // call of the page was refused as not open (project_not_open, image_film_unavailable, project_unavailable) until a
 // reload. The page now opens the project it shows again (/projects/open-recent) and sends the refused call once more,
-// unchanged. One opening serves the calls refused at the same time, a call is sent again at most once, nothing is
-// opened for another project or after a switch, and an opening that fails shows its reason on Start.
+// unchanged, when a second send cannot do anything twice (a read, a poll, an idempotency id or a revision). One
+// opening serves the calls refused at the same time, a call is sent again at most once, nothing is opened for another
+// project or after a switch, a refusal that opening does not fix stops the openings, only an answer that the project
+// is gone shows its reason on Start, and a passing failure keeps the page and allows a later opening.
 
 const assert = require('assert')
 const { importCandidate, mount, runSuite } = require('./lib/mount.cjs')
@@ -45,6 +47,9 @@ const backend = new Function('url', 'opts', `
   if (url === '/projects/recent') return { projects: [{ project_id: '${PID}', name: 'Lighthouse', available: true, item_count: 0 }] }
   if (url === '/projects/open-recent') {
     if (S.restarted && S.reopenFails) return { error: { code: 'project_not_found', message: 'Project folder not found' } }
+    if (S.restarted && S.reopenAnswer === 'busy') return { error: { code: 'project_busy', message: 'Project is busy' } }
+    if (S.restarted && S.reopenAnswer === 'offline') return { error: { code: 'project_unavailable', message: 'Project is unavailable' } }
+    if (S.restarted && S.reopenAnswer === '503') throw Object.assign(new Error('503: {"detail":"Service Unavailable"}'), { statusCode: 503 })
     S.restarted = S.imageDown ? S.restarted : false
     return S.imageDown ? { ...${JSON.stringify(opened(PID))}, modules: { image: { state: 'unavailable', code: 'image_film_unavailable', message: 'Image and Film state is unavailable' } } } : ${JSON.stringify(opened(PID))}
   }
@@ -143,12 +148,114 @@ void runSuite('project-reopen', async check => {
     }
   })
 
-  await check('no loop: a backend that keeps refusing gets one opening and each call twice, then the refusal', async () => {
+  await check('a refusal that opening does not fix stops the openings: the call twice once, then each call once, no opening later', async () => {
+    let at = 0
     const host = fakeRest(path => (path === '/projects/open-recent' ? opened(PID) : refused('project_unavailable')))
-    const rest = hooks.withProjectReopen(host.raw, shownAs(PID))
-    for (let i = 0; i < 3; i += 1) assert.deepEqual(await rest(`/status?scope=film_owner%3A${PID}`, { method: 'GET' }), refused('project_unavailable'))
+    const rest = hooks.withProjectReopen(host.raw, shownAs(PID), () => at)
+    const poll = { method: 'POST', body: { owner_scope: OWNER, image_producer_job_id: 'imgjob_' + '1'.repeat(32) } }
+    for (const step of [0, 1_000, 11_000, 60_000, 600_000]) {
+      at = step
+      assert.deepEqual(await rest('/projects/image-producer/status', poll), refused('project_unavailable'))
+    }
     assert.equal(host.opens().length, 1)
-    assert.equal(host.calls.filter(c => c.path.startsWith('/status')).length, 6)
+    assert.equal(host.calls.filter(c => c.path === '/projects/image-producer/status').length, 6)
+  })
+
+  await check('a backend that starts again later is recovered again: each restart gets its opening', async () => {
+    let at = 0
+    let open = false
+    const host = fakeRest(path => {
+      if (path === '/projects/open-recent') { open = true; return opened(PID) }
+      return open ? { ok: path } : refused('project_not_open')
+    })
+    const rest = hooks.withProjectReopen(host.raw, shownAs(PID), () => at)
+    const call = { method: 'POST', body: { owner_scope: OWNER, operation_id: 'imgop_' + 'd'.repeat(32) } }
+    assert.deepEqual(await rest('/x', call), { ok: '/x' })
+    at = 120_000
+    open = false  // the backend started again
+    assert.deepEqual(await rest('/x', call), { ok: '/x' })
+    assert.equal(host.opens().length, 2)
+  })
+
+  await check('an opening that fails for a passing reason keeps the project on the page and answers the refusal as it came', async () => {
+    for (const answer of ['busy', 'offline', '503']) {
+      const m = await openedPage()
+      try {
+        await m.page.evaluate(a => { window.__state.restarted = true; window.__state.reopenAnswer = a; window.__state.log = [] }, answer)
+        await m.page.getByTestId('fim-generate').click()
+        await m.page.locator('[data-testid="fim-issue"]').waitFor({ timeout: 10000 })
+        assert.match(await m.page.locator('[data-testid="fim-issue"]').innerText(), /No project is open/, answer)
+        assert.equal(await m.page.locator('[data-testid="project-start"][data-decided="false"]').count(), 0, answer)
+        assert.equal(await m.page.locator('[data-testid="project-start"] .fss-error').count(), 0, answer)
+        const calls = await log(m)
+        assert.equal(calls.filter(r => r.url === '/projects/open-recent').length, 1, answer)
+        assert.equal(calls.filter(r => r.url === '/projects/image-producer/workflow-submit').length, 1, answer)
+      } finally { await m.close() }
+    }
+  })
+
+  await check('after a passing failure the next opening waits, then comes; only a gone project calls the page to Start', async () => {
+    let at = 0
+    let answer = () => refused('project_busy')
+    const host = fakeRest(path => (path === '/projects/open-recent' ? answer() : refused('project_not_open')))
+    const gone = []
+    hooks.onProjectReopenFailed((projectId, epoch, payload) => gone.push([projectId, payload.error.code]))
+    try {
+      const rest = hooks.withProjectReopen(host.raw, shownAs(PID), () => at)
+      const call = () => rest('/x', { method: 'POST', body: { owner_scope: OWNER } })
+      const opensAt = []
+      for (const [step, next] of [[0, null], [5_000, null], [10_000, () => refusedThrown('project_io_failed')], [25_000, null],
+        [30_000, () => refused('project_not_found')], [400_000, null]]) {
+        at = step
+        if (next) answer = next
+        const before = host.opens().length
+        assert.deepEqual(await call(), refused('project_not_open'))
+        if (host.opens().length > before) opensAt.push(step)
+      }
+      assert.deepEqual(opensAt, [0, 10_000, 30_000])
+      assert.deepEqual(gone, [[PID, 'project_not_found']])
+      assert.equal(host.calls.filter(c => c.path === '/x').length, 6)
+    } finally { hooks.onProjectReopenFailed(null) }
+  })
+
+  await check('after the opening only reads, polls and calls with an idempotency id or a revision go again; others get their refusal', async () => {
+    const sent = new Map()
+    const host = fakeRest(path => {
+      if (path === '/projects/open-recent') return opened(PID)
+      sent.set(path, (sent.get(path) || 0) + 1)
+      return sent.get(path) === 1 ? refused('project_not_open') : { ok: path }
+    })
+    const rest = hooks.withProjectReopen(host.raw, shownAs(PID), () => 0)
+    const ref = { project_ref: { project_id: PID } }
+    const once = [
+      ['/projects/timeline/footage/add', { method: 'POST', body: { ...ref, paths: ['clip.mp4'] } }],
+      ['/audio/stems/to-media', { method: 'POST', body: { ...ref, file: 'song.wav' } }],
+      ['/projects/timeline/export/queue', { method: 'POST', body: { ...ref, action: 'start' } }],
+      ['/jobs/dismiss', { method: 'POST', body: { owner_scope: OWNER, job_ids: ['imgjob_' + '2'.repeat(32)] } }],
+      ['/image/bridge/state', { method: 'POST', body: { owner_scope: OWNER, state: {} } }]
+    ]
+    const twice = [
+      ['/jobs/list', { method: 'POST', body: { owner_scope: OWNER } }],
+      ['/projects/timeline/read', { method: 'POST', body: ref }],
+      [`/image/edit/status?edit=imgedit_${'e'.repeat(32)}&scope=film_owner%3A${PID}`, { method: 'GET' }],
+      ['/projects/image-producer/import', { method: 'POST', body: { owner_scope: OWNER, operation_id: 'imgop_' + 'f'.repeat(32) } }],
+      ['/submit', { method: 'POST', body: { project_id: PID, client_request_id: 'take-request-0001' } }],
+      ['/projects/state', { method: 'PUT', body: { ...ref, expected_revision: 3, state: {} } }]
+    ]
+    for (const [path, options] of once) assert.deepEqual(await rest(path, options), refused('project_not_open'), path)
+    for (const [path, options] of twice) assert.deepEqual(await rest(path, options), { ok: path }, path)
+    assert.equal(host.opens().length, 1)
+    for (const [path] of once) assert.equal(sent.get(path), 1, path)
+    for (const [path] of twice) assert.equal(sent.get(path), 2, path)
+  })
+
+  await check('the shown project is read from any page context, also from none', async () => {
+    assert.equal(hooks.shownProjectOf(null), null)
+    assert.equal(hooks.shownProjectOf(undefined), null)
+    assert.equal(hooks.shownProjectOf({ kind: 'no-project', project: null }), null)
+    assert.deepEqual(hooks.shownProjectOf({ kind: 'project', project: { project_id: PID }, contextEpoch: 3 }), { projectId: PID, epoch: 3, imageDown: false })
+    assert.deepEqual(hooks.shownProjectOf({ kind: 'project', project: { project_id: PID }, modules: { image: { state: 'unavailable' } } }),
+      { projectId: PID, epoch: 0, imageDown: true })
   })
 
   await check('nothing is opened for another project, for loose work, for an answer that is not a refusal, or by the opening routes', async () => {

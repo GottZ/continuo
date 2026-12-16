@@ -50441,7 +50441,7 @@ function createSync({ rest: rest2, projectRef, sceneIds = null, onStatus = () =>
   function onWriteError(sid, error, text2) {
     const code2 = codeOf2(error);
     if (code2 === "scene_conflict") {
-      const body2 = bodyOf2(error);
+      const body2 = bodyOf3(error);
       const current2 = body2 && body2.error && body2.error.details ? body2.error.details.current : null;
       blocked.set(sid, { kind: current2 && current2.by === "hermes" ? "hermes" : "conflict", current: current2, mine: text2 });
       return null;
@@ -50554,7 +50554,7 @@ function createSync({ rest: rest2, projectRef, sceneIds = null, onStatus = () =>
     }
   };
 }
-var SAVE_DELAY, LINES, DRAFT_PREFIX, draftStore, codeOf2, bodyOf2;
+var SAVE_DELAY, LINES, DRAFT_PREFIX, draftStore, codeOf2, bodyOf3;
 var init_sync = __esm({
   "desktop/film-suite/src/script/editor/sync.js"() {
     init_dist();
@@ -50582,7 +50582,7 @@ var init_sync = __esm({
       const m = String(error && error.message || "").match(/"code"\s*:\s*"([a-z_]{1,64})"/);
       return error && error.body && error.body.error && error.body.error.code || (m ? m[1] : "");
     };
-    bodyOf2 = (error) => {
+    bodyOf3 = (error) => {
       if (error && error.body) return error.body;
       const m = /^\d{3}: ([\s\S]*)$/.exec(String(error && error.message || ""));
       try {
@@ -60606,17 +60606,22 @@ var nextContextEpoch = () => {
 
 // desktop/film-suite/src/shared/api/project-reopen.js
 var NOT_OPEN = /* @__PURE__ */ new Set(["project_not_open", "image_film_unavailable", "project_unavailable"]);
+var DEFINITIVE = /* @__PURE__ */ new Set(["project_not_found", "project_manifest_missing", "project_folder_missing", "project_scope_mismatch"]);
 var PROJECT_ID = /^prj_[0-9a-f]{32}$/;
 var OWNER_PREFIX = "film_owner:";
 var OPENING_PATH = /^\/projects\/(?:open|open-recent|create)(?:[?#]|$)/;
 var REOPEN_SETTLE_MS = 1e4;
+var REOPEN_WAIT_MAX_MS = 3e5;
+var READ_ROUTE = /\/(?:read|status|list|feed|poster|revisions|peaks|picture|contexts|catalog|thumb|thumbs|probe|health|capabilities)$/;
+var IDEMPOTENCY_IDS = ["operation_id", "client_request_id"];
 var failedHandler = null;
 function onProjectReopenFailed(handler) {
   failedHandler = typeof handler === "function" ? handler : null;
 }
 var projectOfScope = (value) => typeof value === "string" && value.startsWith(OWNER_PREFIX) ? value.slice(OWNER_PREFIX.length) : null;
+var bodyOf = (options) => options && options.body && typeof options.body === "object" && !Array.isArray(options.body) ? options.body : {};
 function requestedProject(path, options) {
-  const body2 = options && options.body && typeof options.body === "object" && !Array.isArray(options.body) ? options.body : {};
+  const body2 = bodyOf(options);
   const named = [projectOfScope(body2.owner_scope), body2.project_id, body2.project_ref && body2.project_ref.project_id];
   const query = String(path || "").split("?")[1];
   if (query) {
@@ -60625,6 +60630,12 @@ function requestedProject(path, options) {
   }
   const ids = named.filter((id) => typeof id === "string" && PROJECT_ID.test(id));
   return ids.length && ids.every((id) => id === ids[0]) ? ids[0] : null;
+}
+function sentAgain(path, options) {
+  const body2 = bodyOf(options);
+  const method = String(options && options.method || (options && options.body !== void 0 ? "POST" : "GET")).toUpperCase();
+  if (method === "GET" || method === "POST" && READ_ROUTE.test(String(path || "").split(/[?#]/)[0])) return true;
+  return IDEMPOTENCY_IDS.some((key) => typeof body2[key] === "string" && body2[key] !== "") || Number.isInteger(body2.expected_revision);
 }
 function answerCode(outcome) {
   if ("value" in outcome) {
@@ -60640,57 +60651,63 @@ function answerCode(outcome) {
     return "";
   }
 }
+var settled = (promise) => Promise.resolve(promise).then((value) => ({ value }), (error) => ({ error }));
 var deliver = (outcome) => "value" in outcome ? outcome.value : Promise.reject(outcome.error);
-var thrownStatus = (error) => Number((/^(\d{3}):/.exec(String(error && error.message || "")) || [])[1]) || 0;
 var imageDown = (payload) => Boolean(payload && payload.modules && payload.modules.image && payload.modules.image.state === "unavailable");
-function withProjectReopen(raw, shown) {
-  const opening = /* @__PURE__ */ new Map();
-  const openedAt = /* @__PURE__ */ new Map();
-  const failed2 = /* @__PURE__ */ new Set();
-  function reopen(projectId, epoch) {
+function shownProjectOf(context) {
+  const projectId = context && context.kind === "project" && context.project ? context.project.project_id : null;
+  return typeof projectId === "string" && projectId ? { projectId, epoch: context.contextEpoch || 0, imageDown: imageDown(context) } : null;
+}
+function withProjectReopen(raw, shown, now = Date.now) {
+  const projects = /* @__PURE__ */ new Map();
+  function stateOf(projectId, epoch) {
     const key = `${projectId}|${epoch}`;
-    if (opening.has(key)) return opening.get(key);
-    if (failed2.has(key)) return Promise.resolve(false);
-    if (Date.now() - (openedAt.get(key) || -Infinity) < REOPEN_SETTLE_MS) return Promise.resolve(true);
-    const run = Promise.resolve().then(() => raw("/projects/open-recent", { method: "POST", body: { project_id: projectId }, timeoutMs: 3e4 })).then((payload) => {
+    if (!projects.has(key)) projects.set(key, { opening: null, openedAt: -Infinity, stopped: false, waitUntil: -Infinity, passing: 0 });
+    return projects.get(key);
+  }
+  function reopen(projectId, epoch) {
+    const state = stateOf(projectId, epoch);
+    if (state.opening) return state.opening;
+    if (state.stopped || now() < state.waitUntil) return Promise.resolve(false);
+    if (now() - state.openedAt < REOPEN_SETTLE_MS) return Promise.resolve(true);
+    state.opening = settled(Promise.resolve().then(() => raw("/projects/open-recent", { method: "POST", body: { project_id: projectId }, timeoutMs: 3e4 }))).then((outcome) => {
+      const payload = "value" in outcome ? outcome.value : null;
       if (payload && payload.project && payload.project.project_id === projectId) {
-        if (imageDown(payload)) {
-          failed2.add(key);
-          return false;
-        }
-        openedAt.set(key, Date.now());
-        return true;
+        state.stopped = imageDown(payload);
+        state.openedAt = now();
+        state.passing = 0;
+        return !state.stopped;
       }
-      failed2.add(key);
-      if (failedHandler) failedHandler(projectId, epoch, payload || null);
+      const code2 = answerCode(outcome);
+      if (DEFINITIVE.has(code2)) {
+        state.stopped = true;
+        if (failedHandler) failedHandler(projectId, epoch, payload || { error: { code: code2 } });
+        return false;
+      }
+      state.passing += 1;
+      state.waitUntil = now() + Math.min(REOPEN_SETTLE_MS * 2 ** (state.passing - 1), REOPEN_WAIT_MAX_MS);
       return false;
-    }, (error) => {
-      failed2.add(key);
-      const status = thrownStatus(error);
-      if (failedHandler) failedHandler(projectId, epoch, status ? { error: { code: `http_${status}` } } : null);
-      return false;
-    }).finally(() => opening.delete(key));
-    opening.set(key, run);
-    return run;
+    }).finally(() => {
+      state.opening = null;
+    });
+    return state.opening;
   }
   const sameProject = (before, projectId) => {
-    const now = shown();
-    return Boolean(now && now.projectId === projectId && now.epoch === before.epoch);
+    const current2 = shown();
+    return Boolean(current2 && current2.projectId === projectId && current2.epoch === before.epoch);
   };
   return async function rest2(path, options) {
     const projectId = OPENING_PATH.test(String(path || "")) ? null : requestedProject(path, options);
     const before = projectId ? shown() : null;
     if (!before || before.projectId !== projectId || before.imageDown) return raw(path, options);
-    let first;
-    try {
-      first = { value: await raw(path, options) };
-    } catch (error) {
-      first = { error };
-    }
-    if (!NOT_OPEN.has(answerCode(first)) || !sameProject(before, projectId)) return deliver(first);
+    const first = await settled(raw(path, options));
+    const code2 = answerCode(first);
+    if (!NOT_OPEN.has(code2) || !sameProject(before, projectId)) return deliver(first);
     const opened = await reopen(projectId, before.epoch);
-    if (!opened || !sameProject(before, projectId)) return deliver(first);
-    return raw(path, options);
+    if (!opened || !sameProject(before, projectId) || !sentAgain(path, options)) return deliver(first);
+    const again = await settled(raw(path, options));
+    if (answerCode(again) === code2) stateOf(projectId, before.epoch).stopped = true;
+    return deliver(again);
   };
 }
 
@@ -76171,7 +76188,7 @@ function histSum(text2) {
   }
   return h.toString(16).padStart(8, "0");
 }
-var bodyOf = (e) => JSON.stringify([e.sha, e.w, e.h, e.at, e.devs, e.masks, e.rows]);
+var bodyOf2 = (e) => JSON.stringify([e.sha, e.w, e.h, e.at, e.devs, e.masks, e.rows]);
 function devCompact(dev) {
   const out = {};
   for (const [k, v] of Object.entries(dev)) if (!DEVELOP_GROUPS.some((g) => g.id === k)) out[k] = v;
@@ -76214,7 +76231,7 @@ async function entryBuild(sha2, d, rows, at2) {
     out.push([String(row2.label || "").slice(0, HIST_LABEL_MAX), row2.kind === "develop" ? "d" : "s", di, mi]);
   }
   const e = { schema: HIST_SCHEMA, sha: sha2, w: d.w, h: d.h, at: at2, devs, masks, rows: out };
-  e.sum = histSum(bodyOf(e));
+  e.sum = histSum(bodyOf2(e));
   return e;
 }
 async function histFit(sha2, d) {
@@ -76240,7 +76257,7 @@ async function histDecode(sha2, w, h, e, develop) {
   try {
     if (e.schema !== HIST_SCHEMA || e.sha !== sha2 || e.w !== w || e.h !== h) return null;
     if (JSON.stringify(e).length > HIST_PICTURE_CHARS || !Array.isArray(e.rows) || !Array.isArray(e.devs) || !Array.isArray(e.masks)) return null;
-    if (!e.rows.length || e.rows.length > SEL_HISTORY_MAX + 1 || !Number.isInteger(e.at) || e.at < 0 || e.at >= e.rows.length || e.sum !== histSum(bodyOf(e))) return null;
+    if (!e.rows.length || e.rows.length > SEL_HISTORY_MAX + 1 || !Number.isInteger(e.at) || e.at < 0 || e.at >= e.rows.length || e.sum !== histSum(bodyOf2(e))) return null;
     const devs = e.devs.map((raw) => developRead({ ...raw }));
     const packs = [];
     for (const z of e.masks) {
@@ -100724,10 +100741,10 @@ function chooseScriptFile() {
     input.accept = SCRIPT_EXTENSIONS.map((ext) => "." + ext).join(",");
     input.setAttribute("data-testid", "script-import-file");
     input.style.display = "none";
-    let settled = false;
+    let settled2 = false;
     const done = (file) => {
-      if (settled) return;
-      settled = true;
+      if (settled2) return;
+      settled2 = true;
       input.remove();
       resolve(file || null);
     };
@@ -105150,10 +105167,10 @@ modified ${humanWhen(Number(file.modified) * 1e3, now)}${sound2 ? "\n" + (file.p
   const shownFileList = filesMode ? shownFiles : binFiles;
   const selectedFile = selectedFileAny && shownFileList.some((file) => file.id === selectedFileAny.id) ? selectedFileAny : null;
   const selectedShown = selected && visible.some((item) => item.id === selected.id) ? selected : null;
-  const settled = Boolean(feed.query.data) && !(library.query && library.query.isFetching);
+  const settled2 = Boolean(feed.query.data) && !(library.query && library.query.isFetching);
   useEffect(() => {
-    if (settled && selectedId && !visible.some((item) => item.id === selectedId)) col.setSelected(null);
-  }, [settled, selectedId, visible.map((item) => item.id).join("|")]);
+    if (settled2 && selectedId && !visible.some((item) => item.id === selectedId)) col.setSelected(null);
+  }, [settled2, selectedId, visible.map((item) => item.id).join("|")]);
   useEffect(() => {
     if (fileId && listedRoots && !shownFileList.some((file) => file.id === fileId)) setFileId(null);
   }, [fileId, shownFileList.map((file) => file.id).join("|")]);
@@ -134711,19 +134728,13 @@ function revealPath(path) {
   if (!path || !canRevealPath()) return Promise.resolve(false);
   return Promise.resolve(os.revealPath(path)).catch(() => false);
 }
-function shownProject() {
-  const context = $shootContext.get();
-  const projectId = context && context.kind === "project" && context.project ? context.project.project_id : null;
-  const imageDown2 = Boolean(context.modules && context.modules.image && context.modules.image.state === "unavailable");
-  return typeof projectId === "string" && projectId ? { projectId, epoch: context.contextEpoch || 0, imageDown: imageDown2 } : null;
-}
 var runtime_default = {
   id: ID,
   // FRM-009: Hermes' plugin list and Ctrl+K show this name (contrib/runtime-loader.ts: plugin.name ?? plugin.id).
   name: "Continuo",
   description: "Continuo film suite: Script, Image, Video, Cut, Audio and Deliver",
   register(ctx) {
-    rest = withProjectReopen(ctx.rest, shownProject);
+    rest = withProjectReopen(ctx.rest, () => shownProjectOf($shootContext.get()));
     Promise.resolve().then(() => rest("/projects/image-producer/session", { method: "POST" })).catch(() => {
     });
     setSdkDoors(ctx);
@@ -135095,8 +135106,8 @@ function VaryOneSetting({ catalog, selectedLoraOptions, manualEdit, current: cur
   const stateWord2 = (st) => VARY_STATE_WORD[st] || st;
   const stateText = (cell) => cell.state === "running" ? `Running ${varyElapsed(cell, now)}` : cell.state === "done" ? keptNameOf(cell) && !renderKeep ? "Kept" : `Done ${varyElapsed(cell, now)}` : stateWord2(cell.state);
   const runNowValue = currentValue(shownVariable);
-  const settled = cells.length > 0 && !running && cells.every((cell) => cell.state !== "queued" && cell.state !== "running");
-  const sameAsLast = settled && runVariable && runVariable.id === variable.id && cells.length === values2.length && cells.every((cell, i2) => cell.value === values2[i2]);
+  const settled2 = cells.length > 0 && !running && cells.every((cell) => cell.state !== "queued" && cell.state !== "running");
+  const sameAsLast = settled2 && runVariable && runVariable.id === variable.id && cells.length === values2.length && cells.every((cell, i2) => cell.value === values2[i2]);
   const axisBlocked = Boolean(variable.axis && variable.disabled);
   const onCellKey = (event, index) => {
     const move2 = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[event.key];
@@ -135813,6 +135824,9 @@ __filmSuiteTestHooks.previzEvaluate = evaluate;
 __filmSuiteTestHooks.previzSampleTimes = sampleTimes;
 __filmSuiteTestHooks.withProjectReopen = withProjectReopen;
 __filmSuiteTestHooks.requestedProject = requestedProject;
+__filmSuiteTestHooks.sentAgain = sentAgain;
+__filmSuiteTestHooks.shownProjectOf = shownProjectOf;
+__filmSuiteTestHooks.onProjectReopenFailed = onProjectReopenFailed;
 export {
   __filmSuiteTestHooks,
   runtime_default as default
