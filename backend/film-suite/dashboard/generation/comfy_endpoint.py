@@ -59,7 +59,7 @@ if not hasattr(_STATE, "lock"):
     _STATE.candidates = LOCAL_CANDIDATES
     _STATE.blocked = frozenset()  # origins never asked (the test session blocks the artist's 8188 and 8000)
 if not hasattr(_STATE, "systems"):
-    _STATE.systems = {}  # origin -> (monotonic time read, the engine's system.os or None): engine_system
+    _STATE.systems = {}  # origin -> (monotonic time read, the engine's system.os or None, seconds kept): engine_system
 
 # BCK-249: the client id this process sends with its prompts and listens under. ComfyUI sends a prompt's progress and
 # preview frames only to the websocket whose clientId is the prompt's client_id, and a second websocket with the same
@@ -215,8 +215,12 @@ def ask(origin: str, timeout: float = TEST_TIMEOUT_SECONDS) -> dict[str, object]
 # the engine's live lists (model_availability) so a restarted engine is read anew. Only a loader's model file changes:
 # an input named like ComfyUI's file lists (lora_name, unet_name, clip_name2, ModelPatchLoader's name, ...) whose value
 # is a relative path with a model file suffix. Prompts and every other text stay as they are, and so do the caller's
-# graph, snapshots and pins. Without an answer, or with a system not named here, the graph goes as it is.
+# graph, snapshots and pins. Without an answer, or with a system not named here, the graph goes as it is. A read that
+# fails is kept for MISS_SECONDS (as long as the local probe keeps a miss), so a switched-off or hanging engine costs
+# each submit no second wait. Every check of a model file against the engine's lists compares by path (model_listed),
+# so readiness admits what engine_graph then sends in the engine's spelling.
 SYSTEM_SECONDS = 30.0
+MISS_SECONDS = RETRY_SECONDS
 MODEL_FILE_SUFFIXES = (".safetensors", ".ckpt", ".pt", ".pt2", ".pth", ".bin", ".pkl", ".gguf", ".sft", ".onnx")
 WINDOWS_SYSTEMS = frozenset({"win32", "nt"})
 POSIX_SYSTEMS = ("linux", "darwin", "posix", "freebsd", "openbsd", "netbsd", "dragonfly", "sunos", "aix", "cygwin", "msys")
@@ -231,15 +235,35 @@ def engine_separator(system: object) -> str | None:
     return "/" if system.startswith(POSIX_SYSTEMS) else None
 
 
+def model_file(value: object) -> bool:
+    """Whether ``value`` names a model file in a subfolder: a relative path with a model file suffix."""
+    return (type(value) is str and ("/" in value or "\\" in value) and value.lower().endswith(MODEL_FILE_SUFFIXES)
+            and value[:1] not in "/\\" and ":" not in value and not any(ord(ch) < 32 for ch in value))
+
+
 def model_file_input(name: object, value: object) -> bool:
     """Whether ``name: value`` is a loader's model file in a subfolder (``lora_name: "krea2/x.safetensors"``)."""
-    if type(name) is not str or type(value) is not str:
+    if type(name) is not str:
         return False
     key = name.rstrip("0123456789")
-    if key != "name" and not key.endswith("_name"):
+    return (key == "name" or key.endswith("_name")) and model_file(value)
+
+
+def model_path(value: object) -> object:
+    """``value`` as a path: a model file in a subfolder with ``/`` for either separator, any other value as it is."""
+    return value.replace("\\", "/") if model_file(value) else value
+
+
+def model_listed(value: object, options: object) -> bool:
+    """Whether the engine's file list ``options`` holds the model file ``value``, compared by path: ``krea2\\x`` of a
+    pinned graph is ``krea2/x`` on a Linux engine and goes with that spelling (engine_graph). Text that is no model file
+    in a subfolder is compared as it is. Callers keep naming ``value`` as the graph has it."""
+    if not isinstance(options, (list, tuple)):
         return False
-    return (("/" in value or "\\" in value) and value.lower().endswith(MODEL_FILE_SUFFIXES) and value[:1] not in "/\\"
-            and ":" not in value and not any(ord(ch) < 32 for ch in value))
+    if value in options:
+        return True
+    wanted = model_path(value)
+    return model_file(value) and any(model_path(option) == wanted for option in options)
 
 
 def names_model_folders(graph: object) -> bool:
@@ -277,15 +301,15 @@ def same_graph(echoed: object, sent: object) -> bool:
 
 def engine_system(origin: str, timeout: float = TEST_TIMEOUT_SECONDS) -> str | None:
     """``system.os`` of the engine at ``origin`` (``GET /system_stats`` under the trust rule), kept per address for
-    ``SYSTEM_SECONDS``; another address is always read anew, and ``forget`` drops every kept answer. None when the
-    engine does not answer or does not say."""
+    ``SYSTEM_SECONDS``, a failed read for ``MISS_SECONDS``; another address is always read anew, and ``forget`` drops
+    every kept answer. None when the engine does not answer or does not say."""
     try:
         normalized = normalize(origin)
     except ValueError:
         return None
     kept_in = _STATE.systems  # forget() during the read replaces it: the answer then goes with the dropped one
     kept = kept_in.get(normalized)
-    if kept is not None and time.monotonic() - kept[0] < SYSTEM_SECONDS:
+    if kept is not None and time.monotonic() - kept[0] < kept[2]:
         return kept[1]
     if normalized in _STATE.blocked or (os.environ.get(NO_PROBE_ENV, "") and normalized in LOCAL_CANDIDATES):
         return None
@@ -293,11 +317,12 @@ def engine_system(origin: str, timeout: float = TEST_TIMEOUT_SECONDS) -> str | N
         with _opener.open(normalized + "/system_stats", timeout=timeout) as response:  # noqa: S310 - trust rule above
             data = json.loads(response.read(1024 * 1024))
     except (OSError, ValueError, TypeError, http.client.HTTPException):
-        return None  # no answer: asked again with the next graph that needs it
+        kept_in[normalized] = (time.monotonic(), None, MISS_SECONDS)  # the next submits do not wait for it again
+        return None
     system = data.get("system") if isinstance(data, dict) else None
     value = system.get("os") if isinstance(system, dict) else None
     value = value if type(value) is str and 0 < len(value) <= 32 else None
-    kept_in[normalized] = (time.monotonic(), value)
+    kept_in[normalized] = (time.monotonic(), value, SYSTEM_SECONDS)
     return value
 
 
@@ -415,6 +440,6 @@ __all__ = [
     "is_product_client_id", "process_client_id",
     "block", "configured_origin", "current_label", "engine_state", "forget", "invalid_reason", "is_engine_label", "is_loopback_host", "label_of", "normalize", "origin_source",
     "plugin_setting", "reachable", "setting_text", "tried_labels", "unreachable_reason",
-    "MODEL_FILE_SUFFIXES", "SYSTEM_SECONDS", "engine_graph", "engine_separator", "engine_spelling", "engine_system", "model_file_input",
-    "names_model_folders", "same_graph",
+    "MISS_SECONDS", "MODEL_FILE_SUFFIXES", "SYSTEM_SECONDS", "engine_graph", "engine_separator", "engine_spelling", "engine_system",
+    "model_file", "model_file_input", "model_listed", "model_path", "names_model_folders", "same_graph",
 ]

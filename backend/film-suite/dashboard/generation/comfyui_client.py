@@ -119,6 +119,7 @@ class ComfyUIClient:
         body: Any = None,
         query: Mapping[str, str] | None = None,
         stream: bool = False,
+        origin: str | None = None,
     ) -> Any:
         return await asyncio.to_thread(
             self._blocking_request,
@@ -127,6 +128,7 @@ class ComfyUIClient:
             body=body,
             query=query,
             stream=stream,
+            origin=origin,
         )
 
     def _blocking_request(
@@ -137,8 +139,9 @@ class ComfyUIClient:
         body: Any = None,
         query: Mapping[str, str] | None = None,
         stream: bool = False,
+        origin: str | None = None,
     ) -> Any:
-        url = self.origin + path
+        url = (self.origin if origin is None else origin) + path
         if query:
             encoded = urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
             url = f"{url}?{encoded}"
@@ -448,19 +451,19 @@ class ComfyUIClient:
         await self._request("POST", "/interrupt", body={"prompt_id": owned_id}, stream=True)
         return {"cancelled": True}
 
-    def _engine_graph(self, prompt: dict) -> dict:
-        return engine_graph(prompt, self.origin)
-
     async def submit(self, prompt: dict, *, client_id: str | None = None, extra_data: dict | None = None) -> dict:
-        if names_model_folders(prompt):  # a model file in a subfolder goes with the engine's separator (comfy_endpoint)
-            prompt = await asyncio.to_thread(self._engine_graph, prompt)
         body: dict[str, Any] = {"prompt": prompt}
         if client_id is not None:
             body["client_id"] = client_id
         if extra_data is not None:
             body["extra_data"] = extra_data
         try:
-            return await self._request("POST", "/prompt", body=body)
+            # One address for the whole submit: the separator is the one of the engine the prompt goes to, also when
+            # the address setting is saved while the engine's system is read.
+            origin = await asyncio.to_thread(lambda: self.origin)
+            if names_model_folders(prompt):  # a model file in a subfolder goes with the engine's separator (comfy_endpoint)
+                body["prompt"] = await asyncio.to_thread(engine_graph, prompt, origin)
+            return await self._request("POST", "/prompt", body=body, origin=origin)
         finally:
             note_engine_use()  # w47-q2: a lost answer may still have queued it; the idle watcher frees it later
 

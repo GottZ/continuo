@@ -14,8 +14,12 @@ import hashlib
 import importlib
 import importlib.util
 import json
+import os
+import socket
 import sys
 import threading
+import time
+import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -77,6 +81,18 @@ class _Engine:
                 self.wfile.write(data)
 
             def do_GET(self) -> None:  # noqa: N802 - http.server hook
+                if self.path == "/queue":
+                    return self._answer(200, {"queue_running": [], "queue_pending": []})
+                if self.path.startswith("/history/"):  # every prompt ran and made one picture
+                    return self._answer(200, {self.path.rsplit("/", 1)[1]: {
+                        "status": {"completed": True, "status_str": "success"},
+                        "outputs": {"3": {"images": [{"filename": "f.png", "subfolder": "", "type": "temp"}]}}}})
+                if self.path.startswith("/view?"):
+                    self.send_response(200)
+                    self.send_header("Content-Length", "4")
+                    self.end_headers()
+                    self.wfile.write(b"\x89PNG")
+                    return None
                 if self.path != "/system_stats":
                     return self._answer(404, {})
                 engine.asked += 1
@@ -228,6 +244,157 @@ def test_the_callers_graph_is_never_changed(engine):
     before = copy.deepcopy(graph)
     _submit(graph)
     assert graph == before
+
+
+@pytest.mark.parametrize("system", [_SILENT, _GARBLED])
+def test_a_failed_system_read_is_not_repeated_by_the_next_submits(engine, system):
+    endpoint = _module("comfy_endpoint")
+    e = engine(system)
+    for _ in range(3):
+        _submit(_graph(KREA2_LORA))
+    assert e.asked == 1 and e.posted == [_todays_bytes(_graph(KREA2_LORA))] * 3
+    endpoint.forget()  # saving the address setting: asked again
+    _submit(_graph(KREA2_LORA))
+    assert e.asked == 2
+    other = engine(system)  # another address is asked anew
+    _submit(_graph(KREA2_LORA))
+    assert (e.asked, other.asked) == (2, 1)
+
+
+def test_a_failed_system_read_is_asked_again_after_a_few_seconds(engine, monkeypatch):
+    endpoint = _module("comfy_endpoint")
+    monkeypatch.setattr(endpoint, "MISS_SECONDS", 0.2, raising=False)
+    e = engine(_SILENT)
+    _submit(_graph(KREA2_LORA))
+    _submit(_graph(KREA2_LORA))
+    assert e.asked == 1
+    time.sleep(0.3)
+    _submit(_graph(KREA2_LORA))
+    assert e.asked == 2
+
+
+def test_a_switched_off_engine_is_asked_for_its_system_once(engine, monkeypatch):
+    """With the engine off a submit waits for the refused prompt only: the refused system read is not repeated."""
+    endpoint, client = _module("comfy_endpoint"), _module("comfyui_client")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        origin = f"http://127.0.0.1:{probe.getsockname()[1]}"
+    monkeypatch.setenv("FILM_SUITE_COMFY_URL", origin)
+    reads, opener = [], endpoint._opener.open
+
+    def counted(url, *args, **kwargs):
+        reads.append(url)
+        return opener(url, *args, **kwargs)
+    monkeypatch.setattr(endpoint._opener, "open", counted)
+    for _ in range(3):
+        with pytest.raises(client.ComfyClientError):
+            _submit(_graph(KREA2_LORA))
+    assert reads == [origin + "/system_stats"]
+
+
+def _move_to(other):
+    """What saving another address in the settings does while an engine answers: the setting changes, kept answers go."""
+    def move() -> None:
+        os.environ["FILM_SUITE_COMFY_URL"] = other.origin
+        _module("comfy_endpoint").forget()
+    return move
+
+
+def test_a_submit_sends_its_prompt_to_the_engine_whose_system_it_read(engine, monkeypatch):
+    linux, windows = engine("linux"), engine("win32")
+    monkeypatch.setenv("FILM_SUITE_COMFY_URL", linux.origin)
+    linux.on_ask = _move_to(windows)  # the address changes while the system is read
+    _submit(_graph(KREA2_LORA))
+    assert windows.posted == [] and linux.sent()["2"]["inputs"]["lora_name"] == "krea2/krea2_general_edit_v2.safetensors"
+    _submit(_graph(KREA2_LORA))  # the next submit goes to the new address, with its spelling
+    assert windows.sent()["2"]["inputs"]["lora_name"] == KREA2_LORA and len(linux.posted) == 1
+
+
+def _rife():
+    name = "engine_model_paths_test_timeline_export"
+    if name not in sys.modules:
+        folder = DASHBOARD / "timeline_export"
+        spec = importlib.util.spec_from_file_location(name, folder / "__init__.py", submodule_search_locations=[str(folder)])
+        package = importlib.util.module_from_spec(spec)
+        sys.modules[name] = package
+        spec.loader.exec_module(package)
+    return importlib.import_module(f"{name}.rife_comfy")
+
+
+def test_the_rife_export_sends_its_prompt_to_the_engine_whose_system_it_read(engine, monkeypatch, tmp_path):
+    rife = _rife()
+    windows, linux = engine("win32"), engine("linux")
+    monkeypatch.setenv("FILM_SUITE_COMFY_URL", windows.origin)
+    windows.on_ask = _move_to(linux)
+    monkeypatch.setattr(rife, "MODEL", "frames/rife_v4.26.safetensors")  # a model file in a subfolder
+    monkeypatch.setattr(rife, "available", lambda: (True, ""))
+    monkeypatch.setattr(rife, "subprocess", types.SimpleNamespace(run=lambda *args, **kwargs: None))  # no ffmpeg here
+    made = rife.interpolate(Path("ffmpeg"), tmp_path / "in.yuv", (64, 64), 1, 2, tmp_path / "out.yuv", tmp_path, sleep=lambda _s: None)
+    assert made == 1 and linux.posted == []
+    assert windows.sent()["4"]["inputs"]["model_name"] == "frames\\rife_v4.26.safetensors"
+
+
+@pytest.mark.parametrize("runner", ["music_gen", "voice"])
+def test_the_music_and_voice_clients_send_to_the_engine_whose_system_they_read(engine, monkeypatch, runner):
+    """Each music or voice client keeps the address it was made with, for the system read and the prompt alike."""
+    linux, windows = engine("linux"), engine("win32")
+    monkeypatch.setenv("FILM_SUITE_COMFY_URL", linux.origin)
+    module = _by_path(f"engine_model_paths_{runner}_runner_origin", DASHBOARD / runner / "runner.py")
+    client = module.ComfyHTTP(client_id="c")
+    linux.on_ask = _move_to(windows)
+    assert client.submit(_graph(KREA2_LORA)) == "p-1"
+    assert windows.posted == [] and linux.sent()["2"]["inputs"]["lora_name"] == "krea2/krea2_general_edit_v2.safetensors"
+
+
+def _krea2_info(separator: str, lora: str) -> dict:
+    """/object_info of an engine that lists the Krea 2 Edit files with ``separator``, every slot as pinned."""
+    info: dict = {}
+    for target in ("krea2-general-edit-v2", "krea2-identity-edit-v2"):
+        manifest = json.loads((repository_root() / "workflows" / target / "manifest.json").read_text(encoding="utf-8"))
+        for slot in manifest["slots"]:
+            node = info.setdefault(slot["class_type"], {"input": {"required": {}, "optional": {}}})
+            node["input"][slot["schema_group"]][slot["input_name"]] = copy.deepcopy(slot["schema"])
+    files = {"CLIPLoader": ("clip_name", ["qwen3vl_4b_fp8_scaled.safetensors"]), "VAELoader": ("vae_name", ["qwen_image_vae.safetensors"]),
+             "LoraLoaderModelOnly": ("lora_name", [lora.replace("/", separator)])}
+    for class_type, (name, listed) in files.items():
+        info.setdefault(class_type, {"input": {"required": {}, "optional": {}}})["input"]["required"][name] = [listed, {}]
+    for class_type in ("PrimitiveStringMultiline", "GetImageSize", "EmptySD3LatentImage", "VAEEncode", "VAEDecode",
+                       "PreviewAny", "PreviewImage", "LoadImage"):
+        info.setdefault(class_type, {"input": {"required": {}, "optional": {}}})
+    return info
+
+
+@pytest.mark.parametrize("target", ["krea2-general-edit-v2", "krea2-identity-edit-v2"])
+@pytest.mark.parametrize("separator", ["/", "\\"])
+def test_the_pinned_krea2_lora_is_ready_on_an_engine_that_lists_it_with_its_own_separator(target, separator):
+    adapter = _module("krea2_edit_workflow_adapter").create_adapter()
+    pinned = {"krea2-general-edit-v2": KREA2_LORA, "krea2-identity-edit-v2": "krea2\\krea2_identity_edit_v2.safetensors"}[target]
+    request = {"schema": "studio.image-workflow-request/1", "target_id": target, "prompt": "Static check", "controls": {},
+               "references": [{"image": "filmsuite-ref-" + "0" * 32 + ".png [temp]", "role": "target"}]}
+    assert adapter.compile(request)["13"]["inputs"]["lora_name"] == pinned
+    health = adapter.static_health(request, _krea2_info(separator, pinned.replace("\\", "/")))
+    assert (health["state"], health["missing_files"], health["schema_mismatches"]) == ("ready_static", [], [])
+    # Another file is still missing, named as the graph names it.
+    other = adapter.static_health(request, _krea2_info(separator, "krea2/another.safetensors"))
+    assert other["state"] == "missing" and other["missing_files"] == [pinned]
+
+
+@pytest.mark.parametrize("separator", ["/", "\\"])
+def test_a_model_file_slot_is_compared_by_path(separator):
+    """The slot rule (image_readiness.graph_problems for inputs outside the file inputs, slot_problems of every
+    workflow target): ``clip_name1`` written with one separator is the file the engine lists with the other."""
+    readiness = _module("image_readiness")
+    other = "/" if separator == "\\" else "\\"
+    graph = {"3": {"class_type": "DualCLIPLoader", "inputs": {"clip_name1": f"encoders{other}clip_l.safetensors", "type": "flux"}}}
+    info = {"DualCLIPLoader": {"input": {"required": {"clip_name1": [[f"encoders{separator}clip_l.safetensors"], {}],
+                                                      "type": [["flux", "sd3"], {}]}}}}
+    assert readiness.graph_problems(graph, info)["schema_problems"] == []
+    info["DualCLIPLoader"]["input"]["required"]["clip_name1"] = [[f"encoders{separator}clip_g.safetensors"], {}]
+    assert [p["problem"] for p in readiness.graph_problems(graph, info)["schema_problems"]] == ["option_removed"]
+    # A choice that is no model file is compared as it is.
+    graph = {"5": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": f"exponential{other}etdrk2_2s"}}}
+    info = {"KSamplerSelect": {"input": {"required": {"sampler_name": [[f"exponential{separator}etdrk2_2s"], {}]}}}}
+    assert [p["problem"] for p in readiness.graph_problems(graph, info)["schema_problems"]] == ["option_removed"]
 
 
 @pytest.mark.parametrize("runner", ["music_gen", "voice"])
