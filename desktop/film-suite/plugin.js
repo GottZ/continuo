@@ -60675,6 +60675,7 @@ function answerCode(outcome) {
 }
 var settled = (promise) => Promise.resolve(promise).then((value) => ({ value }), (error) => ({ error }));
 var deliver = (outcome) => "value" in outcome ? outcome.value : Promise.reject(outcome.error);
+var answered = (outcome) => "value" in outcome && answerCode(outcome) === "";
 var imageDown = (payload) => Boolean(payload && payload.modules && payload.modules.image && payload.modules.image.state === "unavailable");
 function shownProjectOf(context) {
   const projectId = context && context.kind === "project" && context.project ? context.project.project_id : null;
@@ -60735,7 +60736,11 @@ function withProjectReopen(raw, shown, now = Date.now) {
     const opening = await reopen(state, projectId, before.epoch, sentAfter, again);
     if (!opening.opened || !again || !sameProject(before, projectId)) return deliver(first);
     const second = await settled(raw(path, options));
-    if (opening.fresh && answerCode(second) === code2) state.stops.add(stop2);
+    if (opening.fresh && !answered(second)) {
+      state.stops.add(stop2);
+      const secondCode = answerCode(second);
+      if (NOT_OPEN.has(secondCode)) state.stops.add(`${routeOf(path)}|${secondCode}`);
+    }
     return deliver(second);
   };
 }
@@ -60915,10 +60920,10 @@ async function openRecent(project) {
   if (!projectId || !rest) return;
   const storage = shootSessionStorage();
   decisionToken += 1;
-  explicitOpenings += 1;
   writeShootSession(storage, { kind: SHOOT_CONTEXT_PROJECT, project_id: projectId });
   patchChooser({ busy: "open", error: "" });
   try {
+    explicitOpenings += 1;
     const payload = await rest("/projects/open-recent", { method: "POST", body: { project_id: projectId }, timeoutMs: 3e4 });
     const next = resolveShootSession(storage, payload);
     if (!next || !next.project) {

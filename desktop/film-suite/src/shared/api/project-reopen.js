@@ -8,17 +8,21 @@
 // the project open. One opening serves every call refused at the same time; a call is sent again at most once; a
 // call for another project, or after the page closed or switched the project, is answered as it came.
 // Opening again is for a backend that started again and nothing else:
-// - When the project opened for a call and that same call is still refused the same way, opening does not fix that
-//   refusal (project_unavailable is also the backend's answer for, say, damaged media marks): that route with that
-//   code is answered as it comes until the page opens the project itself. Every other route is still recovered, also
-//   at a later restart. A call that only found an opening made for another call (it was sent before that opening
-//   ended) marks nothing: a second restart in between explains its refusal as well.
+// - When the project opened for a call and that same call still does not get through (it is refused again in any
+//   way, times out or fails with a 5xx), opening does not fix that route or cannot show that it does
+//   (project_unavailable is also the backend's answer for, say, damaged media marks): that route with its not-open
+//   codes is answered as it comes until the page opens the project itself, so a poll never opens the project again and
+//   again. Every other route is still recovered, also at a later restart. A call that only found an opening made for
+//   another call (it was sent before that opening ended) marks nothing: a second restart in between explains its
+//   refusal as well.
 // - When the project opens but its Image state does not (modules.image unavailable, for example a stored job no
 //   longer reads), opening again cannot help either; the project stays open for Video, Audio and Cut.
-// - Only an answer that the project is gone from its folder (DEFINITIVE) takes the page to Start, as a failed restore
-//   does. Anything else (no answer, a 5xx, project_busy, an offline folder, a project that is not in the recent list)
-//   keeps the page and its unsaved work where they are, answers the refused call as it came and allows a later
-//   opening, after a wait that doubles each time.
+// - Only an answer that the project file is gone (DEFINITIVE) takes the page to Start, as a failed restore does. From
+//   /projects/open-recent that is project_manifest_missing: the folder is there, its project.json is not. A folder that
+//   is gone as a whole answers project_unavailable there, as an offline folder does. Anything else (no answer, a 5xx,
+//   project_busy, project_unavailable, a project that is not in the recent list) keeps the page and its unsaved work
+//   where they are, answers the refused call as it came and allows a later opening, after a wait that doubles each
+//   time, at most REOPEN_WAIT_MAX_MS.
 
 const NOT_OPEN = new Set(['project_not_open', 'image_film_unavailable', 'project_unavailable'])
 // project_not_found is not among them: /projects/open-recent answers it when the id is not in the recent list (12
@@ -112,6 +116,8 @@ function answerCode(outcome) {
 
 const settled = promise => Promise.resolve(promise).then(value => ({ value }), error => ({ error }))
 const deliver = outcome => ('value' in outcome ? outcome.value : Promise.reject(outcome.error))
+// The call got through: an answer that is no refusal (a thrown answer, a timeout or a 5xx is not one).
+const answered = outcome => 'value' in outcome && answerCode(outcome) === ''
 
 const imageDown = payload => Boolean(payload && payload.modules && payload.modules.image && payload.modules.image.state === 'unavailable')
 
@@ -191,9 +197,14 @@ function withProjectReopen(raw, shown, now = Date.now) {
     const opening = await reopen(state, projectId, before.epoch, sentAfter, again)
     if (!opening.opened || !again || !sameProject(before, projectId)) return deliver(first)
     const second = await settled(raw(path, options))
-    // The project opened for this very call and the call is still refused the same way: opening does not fix this
-    // route's refusal. After an opening made for another call, a second restart can explain it: nothing is marked.
-    if (opening.fresh && answerCode(second) === code) state.stops.add(stop)
+    // The project opened for this very call and the call still does not get through: opening does not fix this route,
+    // or nothing shows that it does. Its not-open codes open nothing more, else every poll would open the project again.
+    // After an opening made for another call, a second restart can explain the refusal: nothing is marked.
+    if (opening.fresh && !answered(second)) {
+      state.stops.add(stop)
+      const secondCode = answerCode(second)
+      if (NOT_OPEN.has(secondCode)) state.stops.add(`${routeOf(path)}|${secondCode}`)
+    }
     return deliver(second)
   }
 }

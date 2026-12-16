@@ -478,4 +478,85 @@ void runSuite('project-reopen', async check => {
     }
   })
 
+  await check('a call that its own opening does not get through stops its route, however it fails: a timeout, a 5xx, the other not-open code', async () => {
+    const status = '/projects/image-producer/status'
+    const submit = '/projects/image-producer/workflow-submit'
+    const variants = [
+      // [name, answer of the poll sent again right after its opening, answer of every later poll]
+      ['timeout', () => new Error('Request timed out'), () => refused('project_not_open')],
+      ['5xx', () => Object.assign(new Error('503: {"detail":"Service Unavailable"}'), { statusCode: 503 }), () => refused('project_not_open')],
+      ['the other not-open code', () => refused('project_unavailable'), () => refused('project_unavailable')]
+    ]
+    for (const [name, resent, later] of variants) {
+      let at = 0
+      let open = false
+      let opens = 0
+      let justOpened = false
+      const host = fakeRest(path => {
+        if (path === '/projects/open-recent') { opens += 1; open = true; justOpened = true; return opened(PID) }
+        if (path === status) {
+          if (justOpened) { justOpened = false; return resent() }
+          return opens ? later() : refused('project_not_open')
+        }
+        return open ? { ok: path } : refused('project_not_open')
+      })
+      const rest = hooks.withProjectReopen(host.raw, shownAs(PID), () => at)
+      const poll = { method: 'POST', body: { owner_scope: OWNER, image_producer_job_id: 'imgjob_' + '5'.repeat(32) } }
+      for (at = 0; at < 600_000; at += 2_000) await rest(status, poll).catch(() => null)  // a status poll every 2 s for 10 minutes
+      assert.equal(host.opens().length, 1, name)
+      assert.equal(host.calls.filter(c => c.path === status).length, 301, name)
+      at = 700_000
+      open = false  // a real restart later: every other route is still recovered
+      assert.deepEqual(await rest(submit, { method: 'POST', body: { owner_scope: OWNER, operation_id: 'imgop_' + '6'.repeat(32) } }), { ok: submit }, name)
+      assert.equal(host.opens().length, 2, name)
+    }
+  })
+
+  await check('a poll that gets through after its opening keeps its route: two restarts 3 s apart are both recovered', async () => {
+    let at = 0
+    let open = false
+    const host = fakeRest(path => {
+      if (path === '/projects/open-recent') { open = true; return opened(PID) }
+      return open ? { ok: path } : refused('project_not_open')
+    })
+    const rest = hooks.withProjectReopen(host.raw, shownAs(PID), () => at)
+    const status = '/projects/image-producer/status'
+    const poll = { method: 'POST', body: { owner_scope: OWNER, image_producer_job_id: 'imgjob_' + '6'.repeat(32) } }
+    for (const [step, restart] of [[0, true], [2_000, false], [3_000, true], [4_000, false], [120_000, true]]) {
+      at = step
+      if (restart) open = false
+      assert.deepEqual(await rest(status, poll), { ok: status }, `at ${step}`)
+    }
+    assert.equal(host.opens().length, 3)
+  })
+
+  await check('a session write that throws while the artist opens another project does not keep a gone project on the page', async () => {
+    const m = await openedPage('', twoProjects)
+    try {
+      await m.page.evaluate(() => {
+        const original = Storage.prototype.setItem
+        let thrown = false
+        Storage.prototype.setItem = function (key, value) {
+          if (!thrown && key === 'hermes.film-suite.shoot-context/v1') { thrown = true; window.__state.writeThrew = true; throw new DOMException('The quota has been exceeded.', 'QuotaExceededError') }
+          return original.call(this, key, value)
+        }
+        window.__state.log = []
+      })
+      await m.page.click('[data-testid="film-suite-project"]')
+      await m.page.click('[data-testid="project-menu-all"]')
+      await m.page.locator(`[data-testid="project-recent"][data-project="${OTHER}"]`).click()  // its session write throws
+      await m.page.waitForFunction(() => window.__state.writeThrew === true)
+      assert.equal((await log(m)).filter(r => r.url === '/projects/open-recent').length, 0)
+      await m.page.locator(`[data-testid="project-recent"][data-project="${PID}"]`).click()  // back to the project shown
+      await m.page.getByTestId('fim-generate').waitFor()
+      await m.page.evaluate(() => { window.__state.restarted = true })  // and now its project file is gone
+      await m.page.getByTestId('fim-generate').click()
+      await m.page.locator('[data-testid="fim-issue"], [data-testid="project-start"] .fss-error').first().waitFor({ timeout: 10000 })
+      await m.page.locator('[data-testid="project-start"] .fss-error').first().waitFor({ timeout: 3000 }).catch(() => null)
+      assert.match(await m.page.evaluate(() => [...document.querySelectorAll('[data-testid="project-start"] .fss-error')].map(e => e.textContent).join(' | ')),
+        /Project file missing from its folder/)
+      assert.equal(await m.page.locator(`[data-testid="project-recent"][data-project="${PID}"]`).count(), 1)
+    } finally { await m.close() }
+  })
+
 })

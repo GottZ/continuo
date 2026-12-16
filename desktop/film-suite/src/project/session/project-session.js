@@ -220,10 +220,11 @@ async function openRecent(project) {
   // Explicit choice: supersede any in-flight persisted-project restore before
   // we mutate the session, so a late restore response can't override this.
   decisionToken += 1
-  explicitOpenings += 1
   writeShootSession(storage, { kind: SHOOT_CONTEXT_PROJECT, project_id: projectId })
   patchChooser({ busy: 'open', error: '' })
   try {
+    // Counted only here, where `finally` takes it back: a session write that throws above must not leave it counted.
+    explicitOpenings += 1
     const payload = await rest('/projects/open-recent', { method: 'POST', body: { project_id: projectId }, timeoutMs: 30_000 })
     const next = resolveShootSession(storage, payload)
     if (!next || !next.project) {
