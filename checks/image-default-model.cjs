@@ -3,9 +3,10 @@
 // Behaviour check: the model Image opens on when nothing was picked.
 // The default family is shown unless the engine's answer says it cannot run the default but can run another family;
 // then a family it can run is shown: never one served by a subscription or paid provider (provider_group), and one with
-// a render on record before the others. A pick (a stored target, or the default picked last) always wins, the choice
-// is never saved, and nothing moves once the artist has typed or clicked, or after the first catalog answer: a later
-// read (window focus) keeps the family shown, also when the first answer was the default ready or no engine.
+// a render on record before the others. A pick (a stored target, the default picked last, the default picked while
+// Image is open, or one of its presets chosen before the engine answers) always wins, the choice is never saved, and
+// nothing moves once the artist has typed or clicked, or after the first catalog answer: a later read (window focus)
+// keeps the family shown, also when the first answer was the default ready or no engine.
 
 const assert = require('assert')
 const { mount, runSuite, decideNoProject } = require('./lib/mount.cjs')
@@ -129,6 +130,32 @@ void runSuite('image-default-model', async check => {
     const m = await opened(catalog({ families: [workflowFamily('first-picture', 'First Picture', true),
       workflowFamily('second-picture', 'Second Picture', true, { rendered: true })] }))
     try { assert.equal(await shown(m), 'Second Picture') } finally { await m.close() }
+  })
+  await check('a pick of the default once a later catalog lets the engine run it ends the fallback: the default stays, also after the next read', async () => {
+    const m = await opened(catalog())
+    try {
+      assert.equal(await shown(m), 'First Picture')
+      // The engine gains the default's files (a model download), the page reads the catalog again and stays put.
+      await readAgain(m, catalog({ krea: true }), `(${moved})()`)
+      await m.page.getByTestId('fim-family').click()
+      await m.page.locator('[data-testid="fim-family-option"][data-family="krea2"][data-runnable="true"]').click()
+      await m.page.waitForFunction(() => (document.querySelector('[data-testid="fim-family"]') || {}).textContent.trim() === 'Krea 2', null, { timeout: 10000 })
+      assert.equal((await m.storage())['filmSuite.image.modelRecents'][0], 'krea2')
+      // The next answer misses the default's files again: the pick stays, the page names what is missing.
+      await readAgain(m, catalog(), `(${moved})() || document.querySelector('[data-testid="fim-health"]')?.getAttribute('data-state') === 'missing'`)
+      assert.equal((await m.page.getByTestId('fim-family').innerText()).trim(), 'Krea 2')
+      assert.deepEqual(m.errors, [])
+    } finally { await m.close() }
+  })
+  await check('a preset chosen from the palette before the engine answers keeps the default', async () => {
+    const m = await opened(catalog(), {}, true)
+    try {
+      await m.page.waitForFunction(() => typeof window.__releaseCatalog === 'function')
+      assert.ok(await m.page.evaluate(() => window.__runPalette('Image: Preset: Raw')), 'Image: Preset: Raw is a palette row')
+      await m.page.waitForFunction(() => document.querySelector('[data-testid="fim-presets"] [data-preset="raw"]')?.getAttribute('aria-pressed') === 'true')
+      await m.page.evaluate(() => window.__releaseCatalog())
+      assert.equal(await shown(m), 'Krea 2')
+    } finally { await m.close() }
   })
   await check('the default stays when it runs, when nothing runs and without the engine answer', async () => {
     for (const answer of [catalog({ krea: true }), catalog({ first: false, second: false }), catalog({ engine: null }),

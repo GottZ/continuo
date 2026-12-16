@@ -15,13 +15,15 @@ export function useImageTarget(modelCatalog, profile, ownerScope, touchedRef = n
   // Decided once and never saved: a pick (stored target, or the default picked last) always wins, and nothing moves
   // once the artist has typed or clicked. The first catalog decides (it carries the engine's answer, also "no engine
   // answers"): the model may change when Image opens, never while it is open, so a later read (window focus, the
-  // engine coming up) keeps the family shown.
+  // engine coming up) keeps the family shown. A preset chosen before that (Turbo / Raw are the default's presets; the
+  // palette and Hermes set them without a key or click in Image) is a pick of the default as well.
   const [fallback, setFallback] = useState(null);
+  const [firstProfile] = useState(profile);
   useEffect(() => {
     if (fallback !== null || selection) return;
-    if (!touchedRef || touchedRef.current || imageModelRecents()[0] === IMAGE_PRESENTATION.family.id) { setFallback(false); return; }
+    if (!touchedRef || touchedRef.current || profile !== firstProfile || imageModelRecents()[0] === IMAGE_PRESENTATION.family.id) { setFallback(false); return; }
     if (modelCatalog) setFallback(imageFallbackTarget(modelCatalog) || false);
-  }, [modelCatalog, selection, fallback]);
+  }, [modelCatalog, selection, fallback, profile]);
   const chosen = selection || fallback || null;
   const familyId = chosen?.familyId || IMAGE_PRESENTATION.family.id;
   const family = modelCatalog?.families.find(f => f.id === familyId);
@@ -57,8 +59,10 @@ export function useImageTarget(modelCatalog, profile, ownerScope, touchedRef = n
     const f = modelCatalog?.families.find(f => f.id === familyId);
     const v = f?.variants.find(v => v.id === variantId && imageVariantRunnable(v)) || f?.variants.find(imageVariantRunnable);
     if (!v) return;
+    // The default is saved as no target (null), so the pick itself ends the fallback: else the family chosen
+    // without a pick would still be shown once the engine can run the default (a later catalog read).
     const next = v.workflow ? { familyId, variantId: v.id } : null;
-    storageSet('filmSuite.image.target', next); setSelection(next);
+    storageSet('filmSuite.image.target', next); setSelection(next); setFallback(false);
   };
   const references = (descriptor?.media_roles || []).flatMap(r => media[r.id] || []);
   // w1-imgout `run` block of the target: batch bounds and LoRA support (rendered / untested / unsupported).

@@ -88511,14 +88511,15 @@ function useImageTarget(modelCatalog, profile, ownerScope, touchedRef = null) {
   const [selection, setSelection] = useState(() => storageGet("filmSuite.image.target", null));
   const [drafts, setDrafts] = useState(() => storageGet("filmSuite.image.targetDrafts", {}));
   const [fallback, setFallback] = useState(null);
+  const [firstProfile] = useState(profile);
   useEffect(() => {
     if (fallback !== null || selection) return;
-    if (!touchedRef || touchedRef.current || imageModelRecents()[0] === IMAGE_PRESENTATION.family.id) {
+    if (!touchedRef || touchedRef.current || profile !== firstProfile || imageModelRecents()[0] === IMAGE_PRESENTATION.family.id) {
       setFallback(false);
       return;
     }
     if (modelCatalog) setFallback(imageFallbackTarget(modelCatalog) || false);
-  }, [modelCatalog, selection, fallback]);
+  }, [modelCatalog, selection, fallback, profile]);
   const chosen = selection || fallback || null;
   const familyId = chosen?.familyId || IMAGE_PRESENTATION.family.id;
   const family = modelCatalog?.families.find((f2) => f2.id === familyId);
@@ -88553,6 +88554,7 @@ function useImageTarget(modelCatalog, profile, ownerScope, touchedRef = null) {
     const next = v.workflow ? { familyId: familyId2, variantId: v.id } : null;
     storageSet("filmSuite.image.target", next);
     setSelection(next);
+    setFallback(false);
   };
   const references = (descriptor?.media_roles || []).flatMap((r) => media[r.id] || []);
   const run = descriptor?.run || null;
