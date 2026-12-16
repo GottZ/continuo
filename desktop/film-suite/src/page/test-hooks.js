@@ -293,3 +293,8 @@ __filmSuiteTestHooks.previzNormalClip = __pvNormalClip
 __filmSuiteTestHooks.previzEvaluate = __pvEvaluate
 __filmSuiteTestHooks.previzSampleTimes = __pvSampleTimes
 // page-live reaches it through the exported hooks (checks/page-live/previz-stage1.cjs reads them via the frame fake's import).
+// The refusal an Image edit shows and the bridge snapshot it reaches the agent in (checks/edit-refusal-text.cjs).
+import { editErrText as __editErrText } from "../image/module/parts/use-image-generative.js";
+import { imageBridgeSnapshot as __imageBridgeSnapshot } from "../image/bridge/image-bridge-schema.js";
+__filmSuiteTestHooks.editErrText = __editErrText
+__filmSuiteTestHooks.imageBridgeSnapshot = __imageBridgeSnapshot

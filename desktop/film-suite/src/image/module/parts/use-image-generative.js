@@ -104,11 +104,29 @@ const sha256 = async bytes => {
   if (typeof crypto !== 'undefined' && crypto.subtle && crypto.subtle.digest) { try { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), x => x.toString(16).padStart(2, '0')).join('') } catch { /* below */ } }
   return sha256Bytes(bytes)
 }
+// A refusal's own sentence, whole: a missing node's reason names its package and runs past 300 characters. The host
+// throws "<status>: <body>" (the desktop may put its own words before it); Continuo's body is {"error": {"code",
+// "message"}}. A refusal says by its code that the engine is off, never by words inside its message (a package name may
+// hold them). Only a body that is no such answer (a proxy's page) is cut.
+const refusalOf = text => {
+  const at = text.indexOf('{')
+  if (at < 0) return null
+  try {
+    const body = JSON.parse(text.slice(at))
+    const said = body && typeof body.error === 'object' && body.error ? body.error : body
+    return said && typeof said === 'object' ? { code: typeof said.code === 'string' ? said.code : '', message: typeof said.message === 'string' ? said.message : '' } : null
+  } catch {
+    return null
+  }
+}
 const errText = (error, fallback) => {
   const raw = String((error && error.message) || error || '')
+  const said = refusalOf(raw)
+  if (said && /unreachable/i.test(said.code)) return 'Image engine off'
+  if (said && said.message) return said.message
   if (/unreachable|ECONN|Failed to fetch/i.test(raw)) return 'Image engine off'
-  const m = raw.match(/"message"\s*:\s*"([^"]{1,200})"/)
-  return (m ? m[1] : raw.replace(/^\d+:\s*/, '').slice(0, 200)) || fallback
+  const body = /(?:^|\s)\d{3}:\s*([\s\S]*)$/.exec(raw)
+  return (body ? body[1].slice(0, 200) : raw) || fallback
 }
 const decodeRgba = (pngB64, w, h) => new Promise((resolve, reject) => {
   const img = new Image()
