@@ -88487,12 +88487,34 @@ function captionPromptNote(grammar) {
 }
 
 // desktop/film-suite/src/image/workbench/parts/use-image-target.js
-function useImageTarget(modelCatalog, profile, ownerScope) {
+function imageFallbackTarget(modelCatalog) {
+  if (!modelCatalog || !Array.isArray(modelCatalog.families) || modelCatalog.engine?.reachable !== true) return null;
+  const byId2 = (id) => modelCatalog.families.find((f2) => f2.id === id);
+  if (byId2(IMAGE_PRESENTATION.family.id)?.variants.some(imageVariantRunnable)) return null;
+  for (const row2 of imageFamilyRows(modelCatalog)) {
+    const variants = row2.runnable ? byId2(row2.id).variants.filter((v2) => v2.workflow && imageVariantRunnable(v2)) : [];
+    const v = variants.find((v2) => v2.workflow.capabilities?.create) || variants[0];
+    if (v) return { familyId: row2.id, variantId: v.id };
+  }
+  return null;
+}
+function useImageTarget(modelCatalog, profile, ownerScope, touchedRef = null) {
   const [selection, setSelection] = useState(() => storageGet("filmSuite.image.target", null));
   const [drafts, setDrafts] = useState(() => storageGet("filmSuite.image.targetDrafts", {}));
-  const familyId = selection?.familyId || IMAGE_PRESENTATION.family.id;
+  const [fallback, setFallback] = useState(null);
+  useEffect(() => {
+    if (fallback !== null || selection) return;
+    if (!touchedRef || touchedRef.current || imageModelRecents()[0] === IMAGE_PRESENTATION.family.id) {
+      setFallback(false);
+      return;
+    }
+    const next = imageFallbackTarget(modelCatalog);
+    if (next) setFallback(next);
+  }, [modelCatalog, selection, fallback]);
+  const chosen = selection || fallback || null;
+  const familyId = chosen?.familyId || IMAGE_PRESENTATION.family.id;
   const family = modelCatalog?.families.find((f2) => f2.id === familyId);
-  const variant2 = family?.variants.find((v) => v.id === (selection?.variantId || profile));
+  const variant2 = family?.variants.find((v) => v.id === (chosen?.variantId || profile));
   const descriptor = variant2?.workflow || null;
   const targetId = descriptor?.target_id || variant2?.suite_targets?.[0] || "";
   const draftKey2 = `${ownerScope}|${targetId}`;
@@ -91140,7 +91162,20 @@ function useImageWorkbench(options = {}) {
       return stopFollowing;
     }
   });
-  const imageTarget = useImageTarget(modelCatalog, profile, ownerScope);
+  const touchedRef = useRef(false);
+  useEffect(() => {
+    const root = rootRef && rootRef.current;
+    if (touchedRef.current || !root) return void 0;
+    const mark = () => {
+      touchedRef.current = true;
+    };
+    const events = ["pointerdown", "keydown", "input"];
+    for (const name2 of events) root.addEventListener(name2, mark, true);
+    return () => {
+      for (const name2 of events) root.removeEventListener(name2, mark, true);
+    };
+  });
+  const imageTarget = useImageTarget(modelCatalog, profile, ownerScope, touchedRef);
   const {
     stopFollowing,
     submitGeneration,
