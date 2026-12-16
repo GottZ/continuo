@@ -1129,7 +1129,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # _image_engine_elsewhere. 2102 -> 2104.
     # Review of that change: +1 image/model_files_1.py _image_engine_lists_origin (the engine's lists are kept per address).
     # 2104 -> 2105.
-    assert len(declarations) == 2105
+    # One mark for every kept engine list: -1 image/model_files_1.py _image_engine_lists_origin; +4 _IMAGE_ENGINE_LISTS_FROM,
+    # _image_engine_lists_from, _image_engine_lists_kept, _image_engine_lists_local. 2105 -> 2108.
+    assert len(declarations) == 2108
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1596,8 +1598,14 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # _image_engine_model_lists (only for an engine on another computer) and _image_lora_rows (only names that pass
     # name_ok count as listed); values changed _IMAGE_MODEL_FILES_CACHE, _IMAGE_LORA_CACHE (+origin).
     # 2104 -> 2105; ac6b290b.. -> 4cd41664..
+    # One mark for every kept engine list (the model-file and LoRA caches and the availability lists change together):
+    # -1 image/model_files_1.py _image_engine_lists_origin; +4 _IMAGE_ENGINE_LISTS_FROM, _image_engine_lists_from,
+    # _image_engine_lists_kept (an answer of the old address is not kept after a switch), _image_engine_lists_local (lists
+    # from another computer are dropped on the local path without asking the engine); bodies changed
+    # _image_live_model_files, _image_engine_model_lists, image/loras_1.py _image_live_loras; values changed
+    # _IMAGE_MODEL_FILES_CACHE, _IMAGE_LORA_CACHE (no own origin). 2105 -> 2108; 4cd41664.. -> eada983b..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '4cd41664fb17ac6d7fb1a3828e75300fb587382de8596c0dce5729a7e3497790'
+        'eada983b9bb21eaa3b19572824487a2fcf0b79273a7f79a4e992c2b15983cf88'
     )
 
 

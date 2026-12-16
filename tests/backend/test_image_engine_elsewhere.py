@@ -58,13 +58,19 @@ class EngineOnAnotherComputerTests(unittest.TestCase):
                        "LoraLoader": ("lora_name", list(ENGINE_LORAS)),
                        "LoraLoaderModelOnly": ("lora_name", list(ENGINE_LORAS))}
         self.asked: list[str] = []
+        self.engines: dict[str, dict] = {}  # another engine per address; the rest is self.engine
+        self.gate = None  # (address, asyncio.Event): that engine answers once the event is set
         test = self
 
         async def object_info(client_self, class_type):
             test.asked.append(class_type)
-            if test.engine is None:
+            origin = client_self.origin
+            if test.gate is not None and test.gate[0] == origin:
+                await test.gate[1].wait()
+            engine = test.engines.get(origin, test.engine)
+            if engine is None:
                 raise OSError("the engine does not answer")
-            field, names = test.engine[class_type]
+            field, names = engine[class_type]
             return {class_type: {"input": {"required": {field: [list(names)]}}}}
 
         address = mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": ELSEWHERE})
@@ -198,6 +204,81 @@ class EngineOnAnotherComputerTests(unittest.TestCase):
         self.assertEqual([row["name"] for row in switched["loras"]], ["other_engine.safetensors"])
         self.assertTrue(installed["krea2_raw_int8_convrot.safetensors"])
         self.assertFalse(installed["krea2_turbo_int8_convrot.safetensors"])
+
+    # --- one address for every kept list ------------------------------------------------------------------------
+    # The model-file and LoRA caches and the availability lists come from one address together.
+    OTHER = "http://192.0.2.11:8188"
+    OTHER_ENGINE = {"UNETLoader": ("unet_name", ["krea2_raw_int8_convrot.safetensors"]),
+                    "CLIPLoader": ("clip_name", list(KREA2_FILES["text_encoder"][1])),
+                    "VAELoader": ("vae_name", list(KREA2_FILES["vae"][1])),
+                    "LoraLoader": ("lora_name", ["other_engine.safetensors"]),
+                    "LoraLoaderModelOnly": ("lora_name", ["other_engine.safetensors"])}
+
+    def loras(self) -> list[str]:
+        body = self.post("/projects/image-producer/loras", {"schema": SCHEMA, "kind": "image_producer_loras"}).json()
+        return sorted(row["name"] for row in body["loras"])
+
+    def test_after_a_switch_reading_the_loras_keeps_the_new_engines_files(self) -> None:
+        """Both lists read from one engine, then another address: the catalog reads the new engine's files, and reading
+        its LoRAs afterwards keeps them; the next catalog still has them installed."""
+        self.engines[self.OTHER] = self.OTHER_ENGINE
+        self.assertEqual(self.loras(), sorted(ENGINE_LORAS))
+        self.assertTrue(all(self.installed().values()))
+        with mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": self.OTHER}):
+            first = self.installed()
+            self.assertEqual(self.loras(), ["other_engine.safetensors"])
+            again = self.installed()
+        for answer in (first, again):
+            self.assertEqual((answer["krea2_raw_int8_convrot.safetensors"], answer["krea2_turbo_int8_convrot.safetensors"],
+                              answer["qwen3vl_4b_fp8_scaled.safetensors"]), (True, False, True), answer)
+
+    def test_from_another_computer_to_this_one_the_folders_answer_at_once(self) -> None:
+        """The lists of an engine on another computer are dropped when the address goes back to this computer (or is
+        removed), without asking the local engine: this computer's folders answer, not the other engine's list."""
+        self.put_here()
+        (self.models / "diffusion_models" / "krea2_raw_int8_convrot.safetensors").unlink()  # here: Turbo, no Raw
+        self.engine["UNETLoader"] = ("unet_name", ["krea2_raw_int8_convrot.safetensors"])  # there: Raw, no Turbo
+        for address in ("http://127.0.0.1:8188", None):
+            with self.subTest(address=address):
+                elsewhere = self.installed()
+                self.assertEqual((elsewhere["krea2_raw_int8_convrot.safetensors"], elsewhere["krea2_turbo_int8_convrot.safetensors"]),
+                                 (True, False))
+                with mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": address or ""}):
+                    if address is None:
+                        del os.environ["FILM_SUITE_COMFY_URL"]
+                    asked = len(self.asked)
+                    here = self.installed()
+                    self.assertEqual(len(self.asked), asked)
+                self.assertEqual((here["krea2_raw_int8_convrot.safetensors"], here["krea2_turbo_int8_convrot.safetensors"]),
+                                 (False, True))
+
+    def test_an_answer_from_the_old_address_that_arrives_after_a_switch_is_not_kept(self) -> None:
+        """The address changes while a list is still being read from the old one: that late answer is not kept for the
+        new address."""
+        self.put_here()
+        self.engine["UNETLoader"] = ("unet_name", ["krea2_raw_int8_convrot.safetensors"])  # the old engine: no Turbo
+
+        async def scene() -> tuple[dict, dict]:
+            release = asyncio.Event()
+            self.gate = (ELSEWHERE, release)
+            body = {"schema": SCHEMA, "kind": "image_producer_catalog"}
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://t", timeout=60) as c:
+                late = asyncio.create_task(c.post("/projects/image-producer/catalog", json=body))
+                while not self.asked:
+                    await asyncio.sleep(0.01)
+                os.environ["FILM_SUITE_COMFY_URL"] = "http://127.0.0.1:8188"
+                during = await c.post("/projects/image-producer/catalog", json=body)
+                release.set()
+                await late
+                after = await c.post("/projects/image-producer/catalog", json=body)
+            files = lambda r: {i["name"]: i["installed"] for items in r.json()["render_spec_v2"]["files"].values() for i in items}
+            return files(during), files(after)
+
+        with mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": ELSEWHERE}):
+            during, after = asyncio.run(scene())
+        for answer in (during, after):
+            self.assertEqual((answer["krea2_raw_int8_convrot.safetensors"], answer["krea2_turbo_int8_convrot.safetensors"]),
+                             (True, True), answer)
 
     def test_a_lora_neither_listed_nor_here_is_still_unknown(self) -> None:
         """Guard: the engine's list admits a name; anything else stays refused as before."""

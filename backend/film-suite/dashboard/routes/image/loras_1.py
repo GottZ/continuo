@@ -21,7 +21,7 @@ def _load_lora_library_module() -> Any:
 _lora_library_module = _load_lora_library_module()
 _IMAGE_LORA_LOADERS = (("LoraLoader", "lora_name"), ("LoraLoaderModelOnly", "lora_name"))
 _IMAGE_LORA_TTL_SECONDS = 30.0
-_IMAGE_LORA_CACHE: dict[str, Any] = {"until": 0.0, "names": None, "origin": None}
+_IMAGE_LORA_CACHE: dict[str, Any] = {"until": 0.0, "names": None}
 _IMAGE_LORA_LIBRARIES: dict[str, Any] = {}
 _IMAGE_LORA_NAME = r"^[^\\:*?\"<>|\x00-\x1f]{1,240}\.safetensors$"
 
@@ -60,9 +60,10 @@ def _image_lora_library() -> Any:
 
 async def _image_live_loras(refresh: bool = False) -> list[str]:
     """LoRA names the engine lists (``/`` separators); raises when unreachable. Kept for the address they were read
-    from (``_image_engine_lists_origin``)."""
+    from (``_image_engine_lists_from``, model_files_1.py)."""
     now = time.monotonic()
-    origin = _image_engine_lists_origin(_IMAGE_LORA_CACHE, "names")
+    origin = _comfy_endpoint_module.comfy_origin()
+    _image_engine_lists_from(origin)
     cached = _IMAGE_LORA_CACHE["names"]
     if not refresh and cached is not None and now < _IMAGE_LORA_CACHE["until"]:
         return cached
@@ -80,7 +81,9 @@ async def _image_live_loras(refresh: bool = False) -> list[str]:
             name = _lora_library_module.normalize_name(value)
             if name not in names:
                 names.append(name)
-    _IMAGE_LORA_CACHE.update(until=now + _IMAGE_LORA_TTL_SECONDS, names=names, origin=origin)
+    if not _image_engine_lists_kept(origin):
+        return names
+    _IMAGE_LORA_CACHE.update(until=now + _IMAGE_LORA_TTL_SECONDS, names=names)
     _image_model_availability().record_live({"loras": names}, ttl=_IMAGE_LORA_TTL_SECONDS)  # w24-models
     return names
 
