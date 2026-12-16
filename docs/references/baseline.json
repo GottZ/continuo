@@ -544,7 +544,7 @@
         "audio_stems.py": "e3b0438eb02a0f32fce3fd4b7a7dd17547235446f75922be9c1b68dbc0712d57",
         "bounded_download.py": "31e0e95b57b9076347232c5125e63878612ab736d5230f8042975cf3298e5a32",
         "catalog_create_workflow_adapter.py": "40514ce2076c9a8608a5d467b745606a1cc2d19d66387041b5780c26a5e461cc",
-        "comfy_endpoint.py": "ff39a89973253f8e68eaba936466b2d787ba2230bddbc1d33e901cac8686891d",
+        "comfy_endpoint.py": "cdbbed1d5c2795f33c99988f35d606a9efb6bb87c09f0c81f2ef41444e173324",
         "comfy_failure.py": "e624c08dcace7920839bc89a2f136f69c5535273798a4ed9859bd9d633bc70e8",
         "comfy_root.py": "9dc7dbae64023fe35443ea9e6d7ab056db036a9e053db750a9ba5489a83282a1",
         "comfyui_client.py": "31739fad057f74d6cb82053c43bf0d6c6f879d4c729dcd51ed732b509f8a8f9f",
