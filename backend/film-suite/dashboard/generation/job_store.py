@@ -1630,7 +1630,9 @@ class JobStore:
             connection.execute(f"ALTER TABLE studio_jobs ADD COLUMN {cls._ENGINE_COLUMN} TEXT")
 
     def keep_engine(self, studio_job_id: str, origin: str | None) -> None:
-        """Note the address the job's prompt is posted to (None: no valid address; the address in use answers)."""
+        """Note the address the job's prompt is posted to (None: no valid address; the address in use answers).
+        Not write-once: a later note replaces it, and code from before the column (after a downgrade) leaves it as it
+        is, so a row such code posts keeps the address noted before."""
         studio_job_id = self._text(studio_job_id, "studio_job_id")
         if origin is not None and (type(origin) is not str or not 0 < len(origin) <= 2048 or any(ord(ch) < 33 for ch in origin)):
             raise _invalid("engine must be an address")

@@ -241,7 +241,9 @@ class ImageProducerJobStore:
             raise
 
     def keep_engine(self, image_producer_job_id: str, origin: str | None) -> None:
-        """Note the address the job's attempt is posted to (None: no valid address; the address in use answers)."""
+        """Note the address the job's attempt is posted to (None: no valid address; the address in use answers).
+        Not write-once: each attempt notes its address anew, and code from before the column (after a downgrade) leaves
+        it as it is, so a row such code posts again keeps the address noted before until an attempt here notes one."""
         job_id = self._job_id(image_producer_job_id)
         if origin is not None and (type(origin) is not str or not 0 < len(origin) <= 2048 or any(ord(ch) < 33 for ch in origin)):
             raise ImageContractError("engine-origin-invalid")
