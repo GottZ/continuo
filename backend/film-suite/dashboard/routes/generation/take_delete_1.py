@@ -720,6 +720,36 @@ def _review_take_file(take: Any, project_id: str, roots: list[str]) -> Path:
     return _take_delete_base_review_file(take, project_id, roots)
 
 
+_take_delete_base_vsr_source = _vsr_source
+
+
+def _vsr_source(take: str, project_id: str | None) -> tuple[Any, Path]:
+    """Upscale (RelayVSR, SeedVR2): a removed take is no source, also once its file is back from the trash."""
+    if _take_removed(take, _take_scope_of(project_id)):
+        raise _vsr_module.VideoUpscaleError("That take was deleted", "take_removed")
+    return _take_delete_base_vsr_source(take, project_id)
+
+
+_take_delete_base_h3f_source = _h3f_source
+
+
+def _h3f_source(request: Any, plan: Any) -> tuple[Any, Path, dict[str, Any]]:
+    """Finish and the H3 upscale: a removed take is no source."""
+    if _take_removed(plan.get("take"), _take_scope_of(request.project_id)):
+        raise _h3f_module.H3FinishError("That take was deleted", "take_removed")
+    return _take_delete_base_h3f_source(request, plan)
+
+
+_take_delete_base_scene_file = _scene_file
+
+
+def _scene_file(project_ref: Any, take_id: str | None, media_id: str | None, path: str | None) -> tuple[Path, str, dict[str, Any]]:
+    """Scene analysis: a removed take is not read."""
+    if take_id is not None and _take_removed(take_id, _take_scope_of(project_ref.project_id)):
+        raise _SceneError("take_removed", "That take was deleted.")
+    return _take_delete_base_scene_file(project_ref, take_id, media_id, path)
+
+
 _take_delete_base_timeline_enrich = _timeline_enrich
 
 

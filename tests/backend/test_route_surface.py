@@ -1150,7 +1150,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # #41 (2102 -> 2109) and delete a take (2102 -> 2167) on one head: 2102 + 7 + 65 = 2174.
     # Delete a take, review of 2a3d07c: +4 generation/take_delete_1.py (the contextlib import, _TAKE_DELETE_RUNNING,
     # _TAKE_DELETE_RUNNING_GUARD, _take_delete_one_at_a_time: one delete of a take at a time). 2174 -> 2178.
-    assert len(declarations) == 2178
+    # Then +6 there (_take_delete_base_vsr_source, _vsr_source, _take_delete_base_h3f_source, _h3f_source,
+    # _take_delete_base_scene_file, _scene_file: a removed take is no source of an upscale, a finish or a scene analysis).
+    # 2178 -> 2184.
+    assert len(declarations) == 2184
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1641,8 +1644,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # **named, passed through). 2174 unchanged; f1261a48.. -> 73565a64..
     # Then +4 there (one delete of a take at a time); body changed takes_delete (the mark read again before a refusal).
     # 2174 -> 2178; 73565a64.. -> 2572afbb..
+    # Then +6 there (the upscale, finish and scene analysis sources ask _take_removed). 2178 -> 2184; 2572afbb.. -> 35252f10..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '2572afbb72dc04530fc2717d86b8762869af30a91cc6435b3d0e28c4d5fc2857'
+        '35252f10e35d5c6bfa0e1e7cb210950c5d0e7647e94b094509300e93abb59c02'
     )
 
 

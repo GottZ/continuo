@@ -275,6 +275,25 @@ class TakeDeleteTests(unittest.TestCase):
         self.assertEqual((mark["take_id"], mark["owner_scope"], mark["by"], mark["trashed"]),
                          (TAKE, SCOPE, "artist", ["harbour_0001.mp4", "harbour_0001.flux3.json"]))
 
+    def test_a_removed_take_is_no_source_for_an_upscale_a_finish_or_a_scene_analysis(self) -> None:
+        # Its file may be back from the trash: the readers that make new work from a take, or read its file, ask the same
+        # question before the ledger row (a direct agent call of upscale or finish included).
+        self.assertTrue(self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})["ok"])
+        shutil.copy(self.trash / "harbour_0001.mp4", self.take)  # the artist puts the file back from the trash
+        found = ("row", Path("take.mp4"))
+        project = SimpleNamespace(project_id=PROJECT_ID)
+        readers = [
+            ("_vsr_source", lambda take: self.api._vsr_source(take, PROJECT_ID), self.api._vsr_module.VideoUpscaleError),
+            ("_h3f_source", lambda take: self.api._h3f_source(SimpleNamespace(project_id=PROJECT_ID), {"take": take}), self.api._h3f_module.H3FinishError),
+            ("_scene_file", lambda take: self.api._scene_file(project, take, None, None), self.api._SceneError),
+        ]
+        for name, read, refusal in readers:
+            with self.subTest(name), mock.patch.object(self.api, "_take_delete_base_" + name.lstrip("_"), return_value=found) as base:
+                with self.assertRaises(refusal) as caught:
+                    read(TAKE)
+                self.assertEqual((getattr(caught.exception, "reason_code", None) or caught.exception.code, base.call_count), ("take_removed", 0))
+                self.assertIs(read(OTHER), found)  # a take that is not removed reaches the reader
+
     def test_an_interrupted_delete_finishes_with_the_files_left(self) -> None:
         self.to_trash("harbour_0001.mp4")
         plan = self.plan()
