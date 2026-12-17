@@ -1630,8 +1630,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # The bytes of a kept part read back for its sha256: bodies changed _DL_LINE, _dl_tasks, _dl_one, _dl_line. 2153 -> 2153; fcc77b6c.. -> 879f1636..
     # Free space for the whole set: +1 _dl_space_short; bodies changed _DL_LINE, _dl_line, models_download_start. 2153 -> 2154; 879f1636.. -> f7223c87..
     # The engine's folder that is there named: body changed _dl_target. 2154 -> 2154; f7223c87.. -> 7f1f5d71..
+    # The same-folder check alone (it holds that the folder is there): bodies changed _dl_same_folder, _dl_target. 2154 -> 2154; 7f1f5d71.. -> 0454c0cb..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '7f1f5d718ad7ab7ebf613d6241a3d32eff2d7ccac4dac9016e8f4daea175e495'
+        '0454c0cbfe76065ed3df6aba11c2e93211b32d404c0361f5fabe658dd8a41daa'
     )
 
 

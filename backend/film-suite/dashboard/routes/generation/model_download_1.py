@@ -191,6 +191,7 @@ class _DlRefused(ValueError):
 
 
 def _dl_same_folder(ours: Path, theirs: str) -> bool:
+    """The same folder on disk (os.path.samefile, so both are there)."""
     try:
         return os.path.isabs(theirs) and os.path.samefile(_dl_fetch.long_path(ours), _dl_fetch.long_path(theirs))
     except (OSError, ValueError):
@@ -221,7 +222,7 @@ def _dl_target(entry: dict[str, Any], engine_folders: dict[str, list[str]] | Non
         raise _DlRefused("folders_unknown", "This ComfyUI does not name the folders it reads model files from")
     theirs = engine_folders.get(folder) or []
     for root in roots:
-        if _dl_fetch.long_path(root).is_dir() and any(_dl_same_folder(root, path) for path in theirs):
+        if any(_dl_same_folder(root, path) for path in theirs):
             return root, root.joinpath(*parts)
     main = roots[0]
     if not _dl_fetch.long_path(main.parent).is_dir():
