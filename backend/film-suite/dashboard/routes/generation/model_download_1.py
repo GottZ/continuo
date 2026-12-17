@@ -352,7 +352,8 @@ def _dl_space_short(jobs: list[dict[str, Any]]) -> str | None:
     for folder, count in need.values():
         free = _dl_fetch.shutil.disk_usage(_dl_fetch.long_path(folder)).free
         if free < count + _dl_fetch.SPARE_BYTES:
-            return f"The disk of {folder} has {_dl_fetch.gb(free)} free; these files need {_dl_fetch.gb(count)}"
+            return (f"The disk of {folder} has {_dl_fetch.gb(free)} free; these files need {_dl_fetch.gb(count)}, and "
+                    f"{_dl_fetch.gb(_dl_fetch.SPARE_BYTES)} stay free beside them")
     return None
 
 

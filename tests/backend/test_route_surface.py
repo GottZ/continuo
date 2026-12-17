@@ -1631,8 +1631,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Free space for the whole set: +1 _dl_space_short; bodies changed _DL_LINE, _dl_line, models_download_start. 2153 -> 2154; 879f1636.. -> f7223c87..
     # The engine's folder that is there named: body changed _dl_target. 2154 -> 2154; f7223c87.. -> 7f1f5d71..
     # The same-folder check alone (it holds that the folder is there): bodies changed _dl_same_folder, _dl_target. 2154 -> 2154; 7f1f5d71.. -> 0454c0cb..
+    # The free space reserve named in the refusal: body changed _dl_space_short. 2154 -> 2154; 0454c0cb.. -> 5db79109..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '0454c0cbfe76065ed3df6aba11c2e93211b32d404c0361f5fabe658dd8a41daa'
+        '5db79109d2198a6ec65104987979f78f0adb5b5dfd521769082f3b704dcf5997'
     )
 
 

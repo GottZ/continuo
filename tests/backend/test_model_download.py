@@ -514,8 +514,9 @@ class ModelDownloadTests(unittest.TestCase):
         with mock.patch.object(self.api._dl_fetch.shutil, "disk_usage", return_value=usage(10**12, 10**12, free)):
             response = self.start("anima", ANIMA[:2])
             self.assertEqual((response.status_code, response.json()["error"]["code"]), (507, "disk_space"), response.text)
-            self.assertEqual(response.json()["error"]["message"],
-                             f"The disk of {self.models / 'diffusion_models'} has {self.api._dl_fetch.gb(free)} free; these files need 0.0 GB")
+            fetch = self.api._dl_fetch
+            self.assertEqual(response.json()["error"]["message"], f"The disk of {self.models / 'diffusion_models'} has {fetch.gb(free)} free; "
+                             f"these files need {fetch.gb(600_000)}, and {fetch.gb(fetch.SPARE_BYTES)} stay free beside them")
             self.assertEqual(self.call("GET", "/models/download").json()["tasks"], {})
             self.assertEqual(self.hub.requests, [])
             # What a part on disk holds counts as there: with 200 000 bytes of the first file kept, both fit.
