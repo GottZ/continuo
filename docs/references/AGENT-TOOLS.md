@@ -216,10 +216,30 @@ write with a mounted renderer acknowledgement.
 - **Discard a held Shoot queue item:** read state, remove only the requested
   `heldQueue` record, revisioned state-write, read back. No resubmission,
   cancellation of other jobs or deletion of paid output files is implied.
-- **Unkeep/delete a picture, or destructive take discard:** no backend/UI
-  service exists on this baseline. Do not fake this with ledger/file deletion
-  or claim support. Keep exists; the Media UI explicitly says unkeeping is not
-  available yet. A future discard service must be shared by UI and agent.
+- **Delete a take:** one service for the artist and Hermes. The artist uses
+  the right click on a take in the Video take strip or on a generated take in
+  Media (Delete...). Hermes uses `continuo_suite_action` `delete_take
+  {take_id}`: the open page shows the same confirmation (its own files, where
+  the take is used, what stops it) and the artist confirms or cancels there.
+  The answer is that decision: `ok` with `applied.outcome` `deleted` (with
+  `applied.left`, files left in place, and `applied.notes`, the sentence for a
+  file that is gone although its trash answered otherwise, as the confirmation
+  shows them), `cancelled`, or a refusal with its reason (`take_in_cut`,
+  `take_running`, `no_recycle_bin`, ...), answered at once when the
+  confirmation can only show it; `pending` (`awaiting_artist`) while the
+  artist has not decided; `suite_window_unavailable` without a connected page.
+  The confirmation calls `POST /takes/delete`, which moves the take's own
+  files to the trash of the computer they are on (the take file first; when it
+  cannot go, nothing changes; never a delete) and then records the take as
+  removed; it refuses a direct agent call (`artist_decision`). A take that
+  plays at a place of a cut is refused; one that is only another take of a
+  place (Swap take) can be deleted, stays listed there as deleted and can no
+  longer be selected (`continuo_timeline_apply` refuses swapping it in, as the
+  page does). Afterwards the existing reads (`continuo_jobs_list`, the Media
+  feed, Cut) leave the take out; the ledger row stays.
+- **Unkeep/delete a picture:** no backend/UI service exists on this baseline.
+  Do not fake this with ledger/file deletion or claim support. Keep exists;
+  the Media UI explicitly says unkeeping is not available yet.
 
 The project-state route also enforces the metadata's approved-root snapshot;
 state-write is not a folder-approval escape hatch. No agent tool exposes

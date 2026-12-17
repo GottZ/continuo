@@ -589,3 +589,29 @@ def validate_action(action: Any, payload: Any) -> dict[str, Any]:  # noqa: F811 
         if not required <= keys or keys - {key for key, _needed, _value in spec}:
             _fail(f"{action} payload is invalid: {payload_spec(action)}")
     return _validate_action_before_w19(action, payload)
+
+
+# Delete a take, asked by Hermes (take strip and Media: right click > Delete...): the open page shows the same
+# confirmation the artist's click opens and answers once the artist confirmed or cancelled (or with the refusal it shows).
+# One service for the hand and the agent: the page runs the same plan, the same move to the OS trash and the same
+# POST /takes/delete; the agent never deletes by itself.
+_TAKE_DELETE_ID_RE = re.compile(r"^(?:studio:(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})|local-[A-Za-z0-9_.:-]{1,90})$")
+ACTIONS = ACTIONS | frozenset({"delete_take"})
+ALL_ACTIONS = ACTIONS | frozenset(SCRIPT_ACTIONS)
+ACTION_PAYLOADS["delete_take"] = (("take_id", True, "studio:… or local-…"),)
+_validate_action_before_delete_take = validate_action
+
+
+def validate_action(action: Any, payload: Any) -> dict[str, Any]:  # noqa: F811 - append-only extension
+    if action == "delete_take":
+        # The same key check against ACTION_PAYLOADS as every other action (the w19 extension above runs after this one):
+        # Hermes reads "delete_take payload is invalid: delete_take {take_id: ...}" and learns the payload.
+        if isinstance(payload, dict):
+            spec = _action_keys(action)
+            if not {key for key, needed, _value in spec if needed} <= set(payload) or set(payload) - {key for key, _needed, _value in spec}:
+                _fail(f"{action} payload is invalid: {payload_spec(action)}")
+        _keys(payload, "payload", {"take_id"})
+        if not isinstance(payload["take_id"], str) or not _TAKE_DELETE_ID_RE.fullmatch(payload["take_id"]):
+            _fail("take_id must be a take id (studio:… or local-…)")
+        return {"take_id": payload["take_id"]}
+    return _validate_action_before_delete_take(action, payload)

@@ -247,6 +247,7 @@ _load_route_area("planning/plan_1.py", globals())  # planning layer: shot record
 _load_route_area("planning/previz_1.py", globals())  # Previz stage 1: one set per scene, shot cameras, block proposal, guide clip (lane w20-plan2)
 _load_route_area("projects/sample_1.py", globals())  # Sample film: a copy of the shipped sample project (lane w21-pkg, BCK-212)
 _load_route_area("projects/subtitles_1.py", globals())  # the cut's subtitle track ST1: read, edit, transcribe, export (lane w23-subs, CUT-173)
+_load_route_area("generation/take_delete_1.py", globals())  # Delete a take: its own files to the OS trash, the take recorded as removed; every reader leaves it out
 
 router.include_router(image_catalog_router)
 router.include_router(model_catalog_router)

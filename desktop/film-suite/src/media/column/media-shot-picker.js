@@ -84,7 +84,7 @@ function ShotPicker({ ownerScope, item, script, onClose, onAssigned }) {
 }
 
 // The column's item menu (right click, the menu key or Shift+F10 on a tile).
-function ItemMenu({ menu, script, onOpenLarge, onAssign, onClose, onOpenAudio = null, onKeep = null, onOpenImage = null, onReference = null, onRemoveFolder = null }) {
+function ItemMenu({ menu, script, onOpenLarge, onAssign, onClose, onOpenAudio = null, onKeep = null, onOpenImage = null, onReference = null, onRemoveFolder = null, onDelete = null }) {
   const ref = useRef(null)
   useEffect(() => {
     const first = ref.current && ref.current.querySelector('[role="menuitem"]')
@@ -112,7 +112,9 @@ function ItemMenu({ menu, script, onOpenLarge, onAssign, onClose, onOpenAudio = 
     onKeep && (menu.item.kind === 'video' || menu.item.kind === 'audio') && (menu.item.source !== 'file' || menu.item.takeId) ? row('keep', menu.item.kept ? 'Unkeep' : 'Keep', () => onKeep(menu.item), menu.item.kept ? 'Unkeep (K)' : 'Keep this take (K)') : null,
     // Lane p13-med (MED-023, Media decision 5): the only naming act; a picture or sound gets a name.
     onReference ? row('reference', 'Use as reference…', () => onReference(menu.item), 'Give this a name; the same name is the same reference') : null,
-    picture && script.has ? row('assign', 'Assign to shot…', () => onAssign(menu.item), 'Use this picture for a shot of the script') : null
+    picture && script.has ? row('assign', 'Assign to shot…', () => onAssign(menu.item), 'Use this picture for a shot of the script') : null,
+    // Delete a generated video take: its own files to the OS trash after a confirmation (shoot/takes/take-delete.js).
+    onDelete && menu.item.kind === 'video' && menu.item.source !== 'file' && /^studio:[0-9a-f-]{32,36}$/.test(menu.item.id) ? row('delete', 'Delete…', () => onDelete(menu.item), 'Move this take\'s files to the trash') : null
   ] })
 }
 

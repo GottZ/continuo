@@ -308,7 +308,7 @@ class SuiteMediaColumnTests(unittest.TestCase):
         # Merged with lane w2-script: the enum is exactly the frame, Start (FRM-028), Media column and Script page actions.
         # Spec change FRM-028: open_project and no_project join the enum (the Start tiles), and the description names them.
         self.assertEqual(tools["continuo_suite_action"][1]["action"]["enum"],
-                         sorted(["media_filter", "media_select", "media_toggle", "open_page", "open_project", "no_project", "cut_inspector", *self.bridge.SCRIPT_ACTIONS]))  # w17-pcut CUT-121: cut_inspector joins
+                         sorted(["media_filter", "media_select", "media_toggle", "open_page", "open_project", "no_project", "cut_inspector", "delete_take", *self.bridge.SCRIPT_ACTIONS]))  # w17-pcut CUT-121: cut_inspector joins; delete_take: the page's Delete confirmation
         for word in ("media_filter", "media_select", "media_toggle", "open_project {project_id}", "no_project"):
             self.assertIn(word, tools["continuo_suite_action"][0])
         self.assertIn("media {visible, bin", tools["continuo_suite_state"][0])
