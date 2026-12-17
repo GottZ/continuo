@@ -226,11 +226,12 @@ def _dl_our_names(root: Path) -> set[str]:
     return {_dl_key(form) for form in forms}
 
 
-def _dl_same_folder(ours: set[str], theirs: Any) -> bool:
-    """Whether a folder the engine names is a folder of ours (its names, _dl_our_names), by its text alone. The engine's
-    path is never handed to the system (no stat, isdir, samefile or realpath): a network path there makes Windows open
-    a session to its host with the person's logon, and the engine's answer decides that host."""
-    return isinstance(theirs, str) and bool(theirs) and "\0" not in theirs and _dl_key(theirs) in ours
+def _dl_same_folder(ours: set[str], theirs: str) -> bool:
+    """Whether a folder the engine names (a string, _dl_engine_folders) is a folder of ours (its names, _dl_our_names),
+    by its text alone. The engine's path is never handed to the system (no stat, isdir, samefile or realpath): a network
+    path there makes Windows open a session to its host with the person's logon, and the engine's answer decides that
+    host."""
+    return _dl_key(theirs) in ours
 
 
 def _dl_plain(entry: dict[str, Any]) -> tuple[str, list[str]]:
