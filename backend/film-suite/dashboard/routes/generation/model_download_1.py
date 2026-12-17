@@ -4,8 +4,9 @@ from __future__ import annotations
 # --- Model downloads from the Image model picker ------------------------------------------------------------------------
 # A model the picker cannot offer for want of files can have them loaded from the picker, one file or all of them.
 # ComfyUI on this computer: Continuo fetches each file itself (generation/model_fetch.py), from its pinned Hugging Face
-# address in workflows/model-sources.json only, into a folder this ComfyUI reads (one it names for that kind in
-# GET /internal/folder_paths and that is there already; only subfolders below it are created), resumed after an
+# address in workflows/model-sources.json only, into a folder this ComfyUI reads (one of ours it names for that kind in
+# GET /internal/folder_paths, compared by text, and that is there already; only subfolders below it are created; a
+# folder the engine names is never read unless it is a local path), resumed after an
 # interruption, put in place only with the size and sha256 on record and never over a file that is there.
 # What the engine has comes from its own lists (GET /experiment/models/<folder> with sizes, else GET /models/<folder>).
 # The page sends a family id and file keys, never an address; a download starts only from a request of the page (a
@@ -190,12 +191,46 @@ class _DlRefused(ValueError):
         self.code, self.text = code, text
 
 
-def _dl_same_folder(ours: Path, theirs: str) -> bool:
-    """The same folder on disk (os.path.samefile, so both are there)."""
-    try:
-        return os.path.isabs(theirs) and os.path.samefile(_dl_fetch.long_path(ours), _dl_fetch.long_path(theirs))
-    except (OSError, ValueError):
+def _dl_key(text: str, paths: Any = os.path) -> str:
+    """A folder path as text to compare: normpath, then normcase (on Windows case and / against \\). Reads nothing."""
+    return paths.normcase(paths.normpath(text))
+
+
+def _dl_local(text: Any, paths: Any = os.path) -> bool:
+    """Whether a folder the engine names is a local path by its text alone: on Windows a drive path (X:\\...), never
+    \\\\..., //..., \\\\?\\... nor a path without its drive; elsewhere an absolute path that does not start with //. Reads
+    nothing."""
+    if not isinstance(text, str) or not text or "\0" in text:
         return False
+    key = paths.normpath(text)
+    if paths.sep == "\\":
+        return re.match(r"[A-Za-z]:\\", key) is not None
+    return key.startswith("/") and not key.startswith("//")
+
+
+def _dl_our_names(root: Path) -> set[str]:
+    """The names of one folder of ours as text (_dl_key): as set, resolved (links, junctions, the share behind a
+    mapped drive: os.path.realpath) and, on Windows, resolved in its 8.3 form. Only this folder of ours is read."""
+    try:
+        forms = [os.path.abspath(root), os.path.realpath(root)]
+    except (OSError, ValueError):
+        return set()
+    if os.name == "nt":
+        try:
+            buffer = ctypes.create_unicode_buffer(32768)
+            size = _KERNEL32.GetShortPathNameW(forms[1], buffer, len(buffer))
+            if 0 < size < len(buffer):
+                forms.append(buffer.value)
+        except Exception:  # noqa: BLE001 - no 8.3 form: the other names stay
+            pass
+    return {_dl_key(form) for form in forms}
+
+
+def _dl_same_folder(ours: set[str], theirs: Any) -> bool:
+    """Whether a folder the engine names is a folder of ours (its names, _dl_our_names), by its text alone. The engine's
+    path is never handed to the system (no stat, isdir, samefile or realpath): a network path there makes Windows open
+    a session to its host with the person's logon, and the engine's answer decides that host."""
+    return isinstance(theirs, str) and bool(theirs) and "\0" not in theirs and _dl_key(theirs) in ours
 
 
 def _dl_plain(entry: dict[str, Any]) -> tuple[str, list[str]]:
@@ -214,15 +249,16 @@ def _dl_plain(entry: dict[str, Any]) -> tuple[str, list[str]]:
 
 def _dl_target(entry: dict[str, Any], engine_folders: dict[str, list[str]] | None, address: str) -> tuple[Path, Path]:
     """(the folder of the file's kind that this ComfyUI reads, the file's path in it, subfolder included). Only a folder
-    on this computer that the engine names for that kind and that is there already: Continuo creates subfolders below
-    it, never the folder itself nor the models folder. Raises _DlRefused with the fact."""
+    of ours, there already, that the engine names for that kind (compared by text, _dl_same_folder): Continuo creates
+    subfolders below it, never the folder itself nor the models folder. Raises _DlRefused with the fact."""
     folder, parts = _dl_plain(entry)
     roots = _model_folder_roots(_models_root(), folder)
     if engine_folders is None:
         raise _DlRefused("folders_unknown", "This ComfyUI does not name the folders it reads model files from")
     theirs = engine_folders.get(folder) or []
     for root in roots:
-        if any(_dl_same_folder(root, path) for path in theirs):
+        ours = _dl_our_names(root)
+        if any(_dl_same_folder(ours, path) for path in theirs) and _dl_fetch.long_path(root).is_dir():
             return root, root.joinpath(*parts)
     main = roots[0]
     if not _dl_fetch.long_path(main.parent).is_dir():
@@ -231,7 +267,11 @@ def _dl_target(entry: dict[str, Any], engine_folders: dict[str, list[str]] | Non
         raise _DlRefused("not_read", f"There is no {main.name} folder in {main.parent}")
     if not theirs:
         raise _DlRefused("not_read", f"ComfyUI at {address} names no folder for {folder}")
-    named = next((path for path in theirs if os.path.isabs(path) and os.path.isdir(path)), theirs[0])  # one that is there, if any
+    # Only a local path of the engine's is looked at on disk or named back (one that is there, if any).
+    local = [path for path in theirs if _dl_local(path)]
+    if not local:
+        raise _DlRefused("not_read", f"ComfyUI at {address} reads {folder} from a folder that is not a local path, not from {main}")
+    named = next((path for path in local if os.path.isdir(path)), local[0])
     raise _DlRefused("not_read", f"ComfyUI at {address} reads {folder} from {named}, not from {main}")
 
 

@@ -1141,7 +1141,8 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # 2146 -> 2149.
     # Plain model files only: +4 _DL_FOLDERS, _DL_SEGMENT, _DL_DEVICES, _dl_plain. 2149 -> 2153.
     # Free space for the whole set: +1 _dl_space_short. 2153 -> 2154.
-    assert len(declarations) == 2154
+    # A folder the engine names is compared by its text: +3 _dl_key, _dl_local, _dl_our_names. 2154 -> 2157.
+    assert len(declarations) == 2157
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1632,8 +1633,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # The engine's folder that is there named: body changed _dl_target. 2154 -> 2154; f7223c87.. -> 7f1f5d71..
     # The same-folder check alone (it holds that the folder is there): bodies changed _dl_same_folder, _dl_target. 2154 -> 2154; 7f1f5d71.. -> 0454c0cb..
     # The free space reserve named in the refusal: body changed _dl_space_short. 2154 -> 2154; 0454c0cb.. -> 5db79109..
+    # A folder the engine names is compared by its text, never read unless local: +3 _dl_key, _dl_local, _dl_our_names; bodies changed _dl_same_folder, _dl_target. 2154 -> 2157; 5db79109.. -> 37ba87e6..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '5db79109d2198a6ec65104987979f78f0adb5b5dfd521769082f3b704dcf5997'
+        '37ba87e6fb893c716ba479ad8a33b736b43914d72c932673d816607d8eca03ab'
     )
 
 

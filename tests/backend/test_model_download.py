@@ -17,7 +17,9 @@ import copy
 import hashlib
 import io
 import json
+import ntpath
 import os
+import posixpath
 import subprocess
 import sys
 import tempfile
@@ -184,6 +186,66 @@ class FakeEngine:
             patch = mock.patch.object(client, name, fn, create=True)
             patch.start()
             test.addCleanup(patch.stop)
+
+
+class PathWatch:
+    """For one test, every call that hands a path to the system: os.stat, os.lstat, os.open, os.scandir, os.listdir and
+    os.path's isdir, isfile, exists, lexists, islink, samefile and realpath. A call naming a folder the engine named (as
+    named, in Windows' long form or normalized, or a path below it), or any path that starts with \\\\ or //, is recorded
+    and never reaches the system, unless it is one of ``ours`` or below it: the questions answer False, realpath the path
+    as given, the others raise PermissionError."""
+
+    QUESTIONS = ("isdir", "isfile", "exists", "lexists", "islink")
+
+    CALLS = ((os, ("stat", "lstat", "open", "scandir", "listdir")),
+             (os.path, ("isdir", "isfile", "exists", "lexists", "islink", "samefile", "realpath")))
+
+    def __init__(self, test: unittest.TestCase, named: list[str], ours: list[Path]) -> None:
+        self.seen: list[tuple[str, str]] = []
+        self.named = {self.key(text) for text in named}
+        self.ours = {self.key(text) for path in ours for text in (os.path.abspath(path), os.path.realpath(path))}
+        for module, names in self.CALLS:
+            for name in names:
+                patch = mock.patch.object(module, name, self.watched(name, getattr(module, name)))
+                patch.start()
+                test.addCleanup(patch.stop)
+
+    @staticmethod
+    def key(text: str) -> str:
+        if text.startswith("\\\\?\\UNC\\"):
+            text = "\\\\" + text[8:]
+        elif text.startswith("\\\\?\\"):
+            text = text[4:]
+        return os.path.normcase(os.path.normpath(text)) if text else text
+
+    @staticmethod
+    def below(key: str, keys: set[str]) -> bool:
+        return any(key == other or key.startswith(other.rstrip("\\/") + os.sep) for other in keys)
+
+    def watched(self, name: str, real):
+        def call(*args, **kwargs):
+            for path in args[:2] if name == "samefile" else args[:1]:
+                text = os.fspath(path) if isinstance(path, (str, os.PathLike)) else None
+                if isinstance(text, str) and text:
+                    key = self.key(text)
+                    if (key.startswith(("\\\\", "//")) or self.below(key, self.named)) and not self.below(key, self.ours):
+                        self.seen.append((name, text))
+                        if name in self.QUESTIONS:
+                            return False
+                        if name == "realpath":
+                            return text
+                        raise PermissionError(13, "a folder the engine named was handed to the system", text)
+            return real(*args, **kwargs)
+        return call
+
+
+def folder_link(link: Path, target: Path) -> None:
+    """A link to a folder: a junction on Windows (no privilege needed), a symbolic link elsewhere."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        os.symlink(target, link, target_is_directory=True)
 
 
 class ModelDownloadTests(unittest.TestCase):
@@ -716,8 +778,9 @@ class ModelDownloadTests(unittest.TestCase):
                                                  [home / "Documents"])
 
     def test_a_comfyui_that_reads_other_folders_gets_no_file_from_here(self) -> None:
-        # Docker, WSL, an SSH tunnel or a second install: the engine on 127.0.0.1 names folders that are not these.
-        other = Path("/app/ComfyUI/models")
+        # Docker, WSL, an SSH tunnel or a second install: the engine on 127.0.0.1 names folders that are not these. A local
+        # path on every system (on Windows with its drive), so the fact names it.
+        other = Path(os.path.abspath("/app/ComfyUI/models"))
         self.engine.folders = comfy_folder_paths(other)
         self.assertEqual(self.plan()["files"][ANIMA[0]]["why"]["text"],
                          f"ComfyUI at 127.0.0.1:8188 reads diffusion_models from {other / 'unet'}, not from {self.models / 'diffusion_models'}")
@@ -788,6 +851,97 @@ class ModelDownloadTests(unittest.TestCase):
         self.assertEqual(self.finish()[ANIMA[0]]["state"], "done")
         self.assertTrue((self.models / "unet" / "anima-turbo-v1.1.safetensors").is_file())
         self.assertFalse((self.models / "diffusion_models").exists())
+
+    # --- a folder the engine names is compared by its text, never handed to the system ------------------------------
+    def test_a_folder_the_engine_names_is_never_handed_to_the_system(self) -> None:
+        # The review's reproducers. Whatever answers on 127.0.0.1:8188 (a container's port, another person's program)
+        # names network paths, among them our own folder through \\127.0.0.1\C$, and a path relative to the backend's
+        # folder that leads to ours. On Windows a \\ path handed to stat, isdir or samefile opens a session to its host
+        # with the person's logon, on the event loop, as soon as the picker reads the plan.
+        def named(kind: str) -> list[str]:
+            tail = str(self.models / kind).split(":", 1)[-1].lstrip("\\/")  # our folder without its drive
+            return ["\\\\unreachable.invalid\\share\\" + kind, "\\\\127.0.0.1\\C$\\" + tail.replace("/", "\\"),
+                    "//127.0.0.1/C$/" + tail.replace("\\", "/"), "\\\\127.0.0.1\\no-such-share\\x", "//unreachable.invalid/share/" + kind,
+                    "\\\\?\\UNC\\unreachable.invalid\\share\\" + kind, "\\??\\UNC\\unreachable.invalid\\share\\" + kind,
+                    os.path.join("models", kind)]
+
+        self.engine.folders = {kind: named(kind) for kind in self.engine.folders}
+        watch = PathWatch(self, [path for paths in self.engine.folders.values() for path in paths], [self.tmp])
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)  # the relative path leads to our models folder
+        files = self.plan()["files"]
+        self.assertEqual(watch.seen, [])
+        for key, kind in ((ANIMA[0], "diffusion_models"), (ANIMA[1], "text_encoders"), (KREA_EDIT_LORA, "loras")):
+            row = files[key]
+            self.assertEqual((row["can"], row["why"]["code"]), (False, "not_read"), row)
+            self.assertEqual(row["why"]["text"], f"ComfyUI at 127.0.0.1:8188 reads {kind} from a folder that is not a local path, "
+                                                 f"not from {self.models / kind}")
+        self.assertEqual(self.start("anima", ANIMA[:2]).json()["started"], [])
+        self.assertEqual(self.start("krea2", [KREA_EDIT_LORA]).json()["started"], [])
+        self.settle()
+        self.assertEqual(watch.seen, [])
+        self.assertEqual(self.hub.requests, [])
+        self.assertEqual(sorted(p.name for p in self.models.rglob("*") if p.is_file()), ["qwen_image_vae.safetensors"])
+
+    def test_only_a_local_path_of_the_engine_is_looked_at_or_named(self) -> None:
+        # By text alone, with Windows' rules and the others' on every system: a drive path on Windows, an absolute path
+        # that does not start with // elsewhere.
+        local = self.api._dl_local
+        for text in ("C:\\ComfyUI\\models\\loras", "c:/ComfyUI/models/../models/loras", "D:\\"):
+            self.assertTrue(local(text, ntpath), text)
+        for text in ("\\\\host\\share\\loras", "//host/share/loras", "\\\\?\\C:\\loras", "\\\\?\\UNC\\host\\share\\loras", "\\\\.\\C:\\loras",
+                     "\\??\\UNC\\host\\share\\loras", "/??/UNC/host/share/loras", "\\loras", "/app/ComfyUI/models/loras", "C:loras",
+                     "models/loras", "", "C:\\lo\0ras", None):
+            self.assertFalse(local(text, ntpath), text)
+        for text in ("/app/ComfyUI/models/loras", "/srv/../srv/models", "///srv/models"):
+            self.assertTrue(local(text, posixpath), text)
+        for text in ("//host/share/loras", "\\\\host\\share\\loras", "models/loras", "", "/lo\0ras", None):
+            self.assertFalse(local(text, posixpath), text)
+        self.assertEqual(self.api._dl_key("C:/ComfyUI/Models/./loras/", ntpath), self.api._dl_key("c:\\comfyui\\models\\loras", ntpath))
+
+    def test_the_engine_may_name_a_folder_of_ours_in_another_spelling_of_its_text(self) -> None:
+        ours = str(self.models / "diffusion_models")
+        same = [ours, ours + os.sep, os.path.join(ours, ".", "x", "..")]
+        windows = [ours.replace("\\", "/"), ours.upper(), ours.lower()] if os.name == "nt" else []
+        for form in same + windows:
+            with self.subTest(form=form):
+                self.engine.folders = {**comfy_folder_paths(self.models), "diffusion_models": [form]}
+                row = self.plan()["files"][ANIMA[0]]
+                self.assertEqual((row["can"], row.get("into")), (True, ours), row)
+        if os.name != "nt":  # another case is another folder here
+            self.engine.folders = {**comfy_folder_paths(self.models), "diffusion_models": [ours.upper()]}
+            self.assertEqual(self.plan()["files"][ANIMA[0]]["why"]["code"], "not_read")
+
+    def test_only_our_folder_is_resolved_never_the_engines(self) -> None:
+        # Continuo's models folder set through a link (a junction on Windows) to the folder the engine names: ours is
+        # resolved, so it is the same. The other way round, the engine naming a link to our folder, is not: its path is
+        # not resolved, only named back (a local path).
+        link = self.tmp / "models-link"
+        folder_link(link, self.models)
+        self.engine.folders = comfy_folder_paths(Path(os.path.realpath(self.models)))  # as ComfyUI names its own: resolved
+        with mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_MODELS": str(link)}):
+            row = self.plan()["files"][ANIMA[0]]
+            self.assertEqual((row["can"], row.get("into")), (True, str(link / "diffusion_models")), row)
+        self.engine.folders = comfy_folder_paths(link)
+        row = self.plan()["files"][ANIMA[0]]
+        why = (row["why"] or {}).get("text")
+        self.assertEqual((row["can"], why), (False, f"ComfyUI at 127.0.0.1:8188 reads diffusion_models from {link / 'diffusion_models'}, "
+                                                    f"not from {self.models / 'diffusion_models'}"), row)
+
+    @unittest.skipUnless(os.name == "nt", "8.3 names are Windows'")
+    def test_the_engine_may_name_a_folder_of_ours_by_its_8_3_name(self) -> None:
+        import ctypes
+        root = self.tmp / "Continuo models folder"
+        (root / "diffusion_models").mkdir(parents=True)
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = ctypes.windll.kernel32.GetShortPathNameW(str(root / "diffusion_models"), buffer, len(buffer))
+        short = buffer.value if 0 < size < len(buffer) else ""
+        if not short or Path(short).parent.name.lower() == root.name.lower():
+            self.skipTest(f"no 8.3 names on the volume of {root}")
+        self.engine.folders = {**comfy_folder_paths(root), "diffusion_models": [short]}
+        with mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_MODELS": str(root)}):
+            row = self.plan()["files"][ANIMA[0]]
+        self.assertEqual((row["can"], row.get("into")), (True, str(root / "diffusion_models")), row)
 
 
 def load_model_fetch():
