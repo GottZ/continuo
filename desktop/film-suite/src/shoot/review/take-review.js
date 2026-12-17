@@ -21,6 +21,7 @@ import { useMediaMarks } from "../../media/feed/media-marks.js";
 import { imageOwnerScope } from "../../image/builder-model/status-poll-limit.js";
 import { jsx, jsxs } from "react/jsx-runtime";
 import { CompareClock } from "./compare-clock.js";
+import { $removedTakes } from "../takes/take-delete.js";
 
 const REVIEW_POLL_MS = 4_000
 const OPEN = { cmp: null, pid: '' }
@@ -67,7 +68,9 @@ function FshReview({ wb, job }) {
   const context = useValue($shootContext)
   const ref = projectRefForContext(wb.activeProject || (context && context.project) || null)
   const pid = ref ? ref.project_id : ''
-  const others = doneTakes(wb).filter(j => j.id !== (job && job.id))
+  // A deleted take (take-delete.js) is not offered for a new comparison, and Hermes' open comparison of one is not offered.
+  const removed = useValue($removedTakes)[imageOwnerScope(wb.activeProject || (context && context.project) || null)] || []
+  const others = doneTakes(wb).filter(j => j.id !== (job && job.id) && !removed.includes(j.id))
   const [picking, setPicking] = useState(false)
   const [other, setOther] = useState('')
   const [blind, setBlind] = useState(false)
@@ -103,7 +106,8 @@ function FshReview({ wb, job }) {
       const out = await reviewCall('read', { project_ref: ref })
       if (!live || !out || !Array.isArray(out.comparisons)) return
       setComparisons(out.comparisons)
-      const next = out.comparisons.find(c => !c.decision && c.by === 'hermes' && !seen.current.has(c.comparison_id))
+      const gone = $removedTakes.get()[imageOwnerScope(wb.activeProject || (context && context.project) || null)] || []
+      const next = out.comparisons.find(c => !c.decision && c.by === 'hermes' && !seen.current.has(c.comparison_id) && !gone.includes(c.a && c.a.id) && !gone.includes(c.b && c.b.id))
       setPending(next || null)
     }
     void read()

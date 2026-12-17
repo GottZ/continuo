@@ -1676,6 +1676,7 @@ print(json.dumps(out))
   if (want('W47Publication')) await timed('W47Publication', require('./page-live/overdue-publication.cjs')(PL))
   if (want('W47Authors')) await timed('W47Authors', require('./page-live/image-job-authors.cjs')(PL)) // lane w47-q4 item 1: the pane submits exactly the operation ids the Hermes tool allocated
   if (want('W47Strip')) await timed('W47Strip', require('./page-live/video-take-strip.cjs')(PL)) // lane w47-q4 item 5: the running take tile's word + clock; the house fade at the strip's cut edge
+  if (want('VideoTakeDelete')) await timed('VideoTakeDelete', require('./page-live/video-take-delete.cjs')(PL)) // Delete a take from its right-click menu: own files to the OS trash, the take recorded; no other take renumbered
   if (want('W32Fix5')) await timed('W32Fix5', require('./page-live/fixes-d.cjs')(PL)) // lane w32-fix5: IMG-216b P-H3 Edit Steps, AUD-151, GEM-203, GEM-202
   if (want('W39Face')) await timed('W39Face', require('./page-live/decided-notes.cjs')(PL))
   if (want('W39Ms')) await timed('W39Ms', require('./page-live/mute-solo.cjs')(PL)) // lane w39-p2-icons3: one Mute / Solo look on Cut and Audio

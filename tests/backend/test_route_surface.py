@@ -186,6 +186,9 @@ def test_route_surface_matches_c599f7f():
         # Control catalog (GEM-245, lane l130-catalog): studio.controls/1, every control value of Video, Image, Audio and
         # Cut with its graph input, route field and tool argument; agent tool continuo_controls. Read-only.
         ['POST', '/generation/controls'],
+        # Delete a take (the Video take strip, Media): what it would do, the artist's delete once the page moved the
+        # take's files to the OS trash, and the removed ids of a scope. No agent tool: the artist's decision.
+        ['POST', '/takes/delete/plan'], ['POST', '/takes/delete'], ['POST', '/takes/removed'],
     ]
     assert all(pair not in expected for pair in additions)
     assert actual == sorted(expected + additions)
@@ -1132,7 +1135,25 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # One mark for every kept engine list: -1 image/model_files_1.py _image_engine_lists_origin; +4 _IMAGE_ENGINE_LISTS_FROM,
     # _image_engine_lists_from, _image_engine_lists_kept, _image_engine_lists_local. 2105 -> 2108.
     # An engine that does not answer: +1 image/model_files_1.py _image_engine_lists_drop. 2108 -> 2109.
-    assert len(declarations) == 2109
+    # Delete a take: +55 generation/take_delete_1.py (its imports, the removed-mark store, the plan with its check file,
+    # the two routes and the removed-ids route, and the wrappers that leave a removed take out of the Jobs list, the Media
+    # feed, the take resolver and the comparison file lookup). No existing declaration changed. 2102 -> 2157.
+    # Delete a take after the independent review: +12 generation/take_delete_1.py (the check file's exact name and text,
+    # the bound on known projects, the path key, the ledger read across scopes, the other takes at the same path, the
+    # request mentions, the cut and slot use). 2157 -> 2169.
+    # Delete a take after the maintainer's answer in #51: +2 generation/take_delete_1.py (_take_delete_base_timeline_enrich,
+    # _timeline_enrich: a deleted take is not swapped in or put into a cut). 2169 -> 2171.
+    # The trash moved into the backend (studio_core/os_trash.py; the user's word on Windows: a folder grant for a path the
+    # backend knows was confusing): -10 (the check file's four constants, its three helpers, TakeDeleteLeft, the secrets and
+    # re imports), +6 (importlib.util, the os_trash load in three statements, _take_trash, _take_delete_still_planned).
+    # 2171 -> 2167.
+    # #41 (2102 -> 2109) and delete a take (2102 -> 2167) on one head: 2102 + 7 + 65 = 2174.
+    # Delete a take, review of 2a3d07c: +4 generation/take_delete_1.py (the contextlib import, _TAKE_DELETE_RUNNING,
+    # _TAKE_DELETE_RUNNING_GUARD, _take_delete_one_at_a_time: one delete of a take at a time). 2174 -> 2178.
+    # Then +6 there (_take_delete_base_vsr_source, _vsr_source, _take_delete_base_h3f_source, _h3f_source,
+    # _take_delete_base_scene_file, _scene_file: a removed take is no source of an upscale, a finish or a scene analysis).
+    # 2178 -> 2184.
+    assert len(declarations) == 2184
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1610,8 +1631,25 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # bodies changed _image_engine_lists_from, _image_live_model_files, _image_engine_model_lists, _image_model_missing
     # (the read that failed drops its own lists) and image/loras_1.py _image_live_loras. 2108 -> 2109;
     # eada983b.. -> d39bfa22..
+    # Delete a take: +55 in generation/take_delete_1.py; body changed generation/h3_lineage_1.py h3_take_lineage (a deleted
+    # take is neither offered for a continuation nor named in a lineage). 2102 -> 2157; 8e5d4cd0.. -> 0c0be522..
+    # After the independent review: +12 in generation/take_delete_1.py; body changed there _take_probe_sweep,
+    # _take_delete_files, _take_delete_usage, _take_delete_plan. 2157 -> 2169; 0c0be522.. -> ef96d58c..
+    # After #51: +2 there; body changed _take_delete_cut_use and _take_delete_usage (the take that plays at a place is used,
+    # another take of the place is not). 2169 -> 2171; ef96d58c.. -> f6e4932a..
+    # The backend moves the files itself: body changed takes_delete, _take_delete_plan, TakeDeleteRequest and the header
+    # comment block's neighbours. 2171 -> 2167; f6e4932a.. -> 245ffc07..
+    # #41 and delete a take on one head: d39bfa22.. / 245ffc07.. -> f1261a48..
+    # Delete a take, review of 2a3d07c: body changed generation/take_delete_1.py _timeline_enrich (state=None, *rest,
+    # **named, passed through). 2174 unchanged; f1261a48.. -> 73565a64..
+    # Then +4 there (one delete of a take at a time); body changed takes_delete (the mark read again before a refusal).
+    # 2174 -> 2178; 73565a64.. -> 2572afbb..
+    # Then +6 there (the upscale, finish and scene analysis sources ask _take_removed). 2178 -> 2184; 2572afbb.. -> 35252f10..
+    # Then body changed _take_delete_usage (what the check never reads is said). 2184 unchanged; 35252f10.. -> 75981bf4..
+    # Then body changed _take_delete_plan (no engine_copy: the confirmation no longer speaks of the engine's copy).
+    # 2184 unchanged; 75981bf4.. -> 46840b15..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'd39bfa228196a58c322cf7e3b45a1bc9d01f947bf602424c37297eeaaa3f888c'
+        '46840b1594540a512dcc17b43da0cf68a5bd7d6a7550589b70f0f1f66f79fa1a'
     )
 
 

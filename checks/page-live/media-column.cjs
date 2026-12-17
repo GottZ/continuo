@@ -512,8 +512,8 @@ module.exports = PL => async () => {
   const clipMenu = await menuOf(CLIP)
   await page.keyboard.press('Escape'); await page.waitForTimeout(150)
   await go('image')
-  PL.step(pressedNow === `shot:${SH1}` && !escPick && nW2 === nW && JSON.stringify(clipMenu) === '["Open large","Keep"]' && writes0 >= 0,
-    `${at} 1600: the picker marks the shot the picture already has; Esc closes it without a write; a clip's menu has no Assign (Open large, Keep: lane p7-vid VID-100) ${JSON.stringify({ pressedNow, escPick, clipMenu })}`)
+  PL.step(pressedNow === `shot:${SH1}` && !escPick && nW2 === nW && JSON.stringify(clipMenu) === '["Open large","Keep","Delete…"]' && writes0 >= 0,
+    `${at} 1600: the picker marks the shot the picture already has; Esc closes it without a write; a clip's menu has no Assign (Open large, Keep: lane p7-vid VID-100; Delete… for a generated take) ${JSON.stringify({ pressedNow, escPick, clipMenu })}`)
   // Themes at 1600: text sizes, AA contrast, controls >= 24 px, radius <= 4 px.
   for (const mode of ['dark', 'light']) {
     await theme(page, mode); await page.waitForTimeout(150)

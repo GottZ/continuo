@@ -58,6 +58,7 @@ import { mediaStreamUrl } from "../../shared/ui/thumbnails/media-stream-url.js";
 import { useSubtitles } from "../subtitles/subtitles-source.js";
 import { $subEdit, SUBS_CSS, SubtitleOverlay, subKeyPlan, subsRow } from "../subtitles/subtitles-track.js";
 import { SUBS_INSP_CSS, SubtitleInspector } from "../subtitles/subtitles-inspector.js";
+import { useRemovedTakes } from "../../shoot/takes/take-delete.js";
 
 const TL_POLL_MS = 4_000
 const TL_SAFETY_MS = 30_000
@@ -132,6 +133,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
   const playModel = useMemo(() => { const s = edit.state && doc ? edit.state : doc && doc.state; const flat = s ? playState(s) : null; return flat && flat !== s ? buildTimelineModel(flat, doc ? doc.sources : []) : model }, [model])
   const clips = useMemo(() => (playModel ? playModel.tracks.filter(t => t.role !== 'sound').flatMap(t => t.items.filter(i => i.type === 'clip' && i.kind !== 'cut')) : []), [playModel])
   const posters = useTimelinePosters(ownerScope, clips)
+  const removedTakes = useRemovedTakes(ownerScope) // a deleted take stays listed at its place, no longer selectable
   const soundPeaks = useSoundPeaks(project, docModel)
   const [selection, setSelection] = useState(null)
   const transport = useTimelineTransport(model, { visible, markKey: project && project.project_id && model && model.id ? `${project.project_id}/${model.id}` : '' })
@@ -390,7 +392,9 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
       else items.push({ head: 'Swap take' })
       for (const ref of [...others].sort((a, b) => order(a) - order(b))) {
         const f = feedItems.find(x => x.id === ref || 'studio:' + x.id === ref)
-        items.push({ id: 'swap:' + ref, label: f ? f.label : ref.slice(7, 15), ref, run: 'swap' })
+        // A deleted take stays listed at its place, marked, and can no longer be selected.
+        items.push(removedTakes.has(ref) ? { id: 'swap:' + ref, label: f ? f.label : ref.slice(7, 15), ref, hint: 'Deleted', why: 'Swap take · The take was deleted' }
+          : { id: 'swap:' + ref, label: f ? f.label : ref.slice(7, 15), ref, run: 'swap' })
       }
       items.push({ sep: true })
     }
@@ -597,7 +601,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
       if (items.length && v) v.zoomTo(Math.min(...items.map(i => i.start)), Math.max(...items.map(i => i.end)))
     }
     const runInsp = (ops, label) => void run(ops, label)
-    const insp = { model, state: edit.state || (doc && doc.state), doc, project, selection, edit, run: runInsp, posters, tab: inspTab, onTab: id => setPrefs({ tab: id }),
+    const insp = { model, state: edit.state || (doc && doc.state), doc, project, selection, edit, run: runInsp, posters, tab: inspTab, onTab: id => setPrefs({ tab: id }), removed: removedTakes,
       speed: { edit: { enabled: !edit.busy, onDrag: setDragText }, music: musicQuery.data || null, snapOn, playhead: transport.frame } }
     // Fit to beats in the tool row: the selected V1 clips, else every V1 clip (fit_to_beats, one undo step).
     const fitTool = () => {
@@ -655,7 +659,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
         hermesIds: hermes.entry ? hermes.entry.ids : null, marks: transport.marks, viewRef, extra, empty, soundPeaks: soundPeaks.map, project, compact, subs,
         edit: { enabled: !edit.busy, snapOn, tool, beatsOn, clamp: edit.clamp, preview: edit.showPreview, clearPreview: edit.clearPreview, commit: edit.commit, onDrag: setDragText, say: edit.say, onMenu, onToggle, onDrop, onSongDrop: (song, frame) => void placeSong(song, frame), addSound }
       }, 'tracks'),
-      wide ? null : jsx(ClipStrip, { model, state: insp.state, selection, edit, run: runInsp, onDetails: () => setInspOver(true) }, 'strip')
+      wide ? null : jsx(ClipStrip, { model, state: insp.state, selection, edit, run: runInsp, onDetails: () => setInspOver(true), removed: removedTakes }, 'strip')
     ]
     return jsxs('div', { className: 'tlv-main', style: inspDocked ? { '--tl-insp-w': inspPane.width + 'px', '--fw-insp-w': inspPane.width + 'px' } : undefined, children: [
       jsx('div', { className: 'tlv-col', children: col }, 'col'),

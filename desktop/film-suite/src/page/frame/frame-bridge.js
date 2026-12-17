@@ -74,6 +74,15 @@ function useSuiteBridge(snapshot, onAction, fixedId) {
         s.seen.add(action.action_id)
         let ack
         try { ack = await handler.current(action) } catch (e) { ack = { ok: false, reason_code: 'suite_action_failed', message: String((e && e.message) || e).slice(0, 240), applied: null } }
+        // An action a person decides (delete_take: the artist's confirmation) answers { later: promise }; its ack goes out
+        // once decided, and the window keeps reading other actions meanwhile.
+        if (ack && ack.later && typeof ack.later.then === 'function') {
+          const id = action.action_id
+          void ack.later.catch(e => ({ ok: false, reason_code: 'suite_action_failed', message: String((e && e.message) || e).slice(0, 240), applied: null }))
+            .then(late => rest('/suite/bridge/ack', { method: 'POST', body: { window_id: windowId, action_id: id, ack: late }, timeoutMs: 5_000 }).catch(() => null))
+            .then(() => publish(true))
+          continue
+        }
         await rest('/suite/bridge/ack', { method: 'POST', body: { window_id: windowId, action_id: action.action_id, ack }, timeoutMs: 5_000 }).catch(() => null)
         void publish(true)
       }

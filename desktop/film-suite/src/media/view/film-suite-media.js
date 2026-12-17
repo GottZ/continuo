@@ -77,7 +77,7 @@ function compareJobTiles(x, y) {
 function FilmSuiteMedia({ col, ownerScope, feed, jobs = [], focus, backLabel, scopeText, onBack, onUseSettings, onOpenShoot, onOpenLarge, onUseShootSettings, onJobsChanged, narrow, openingFrame = null, onOpenFile = null, onFile = null, onWakeShoot = null, cutPick = null, onAddToCut = null, onOpenInImage = null, onAssignShot = null }) {
   const takeLabels = useValue($shootTakeLabels)
   // Lane p13-med (P3 f6): a right click in the library opens Continuo's item menu, never Chromium's.
-  const itemMenu = useItemMenuHost(ownerScope, onOpenLarge ? id => onOpenLarge(id, null, document.activeElement) : null)
+  const itemMenu = useItemMenuHost(ownerScope, onOpenLarge ? id => onOpenLarge(id, null, document.activeElement) : null, () => gridRef.current)
   // “Your folders” is a source (files on this PC), stored where the old one-chip filter was.
   const [filter, setFilterState] = useState(() => (storageGet(MEDIA_FILTER_KEY, 'all') === 'files' ? 'files' : 'all'))
   const setFilter = next => { const value = next === 'files' ? 'files' : 'all'; setFilterState(value); storageSet(MEDIA_FILTER_KEY, value) }
@@ -405,7 +405,8 @@ function FilmSuiteMedia({ col, ownerScope, feed, jobs = [], focus, backLabel, sc
       draggable: take ? true : undefined,
       onDragStart: take ? event => { event.dataTransfer.setData('application/x-fs-take', JSON.stringify({ ref: item.id, label: shootTakeOf(takeLabels, item.id) || item.label })); event.dataTransfer.effectAllowed = 'copy' } : undefined,
       onDoubleClick: event => { if (!onOpenLarge) return; const id = dblTarget(item.id); onOpenLarge(id, shownIds(), (gridRef.current && gridRef.current.querySelector(`[data-id="${CSS.escape(id)}"]`)) || event.currentTarget) },
-      onKeyDown: event => { if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && onOpenLarge) { event.preventDefault(); event.stopPropagation(); onOpenLarge(item.id, shownIds(), event.currentTarget) } }
+      onKeyDown: event => { if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && onOpenLarge) { event.preventDefault(); event.stopPropagation(); onOpenLarge(item.id, shownIds(), event.currentTarget) }
+        else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { const r = event.currentTarget.getBoundingClientRect(); itemMenu.open({ preventDefault: () => event.preventDefault(), stopPropagation: () => event.stopPropagation(), clientX: r.left + 12, clientY: r.top + 12 }, item) } }
     }
     const after = [item.kind === 'audio' && !asList ? jsx(SoundPlay, { id: item.id, path: generatedSoundPath(item), name: item.label, className: 'is-tile' }, 'pl') : null, cutPick ? cutAction(item) : null]
     return jsx(asList ? LibraryRow : LibraryTile, { cell, button, after }, item.id)
