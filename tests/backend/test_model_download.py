@@ -931,5 +931,110 @@ class ModelFetchTests(unittest.TestCase):
         self.assertEqual(self.hub.requests, [])
 
 
+class ModelFetchNetworkTests(unittest.TestCase):
+    """The real opener of generation/model_fetch.py (urllib with its redirect rule, TLS, headers, timeout) against
+    Hugging Face's stand-in over real HTTPS on 127.0.0.1 (tests/backend/loopback_https.py): no request leaves this
+    computer, nothing inside model_fetch is replaced."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from tests.backend.loopback_https import LoopbackHub
+        cls.fetch = load_model_fetch()
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.net = LoopbackHub(Path(cls.folder.name))
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.net.close()
+        cls.folder.cleanup()
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.net.requests.clear()
+        self.net.answers.clear()
+        self.net.route = "trusted"
+        self.data = made_up("network", 300_000)
+        self.path = "/o/r/resolve/" + "d" * 40 + "/f.safetensors"
+        self.url = "https://huggingface.co" + self.path
+        self.dest = self.dir / "f.safetensors"
+
+    def run_fetch(self, **env: str) -> bool:
+        with self.net.online(**env):
+            return self.fetch.fetch(self.url, self.dest, len(self.data), hashlib.sha256(self.data).hexdigest(), base=self.dir)
+
+    def refused(self, code: str, **env: str):
+        with self.assertRaises(self.fetch.FetchError) as caught:
+            self.run_fetch(**env)
+        self.assertEqual(caught.exception.code, code, caught.exception.text)
+        return caught.exception
+
+    def test_the_real_opener_follows_hugging_face_to_its_file_host_with_no_token_or_cookie(self) -> None:
+        self.net.answers[("huggingface.co", self.path)] = self.net.redirect("https://cas-bridge.xethub.hf.co/xet/f?sig=1")
+        self.net.answers[("cas-bridge.xethub.hf.co", "/xet/f?sig=1")] = self.net.file(self.data)
+        self.assertTrue(self.run_fetch(HF_TOKEN="hf_" + "t" * 34))
+        self.assertEqual(self.dest.read_bytes(), self.data)
+        self.assertEqual([(r["server"], r["host"], r["path"]) for r in self.net.requests],
+                         [("trusted", "huggingface.co", self.path), ("trusted", "cas-bridge.xethub.hf.co", "/xet/f?sig=1")])
+        for request in self.net.requests:
+            self.assertNotIn("authorization", request["headers"])
+            self.assertNotIn("cookie", request["headers"])
+            self.assertEqual(request["headers"]["user-agent"], "continuo-model-download")
+
+    def test_a_redirect_to_plain_http_to_another_host_or_to_this_computer_is_refused(self) -> None:
+        port = self.net.port("trusted")
+        # file: is refused by urllib itself before the redirect rule is asked (HTTP 302 on record as the answer).
+        for target, host, code in (("http://cas-bridge.xethub.hf.co/x", "cas-bridge.xethub.hf.co", "redirect"),
+                                   ("https://evilhf.co/x", "evilhf.co", "redirect"), (f"https://127.0.0.1:{port}/x", "127.0.0.1", "redirect"),
+                                   ("https://huggingface.co.evil.example/x", None, "redirect"), ("file:///etc/hosts", None, "http")):
+            with self.subTest(target=target):
+                self.net.requests.clear()
+                self.net.answers[("huggingface.co", self.path)] = self.net.redirect(target)
+                if host:
+                    self.net.answers[(host, "/x")] = self.net.file(self.data)
+                self.refused(code)
+                self.assertEqual([r["host"] for r in self.net.requests], ["huggingface.co"])  # the target was never asked
+                self.assertFalse(self.dest.exists())
+                self.assertFalse(self.fetch.part_path(self.dest).exists())
+
+    def test_more_than_ten_hops_end_the_download(self) -> None:
+        for hop in range(12):
+            here = self.path if hop == 0 else f"/hop{hop}"
+            self.net.answers[("huggingface.co", here)] = self.net.redirect(f"https://huggingface.co/hop{hop + 1}")
+        error = self.refused("http")
+        self.assertIn("HTTP 302", error.text)
+        self.assertLessEqual(len(self.net.requests), 11)
+
+    def test_a_certificate_this_computer_does_not_trust_is_refused(self) -> None:
+        self.net.route = "untrusted"
+        self.net.answers[("huggingface.co", self.path)] = self.net.file(self.data)
+        self.refused("connection")
+        self.assertEqual(self.net.requests, [])  # the request never got past the handshake
+        self.assertFalse(self.dest.exists())
+
+    def test_a_server_that_stalls_ends_with_connection_and_keeps_the_part(self) -> None:
+        self.net.answers[("huggingface.co", self.path)] = self.net.stall(self.data, 65536)
+        ended: dict = {}
+
+        def run() -> None:
+            try:
+                self.run_fetch()
+            except self.fetch.FetchError as exc:
+                ended["code"], ended["kept"] = exc.code, exc.part_kept
+
+        with mock.patch.object(self.fetch, "TIMEOUT_S", 1):
+            thread = threading.Thread(target=run, daemon=True)
+            thread.start()
+            thread.join(20)
+        stalled = thread.is_alive()
+        self.net.released.set()  # the server lets go, so a download without a timeout ends too
+        thread.join(10)
+        self.net.released.clear()
+        self.assertFalse(stalled, "the download waited on a stalled server with no end")
+        self.assertEqual(ended, {"code": "connection", "kept": True})
+        self.assertEqual(self.fetch.part_path(self.dest).stat().st_size, 65536)
+
+
 if __name__ == "__main__":
     unittest.main()
