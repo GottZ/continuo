@@ -2,7 +2,8 @@
 TLS and redirect handling, with nothing replaced inside generation/model_fetch.py).
 
 A certificate authority of the test's own, trusted through ``SSL_CERT_FILE``, signs a server certificate for
-huggingface.co, *.hf.co, *.huggingface.co, evilhf.co and 127.0.0.1; a second server shows a certificate no one signed.
+huggingface.co, *.hf.co, *.huggingface.co, evilhf.co and 127.0.0.1; a second server shows a certificate no one signed;
+a third takes connections and says nothing (a TLS handshake that never ends).
 ``socket.getaddrinfo`` is replaced while a test runs: those names lead to the servers on 127.0.0.1 and every other name
 fails, so no request leaves this computer. Every request a server receives is recorded with its headers.
 
@@ -179,9 +180,38 @@ class _Server(http.server.ThreadingHTTPServer):
         pass
 
 
+class _Silent:
+    """A TCP listener on 127.0.0.1 that takes each connection and sends nothing (a TLS handshake that never ends) until
+    ``drop`` closes the connections it holds."""
+
+    def __init__(self) -> None:
+        self.socket = socket.create_server(("127.0.0.1", 0))
+        self.server_address = self.socket.getsockname()
+        self.held: list[socket.socket] = []
+        threading.Thread(target=self._take, daemon=True).start()
+
+    def _take(self) -> None:
+        while True:
+            try:
+                connection, _address = self.socket.accept()
+            except OSError:
+                return
+            self.held.append(connection)
+
+    def drop(self) -> None:
+        while self.held:
+            self.held.pop().close()
+
+    def shutdown(self) -> None:
+        self.socket.close()
+
+    def server_close(self) -> None:
+        self.drop()
+
+
 class LoopbackHub:
     """The servers and the name stand-in; ``answers[(host, path)]`` is what a request gets (see ``file``,
-    ``redirect``, ``stall``)."""
+    ``redirect``, ``trickle``, ``stall``); ``route = "silent"`` leads the names to the listener that says nothing."""
 
     def __init__(self, folder: Path) -> None:
         rng = random.SystemRandom()
@@ -205,6 +235,7 @@ class LoopbackHub:
             context.load_cert_chain(cert_file, key_file)
             self.servers[label] = self._start(label, context)
         self.servers["plain"] = self._start("plain", None)
+        self.servers["silent"] = _Silent()  # type: ignore[assignment]
         self.route = "trusted"  # which TLS server the names lead to
 
     def _start(self, label: str, context: ssl.SSLContext | None) -> _Server:
@@ -278,6 +309,19 @@ class LoopbackHub:
             if cut_after is not None:
                 handler.close_connection = True
                 handler.connection.shutdown(socket.SHUT_RDWR)
+        return answer
+
+    def trickle(self, data: bytes, every: float):
+        """The status line and headers one byte every ``every`` seconds (a padding header makes them long), until the
+        test releases the server: the answer's headers are still on their way."""
+        def answer(handler: _Handler) -> None:
+            head = f"HTTP/1.1 200 OK\r\nContent-Length: {len(data)}\r\nX-Padding: {'x' * 200}\r\n\r\n".encode("ascii")
+            for byte in head:
+                if self.released.wait(every):
+                    break
+                handler.wfile.write(bytes([byte]))
+                handler.wfile.flush()
+            handler.close_connection = True
         return answer
 
     def stall(self, data: bytes, after: int):

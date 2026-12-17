@@ -1181,6 +1181,54 @@ class ModelFetchTests(unittest.TestCase):
         self.assertIn("sent less than 0.001 MB in 0.5 s", outcome["text"])
         self.assertGreater(self.fetch.part_path(dest).stat().st_size, 0)
 
+    def test_stop_and_a_deadline_hold_while_the_answer_is_still_on_its_way(self) -> None:
+        # TIMEOUT_S holds per receive: a server that sends its headers a byte at a time held the line after Stop. Here an
+        # answer comes only when the test lets it; one that comes after Stop or the deadline is closed unread.
+        closed: list[str] = []
+
+        class Late:
+            def close(self) -> None:
+                closed.append("closed")
+
+        def on_its_way(release: threading.Event):
+            self.addCleanup(release.set)
+
+            def open_url(request, timeout=None):
+                release.wait(30)
+                return Late()
+            return open_url
+
+        dest = self.dir / "f.safetensors"
+        digest = hashlib.sha256(self.data).hexdigest()
+        stop, first = threading.Event(), threading.Event()
+        ended: dict = {}
+
+        def run() -> None:
+            try:
+                self.fetch.fetch(self.url, dest, len(self.data), digest, base=self.dir, stop=stop, open_url=on_its_way(first))
+            except BaseException as exc:  # noqa: BLE001 - the assertion below names it
+                ended["error"] = exc
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        time.sleep(0.3)
+        stop.set()
+        thread.join(3)
+        self.assertFalse(thread.is_alive(), "Stop did not end a download whose answer was still on its way")
+        self.assertIsInstance(ended.get("error"), self.fetch.Stopped)
+        first.set()  # the answer comes after Stop
+        deadline = time.monotonic() + 5
+        while not closed and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(closed, ["closed"])
+        with mock.patch.object(self.fetch, "ANSWER_S", 0.5), self.assertRaises(self.fetch.FetchError) as caught:
+            began = time.monotonic()
+            self.fetch.fetch(self.url, dest, len(self.data), digest, base=self.dir, open_url=on_its_way(threading.Event()))
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual((caught.exception.code, caught.exception.text), ("connection", "Hugging Face did not answer within 0.5 s"))
+        self.assertTrue(self.run_fetch(dest))  # neither left a claim behind
+        self.assertEqual(dest.read_bytes(), self.data)
+
     def test_only_subfolders_below_the_folder_of_its_kind_are_created(self) -> None:
         kind = self.dir / "loras"
         dest = kind / "krea2" / "deeper" / "f.safetensors"
@@ -1349,6 +1397,45 @@ class ModelFetchNetworkTests(unittest.TestCase):
         self.refused("connection")
         self.assertEqual(self.net.requests, [])  # the request never got past the handshake
         self.assertFalse(self.dest.exists())
+
+    def stopped_while_on_its_way(self, arrived) -> None:
+        """Start a download, set Stop once ``arrived()`` (the request is on its way) and require it to end at once."""
+        stop = threading.Event()
+        ended: dict = {}
+
+        def run() -> None:
+            try:
+                with self.net.online():
+                    self.fetch.fetch(self.url, self.dest, len(self.data), hashlib.sha256(self.data).hexdigest(), base=self.dir, stop=stop)
+            except BaseException as exc:  # noqa: BLE001 - the assertion below names it
+                ended["error"] = exc
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 10
+        while not arrived() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertTrue(arrived())
+        time.sleep(0.3)
+        stop.set()
+        thread.join(3)
+        stuck = thread.is_alive()
+        self.net.released.set()  # the servers let go, so a download that did not stop ends too
+        self.net.servers["silent"].drop()
+        thread.join(30)
+        self.net.released.clear()
+        self.assertFalse(stuck, "Stop did not end the download")
+        self.assertIsInstance(ended.get("error"), self.fetch.Stopped)
+        self.assertFalse(self.dest.exists())
+
+    def test_stop_ends_a_download_while_the_server_still_sends_its_headers(self) -> None:
+        # The review's probe: headers sent a byte at a time held the line for 36 s after Stop.
+        self.net.answers[("huggingface.co", self.path)] = self.net.trickle(self.data, 0.1)
+        self.stopped_while_on_its_way(lambda: bool(self.net.requests))
+
+    def test_stop_ends_a_download_while_the_tls_handshake_runs(self) -> None:
+        self.net.route = "silent"
+        self.stopped_while_on_its_way(lambda: bool(self.net.servers["silent"].held))
 
     def test_a_server_that_stalls_ends_with_connection_and_keeps_the_part(self) -> None:
         self.net.answers[("huggingface.co", self.path)] = self.net.stall(self.data, 65536)

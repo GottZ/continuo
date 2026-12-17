@@ -41,6 +41,8 @@ CLAIM_PAUSE_S = 0.05
 CHUNK_BYTES = 1 << 20
 SPARE_BYTES = 256 * 1024 * 1024  # free space kept beyond the file itself
 TIMEOUT_S = 60
+ANSWER_S = 60  # the connection, TLS and the answer's headers, redirects included, together: no more than this
+STOP_POLL_S = 0.1  # how often Stop and ANSWER_S are looked at while the request is still on its way
 MIN_PROGRESS_BYTES = 1_000_000  # a line that brings less than this in MIN_PROGRESS_S ends (the part stays for Resume)
 MIN_PROGRESS_S = 60
 USER_AGENT = "continuo-model-download"
@@ -229,6 +231,48 @@ def _when_free(action: Callable[[], None]) -> None:
             time.sleep(LOCKED_PAUSE_S)
 
 
+def _answer(open_url: Callable, request: urllib.request.Request, stop: threading.Event | None):  # noqa: ANN202
+    """``open_url(request)`` on a thread of its own, so Stop and ANSWER_S hold while the server is still connecting, in
+    the TLS handshake or sending its headers (TIMEOUT_S holds only per receive: a server that sends a byte now and then
+    would hold the line). An answer that comes after Stop or ANSWER_S is closed unread; that thread ends with its own
+    timeout. Raises what open_url raised, Stopped, or FetchError("connection")."""
+    box: dict = {}
+    done = threading.Event()
+    guard = threading.Lock()
+
+    def run() -> None:
+        try:
+            answer = open_url(request, timeout=TIMEOUT_S)
+        except BaseException as exc:  # noqa: BLE001 - handed to the waiting thread
+            answer, error = None, exc
+        else:
+            error = None
+        with guard:
+            late = box.get("gone", False)
+            box.update(answer=answer, error=error)
+            done.set()
+        if late and answer is not None:
+            try:
+                answer.close()
+            except Exception:  # noqa: BLE001 - nothing more to do with it
+                pass
+
+    threading.Thread(target=run, name="film-suite-model-request", daemon=True).start()
+    deadline = time.monotonic() + ANSWER_S
+    while not done.wait(STOP_POLL_S):
+        stopped = stop is not None and stop.is_set()
+        if stopped or time.monotonic() >= deadline:
+            with guard:
+                if not done.is_set():
+                    box["gone"] = True
+                    if stopped:
+                        raise Stopped()
+                    raise FetchError("connection", f"Hugging Face did not answer within {ANSWER_S:g} s")
+    if box["error"] is not None:
+        raise box["error"]
+    return box["answer"]
+
+
 def _http_failure(status: int) -> FetchError:
     if status in (401, 403):
         return FetchError("refused", f"Hugging Face refused the download (HTTP {status}): the file needs a sign-in or an accepted licence")
@@ -357,7 +401,7 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
             headers["Range"] = f"bytes={have}-"
         request = urllib.request.Request(url, headers=headers)
         try:
-            response = (open_url or opener().open)(request, timeout=TIMEOUT_S)
+            response = _answer(open_url or opener().open, request, stop)
         except FetchError as exc:
             exc.part_kept = bool(have)
             raise
