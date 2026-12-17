@@ -749,6 +749,18 @@ def _scene_file(project_ref: Any, take_id: str | None, media_id: str | None, pat
     return _take_delete_base_scene_file(project_ref, take_id, media_id, path)
 
 
+def _take_removed_job(job_id: Any) -> bool:
+    """/recipe/stamp: whether a studio job is a removed take, in the scope of its ledger row. A row that cannot be read
+    answers False here; the stamp's own reads of the ledger then refuse."""
+    if not isinstance(job_id, str) or not job_id.startswith("studio:"):
+        return False
+    try:
+        row = _read_ledger_row(job_id)
+    except Exception:  # noqa: BLE001 - no row, or an unreadable ledger: the stamp decides
+        return False
+    return _take_removed(job_id, _take_scope_of(_take_delete_owner(row)))
+
+
 _take_delete_base_timeline_enrich = _timeline_enrich
 
 

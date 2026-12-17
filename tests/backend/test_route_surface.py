@@ -1153,7 +1153,8 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Then +6 there (_take_delete_base_vsr_source, _vsr_source, _take_delete_base_h3f_source, _h3f_source,
     # _take_delete_base_scene_file, _scene_file: a removed take is no source of an upscale, a finish or a scene analysis).
     # 2178 -> 2184.
-    assert len(declarations) == 2184
+    # Then +1 there (_take_removed_job: /recipe/stamp writes no settings file of a removed take). 2184 -> 2185.
+    assert len(declarations) == 2185
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1648,8 +1649,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Then body changed _take_delete_usage (what the check never reads is said). 2184 unchanged; 35252f10.. -> 75981bf4..
     # Then body changed _take_delete_plan (no engine_copy: the confirmation no longer speaks of the engine's copy).
     # 2184 unchanged; 75981bf4.. -> 46840b15..
+    # Then +1 there (_take_removed_job); body changed recipe_stamp (a removed take is refused with take_removed before
+    # the take or its folder is read). 2184 -> 2185; 46840b15.. -> 9af39df2..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '46840b1594540a512dcc17b43da0cf68a5bd7d6a7550589b70f0f1f66f79fa1a'
+        '9af39df27a905220a6eb3e15269e5db5c971be78e2735befb591f94d2c571ac5'
     )
 
 

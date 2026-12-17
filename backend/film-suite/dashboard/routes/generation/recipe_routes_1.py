@@ -4,6 +4,8 @@ from __future__ import annotations
 @router.post("/recipe/stamp")
 async def recipe_stamp(request: RecipeStampRequest) -> dict[str, Any]:
     try:
+        if _take_removed_job(request.job_id):  # a deleted take gets no settings file, also once its file is back
+            return {"error": "That take was deleted", "reason_code": "take_removed"}
         v4_take = _v4_take_file(request.job_id)
         if v4_take is not None:
             return _stamp_v4_take(request, *v4_take)

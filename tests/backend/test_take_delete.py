@@ -311,6 +311,22 @@ class TakeDeleteTests(unittest.TestCase):
                 self.assertEqual((getattr(caught.exception, "reason_code", None) or caught.exception.code, base.call_count), ("take_removed", 0))
                 self.assertIs(read(OTHER), found)  # a take that is not removed reaches the reader
 
+    def test_a_removed_take_gets_no_settings_file_from_recipe_stamp(self) -> None:
+        # Its file may be back from the trash: /recipe/stamp refuses before it reads the take or its folder, as the
+        # upscale, finish and scene sources do. A take that is not removed reaches the stamp.
+        self.assertTrue(self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})["ok"])
+        shutil.copy(self.trash / "harbour_0001.mp4", self.take)
+        self.ledger.rows[OTHER] = _row(OTHER, None)
+        reached = self.api.RecipeError("the stamp was reached")
+        with mock.patch.object(self.api, "_v4_take_file", side_effect=reached) as stamp:
+            for take_id, answer, calls in ((TAKE, {"error": "That take was deleted", "reason_code": "take_removed"}, 0),
+                                           (OTHER, {"error": "Recipe stamping failed: the stamp was reached"}, 1)):
+                with self.subTest(take_id):
+                    stamp.reset_mock()
+                    body = {"path": str(self.take), "recipe": {"prompt": "Harbour crane at dusk"}, "approved_roots": [str(self.project)],
+                            "job_id": take_id}
+                    self.assertEqual((self.post("/recipe/stamp", body), stamp.call_count), (answer, calls))
+
     def test_an_interrupted_delete_finishes_with_the_files_left(self) -> None:
         self.to_trash("harbour_0001.mp4")
         plan = self.plan()
