@@ -481,6 +481,9 @@ def _take_delete_usage(take_id: str, project_id: str | None, sha256: str | None,
                 used["unchecked"].append(f"The cuts of {unread} project{'' if unread == 1 else 's'} could not be read.")
             if len(others) > _TAKE_DELETE_PROJECTS_MAX:
                 used["unchecked"].append(f"The cuts of {len(others) - _TAKE_DELETE_PROJECTS_MAX} older projects were not read.")
+        # What this check never reads, said every time: other projects' footage outside their cuts, and projects that are
+        # not in Recent (the start screen's list of known projects).
+        used["unchecked"] += ["Footage of other projects that is not in a cut.", "Projects that are not in Recent."]
     if used["cuts"] or used["slots"]:
         blocked = {"reason_code": "take_in_cut", "message": "The take is used in a cut."}
     if project_id is None:

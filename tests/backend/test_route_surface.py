@@ -1645,8 +1645,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Then +4 there (one delete of a take at a time); body changed takes_delete (the mark read again before a refusal).
     # 2174 -> 2178; 73565a64.. -> 2572afbb..
     # Then +6 there (the upscale, finish and scene analysis sources ask _take_removed). 2178 -> 2184; 2572afbb.. -> 35252f10..
+    # Then body changed _take_delete_usage (what the check never reads is said). 2184 unchanged; 35252f10.. -> 75981bf4..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '35252f10e35d5c6bfa0e1e7cb210950c5d0e7647e94b094509300e93abb59c02'
+        '75981bf47793f1717d9275586d2f08100e6e69ea81f2e0bfc7a4ef16e343cacc'
     )
 
 

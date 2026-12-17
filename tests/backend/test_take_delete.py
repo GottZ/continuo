@@ -36,6 +36,7 @@ PROJECT_ID = "prj_" + "a" * 32
 SCOPE = "film_owner:" + PROJECT_ID
 TAKE = "studio:" + "1" * 32
 OTHER = "studio:" + "2" * 32
+NEVER_READ = ["Footage of other projects that is not in a cut.", "Projects that are not in Recent."]
 
 
 def _row(take_id: str, path: Path | None, *, state: str = "ready", sha256: str | None = None, prompt: str = "Harbour crane at dusk",
@@ -199,6 +200,8 @@ class TakeDeleteTests(unittest.TestCase):
         self.assertEqual(Path(plan["folder"]), self.output)
         self.assertEqual(plan["engine_copy"], "comfyui")
         self.assertEqual(plan["used"]["cuts"], [])
+        # What the check never reads is said every time.
+        self.assertEqual(plan["used"]["unchecked"], NEVER_READ)
         self.assertEqual(sorted(os.listdir(self.output)), before)
         self.assertFalse((self.ledger.path.parent / "take-removals").exists())
 
@@ -642,7 +645,7 @@ class TakeDeleteTests(unittest.TestCase):
         plan = self.post("/takes/delete/plan", {"owner_scope": "film_owner:scratch", "take_id": OTHER})
         self.assertEqual(plan["blocked"]["reason_code"], "take_in_cut")
         self.assertEqual(plan["used"]["cuts"], [{"name": "Ferry film › Rough cut", "clips": 1}])
-        self.assertEqual(plan["used"]["unchecked"], ["The cuts of 1 project could not be read."])
+        self.assertEqual(plan["used"]["unchecked"], ["The cuts of 1 project could not be read.", *NEVER_READ])
 
 
 class TakeDeleteContract4Tests(unittest.TestCase):
