@@ -69,6 +69,9 @@ _SUITE_OPEN_PROJECT_ACK_SECONDS = 20.0
 # Use as blockout renders the shot's camera move (up to 15 s of frames) and encodes it before the page answers; a click-
 # like 4 s wait withdrew it while it ran. The render is bounded, so the tool waits for it.
 _SUITE_BLOCKOUT_ACK_SECONDS = 120.0
+# Delete a take (delete_take): the page shows the artist's own confirmation and answers once the artist decided, so the
+# tool waits for a person. Past this the answer is pending; nothing is deleted without the artist.
+_SUITE_DELETE_ACK_SECONDS = 90.0
 _EVENT_KINDS = frozenset({"beat", "downbeat", "accent", "section"})
 
 
@@ -1266,7 +1269,8 @@ def _handle_suite_action(args: dict[str, Any], **_kwargs: Any) -> str:
         record = store.enqueue(target["window_id"], action, args.get("payload") or {})
         film_events.bridge_action("suite", target["window_id"], record["action_id"])
         # open_project loads the project before the page acknowledges (the Recent tile's /projects/open-recent).
-        wait = {"open_project": _SUITE_OPEN_PROJECT_ACK_SECONDS, "script_previz_blockout": _SUITE_BLOCKOUT_ACK_SECONDS}.get(action, 4.0)
+        wait = {"open_project": _SUITE_OPEN_PROJECT_ACK_SECONDS, "script_previz_blockout": _SUITE_BLOCKOUT_ACK_SECONDS,
+                "delete_take": _SUITE_DELETE_ACK_SECONDS}.get(action, 4.0)
         deadline = time.monotonic() + wait
         while time.monotonic() < deadline:
             ack = store.consume_ack(target["window_id"], record["action_id"])
@@ -1275,6 +1279,12 @@ def _handle_suite_action(args: dict[str, Any], **_kwargs: Any) -> str:
                                 "window_id": target["window_id"], "reason_code": ack["reason_code"], "message": ack["message"], "applied": ack["applied"],
                                 **({"followed_from": followed} if followed else {})})
             time.sleep(0.05)
+        if action == "delete_take":
+            # The confirmation may be on screen: never withdrawn (an action no page took expires by itself).
+            return _result({"ok": False, "status": "pending", "action": action, "action_id": record["action_id"], "window_id": target["window_id"],
+                            "reason_code": "awaiting_artist",
+                            "message": "The confirmation is open for the artist, or no page took it yet; nothing is deleted without the artist. "
+                                       "A deleted take leaves continuo_jobs_list and the Media feed."})
         withdrawn = store.withdraw(target["window_id"], record["action_id"])
         return _result({"ok": False, "status": "withdrawn" if withdrawn else "pending", "action": action, "action_id": record["action_id"],
                         "window_id": target["window_id"], "reason_code": "suite_renderer_no_ack",
@@ -1322,7 +1332,12 @@ _SUITE_TOOLS = (
         "script_previous_scene, script_next_scene, script_go_to_scene {scene}, script_find, script_find_next {query, backwards?}, "
         "script_replace / script_replace_all {query, replacement}, script_undo, script_redo, script_paste_fountain {text}, "
         "script_focus_mode {on?}, script_typewriter {on?}, script_shots {on?} (View > Shots), script_inspector {on?} (the inspector shown or hidden, as its ✕ and Ctrl+[; state script.inspector), script_previz_blockout {shot: sh-...} (Previz > More > Use as blockout, the Script page in the Previz view: the shot's camera move rendered at the References take's size and length into the project's media/, then Video opens on References with that clip as Reference clip 1, the shot's kept Previz frame as keyframe 1, the take's length (the shortest length on the model's frame grid that holds the shot, from continuo_take_length) and the <Video 1> lines in the prompt; it refuses in words when Previz is not open, the shot has no camera or no kept frame; the answer applied names clip, args (the exact length a submit sends, e.g. {duration_seconds: 6, frames: 141} for a 5.2 s shot), frames, fps, seconds, width, height, duration_seconds, holds_shot (false = the shot is longer than the model's longest take) and note (in words when the take differs from the shot), reference_clips (the file names References then holds, in order: the one Previz blockout first, an earlier blockout taken out, then the artist's own clips) and, when an own clip had to leave for room, pushed_out and reference_note (the words the Video page shows); it waits for the render), script_export {format: pdf|fountain|fdx}, script_frame {shot: sh-...} (+ Frame: Image Create for a shot without picture, prompt from the shot line and heading; the take kept next becomes its picture). script_hermes_undo {change?} / script_hermes_accept {change?} / script_hermes_undo_all / script_hermes_accept_all (your Script changes under review: the artist sees each changed run green with the old text struck; undo or accept one change by its id, or all; only when the artist asks; state script.hermes_did {label, at, before, after, current, changes [{id, scene, before, after}]}), script_hermes_dismiss (= accept all). Text changes by Hermes go through "
-        "the continuo_script_* verbs instead (they reach the open page by script.changed).",
+        "the continuo_script_* verbs instead (they reach the open page by script.changed). "
+        "delete_take {take_id} (a take of the open project or Loose work, studio:… or local-…): the open page shows the same Delete "
+        "confirmation as the artist's right click on the take (its files to the OS trash, where it is used); the artist confirms or cancels "
+        "there, never this call. The answer is that decision: ok with applied.outcome deleted (applied.left names files left in place), "
+        "cancelled, or a refusal with its reason_code and message (take_in_cut, take_running, no_trash, ...); pending (awaiting_artist) "
+        "while the artist has not decided.",
         {
             "window_id": {"type": "string", "pattern": r"^win_[0-9a-f]{32}$"},
             "action": {"type": "string", "enum": sorted(suite_bridge.ALL_ACTIONS)},

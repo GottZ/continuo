@@ -2,7 +2,7 @@
   "schema": "film-suite.catalog-disclosures/1",
   "note": "Rule 13 disclosures of the catalog tree; the catalog release notes states each one. check-catalog.py fails on a host in runtime code that is not listed here. w21-pkg (BCK-206): build-catalog.py renders every list here into the catalog README section \"What this plugin does on your machine\".",
   "network_hosts": {
-    "127.0.0.1": "local ComfyUI (HTTP + websocket) and the plugin's own loopback routes",
+    "127.0.0.1": "local ComfyUI (HTTP + websocket; /system_stats at most once in 30 seconds to learn its path separator) and the plugin's own loopback routes",
     "civitai.com": "LoRA lookup by file sha256, on the user's request",
     "image.civitai.com": "LoRA preview images of that lookup",
     "imagecache.civitai.com": "LoRA preview images of that lookup",
@@ -74,7 +74,7 @@
   ],
   "external_parts": {
     "ffmpeg": "required for Cut, Deliver and Audio; found through FFMPEG_PATH, then PATH, then C:\\ffmpeg\\bin. Tested with ffmpeg 7.1.1 (gyan.dev full build, 0.44 GB measured).",
-    "ComfyUI": "optional; only for generating images, video, music and voice. Root: FILM_SUITE_COMFY_ROOT when set, else the plugin setting comfy_root (Hermes Settings > Plugins > Continuo; an existing absolute local folder), otherwise the usual install (Documents\\ComfyUI-Easy-Install\\ComfyUI on Windows); models elsewhere: FILM_SUITE_COMFY_MODELS when set, else the plugin setting comfy_models; both folders are set by the artist only. Server: FILM_SUITE_COMFY_URL when set, else the plugin setting comfy_url (Hermes Settings > Plugins > Continuo; origin only: no credentials, path or query; another machine receives the prompts and pictures), otherwise this machine only, http://127.0.0.1:8188 then http://127.0.0.1:8000 (the first that answers). The ComfyUI folder without models, custom nodes and outputs measured 0.27 GB; its Python environment, custom nodes and models need extra space (model sizes above).",
+    "ComfyUI": "optional; only for generating images, video, music and voice. Root: FILM_SUITE_COMFY_ROOT when set, else the plugin setting comfy_root (Hermes Settings > Plugins > Continuo; an existing absolute local folder), otherwise the usual install (Documents\\ComfyUI-Easy-Install\\ComfyUI on Windows); models elsewhere: FILM_SUITE_COMFY_MODELS when set, else the plugin setting comfy_models; both folders are set by the artist only. Server: FILM_SUITE_COMFY_URL when set, else the plugin setting comfy_url (Hermes Settings > Plugins > Continuo; origin only: no credentials, path or query; another machine receives the prompts and pictures, and Continuo reads from it the node and model lists (/object_info) and, at most once in 30 seconds per address, its system (/system_stats) to spell model file paths the way that machine does), otherwise this machine only, http://127.0.0.1:8188 then http://127.0.0.1:8000 (the first that answers). The ComfyUI folder without models, custom nodes and outputs measured 0.27 GB; its Python environment, custom nodes and models need extra space (model sizes above).",
     "optional engines": "beat tracking, song map, scene analysis, object removal (LaMa) and speech detection. Not installed with this plugin: each has its own installer, which downloads its Python environment and model files when you run it (sizes under Optional analysis engines). Features that need one show it as not installed."
   },
   "dependency_environment_bytes_measured": {

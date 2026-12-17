@@ -40,6 +40,7 @@ import { runScriptAction, useScriptLive } from "../script/page/script-write.js";
 import { importPicture, isImportPath, openImported } from "../image/import/import-api.js";
 import { pathsFromDrop } from "../shared/util/paths/is-url.js";
 import { useExportEvents } from "../timeline/deliver/deliver-queue.js";
+import { TakeDeleteHost, requestTakeDelete } from "../shoot/takes/take-delete.js";
 import { Button, atom, cn, useValue } from "@hermes/plugin-sdk";
 import { jsx, jsxs } from "react/jsx-runtime";
 
@@ -544,6 +545,9 @@ function FilmSuiteWorkspace({ startOpen, chooser, decision, windowId }) {
       $cutInspectorRequest.set({ visible: on })
       return { ok: true, reason_code: null, message: null, applied: { visible: on } }
     }
+    // delete_take (Hermes): the same Delete confirmation as the right click on the take; the artist decides, the answer
+    // goes back once decided (shoot/takes/take-delete.js).
+    if (action && action.action === 'delete_take') return { later: requestTakeDelete(ownerScope, action.payload && action.payload.take_id, 'hermes') }
     // script_*: the Script page's commands (the same runs as its palette rows).
     if (action && typeof action.action === 'string' && action.action.startsWith('script_')) return runScriptAction(action.action, action.payload)
     // The Media column's actions (G1 agent parity): the same handlers as its clicks.
@@ -606,6 +610,7 @@ function FilmSuiteWorkspace({ startOpen, chooser, decision, windowId }) {
     'data-screen': startOpen ? 'start' : screen,
     children: [
       jsx('style', { children: FILM_SUITE_PAGE_CSS + FRAME_BAR_CSS }, 'css'),
+      jsx(TakeDeleteHost, {}, 'take-delete-host'), // Hermes' delete_take: the same Delete confirmation, on any page
       startOpen ? jsx('div', { className: 'fsp-startwrap', children: jsx(ProjectStartScreen, { onDropFiles }) }, 'project-start') : null,
       jsxs('div', { className: 'fsp-work', hidden: startOpen, 'data-testid': 'film-suite-work', children: [
         jsxs('div', { className: 'fsp-row', 'data-testid': 'film-suite-row', children: [

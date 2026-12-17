@@ -12,6 +12,7 @@ import { elapsedClock } from "../../shared/api/jobs/normalize-status.js";
 import { durationText } from "../../timeline/view/timeline-model.js";
 import { cn, useValue } from "@hermes/plugin-sdk";
 import { $reviewRequest, reviewCall } from "../review/take-review.js";
+import { TakeDeleteDialog, TakeMenu } from "../takes/take-delete.js";
 import { $shootContext } from "../../shared/api/state.js";
 import { projectRefForContext } from "../../project/context/project-state-keys.js";
 import { useCallback, useEffect, useRef, useState } from "../../shared/util/react.js";
@@ -27,7 +28,7 @@ function runProgress(take, now, etaSeconds) {
   return Math.max(0.02, Math.min(0.98, (now - start) / (etaSeconds * 1000)))
 }
 
-function FshStripTake({ take, ownerScope, current, onPick, now, etaSeconds, roots = [] }) {
+function FshStripTake({ take, ownerScope, current, onPick, now, etaSeconds, roots = [], onMenu = null }) {
   const state = fshTakeState(take)
   const n = takeNumber(take)
   // A take whose cancel is not settled shows the waiting tile's quiet words ("Will be cancelled"), never a clock or a
@@ -42,6 +43,9 @@ function FshStripTake({ take, ownerScope, current, onPick, now, etaSeconds, root
   return jsxs('button', { type: 'button', className: cn('fsh-st-take fw-b', (state === 'queued' || pending) && 'is-wait', current && 'is-current'), 'data-testid': 'fsh-take', 'data-state': state, 'data-cancel-pending': pending ? 'true' : undefined, 'data-label': take.label, 'data-take': take.label, 'data-job-id': take.id,
     'data-barely': state === 'done' && take.job && (take.job.barelyMoves === true || take.job.frozen === true) ? 'true' : undefined,
     'aria-current': current ? 'true' : undefined, 'aria-label': word ? `${take.label}, ${word.toLowerCase()}` : take.label, title: word ? `${take.label} · ${word}` : take.label, onClick: () => onPick(take.id),
+    // The take's own menu (Delete…): right click, the menu key or Shift+F10, as on a Media tile; never the app's picture menu.
+    ...(onMenu ? { 'data-hermes-context-menu-trigger': '', onContextMenu: event => { event.preventDefault(); event.stopPropagation(); onMenu(take, event.clientX, event.clientY, event.currentTarget) },
+      onKeyDown: event => { if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu(take, r.left + 12, r.top + 12, event.currentTarget) } } } : {}),
     children: [
       jsx('span', { className: 'fsh-st-pic', children: state === 'done' ? jsx(FshPoster, { ownerScope, id: take.id, alt: '', file: take.job && take.job.savedPath ? { path: take.job.savedPath, fps: take.job.args && take.job.args.fps, roots } : null }) : state === 'queued' || pending ? jsx('span', { className: 'fsh-st-plus', 'data-testid': 'fsh-take-word', children: word }) : state === 'failed' ? jsx('span', { className: 'fsh-st-glyph is-fail', 'aria-hidden': 'true', children: '✕' }) : jsxs('span', { className: 'fsh-st-run', children: [jsx('span', { className: 'fsh-st-glyph', 'aria-hidden': 'true', children: jsx(Spinner, { label: word || 'Running', size: 'sm' }) }, 'g'), runWord ? jsx('span', { className: 'fsh-st-word', 'data-testid': 'fsh-take-word', children: runWord }, 'w') : null] }) }, 'p'),
       jsx('span', { className: 'fsh-st-n', 'data-testid': 'fsh-take-n', children: n }, 'n'),
@@ -73,6 +77,8 @@ function useShotNotes(wb, takeIds) {
 /** The strip under the viewer. */
 function FshShotStrip({ wb, takes, stage, onPick, ownerScope, now, tools, kfHint, soundTrack, etaSeconds, waitingExtra = 0, idleTransport = false, middle = null, takeShown = null, fps = 24, editorOpen = false }) {
   const reviews = useShotNotes(wb, takes.map(t => t.id))
+  const [menu, setMenu] = useState(null)
+  const [deleting, setDeleting] = useState(null)
   const queued = takes.filter(take => fshTakeState(take) === 'queued')
   const shown = takes.slice().reverse()
   const waiting = waitingExtra
@@ -177,10 +183,14 @@ function FshShotStrip({ wb, takes, stage, onPick, ownerScope, now, tools, kfHint
       })) }, 'r')
     ] }, 'n') : null,
     jsxs('div', { ref: takesRef, className: 'fsh-st-takes', 'data-testid': 'fsh-takes', 'data-layout': 'strip', 'data-focus': focusId || undefined, 'data-fade': fade, onScroll: measureFade, 'aria-label': `Takes · ${takes.length}`, children: [
-      ...shown.map(take => jsx(FshStripTake, { take, ownerScope, current: take === stage, onPick, now, etaSeconds, roots: wb.approvedRoots }, take.id)),
+      ...shown.map(take => jsx(FshStripTake, { take, ownerScope, current: take === stage, onPick, now, etaSeconds, roots: wb.approvedRoots, onMenu: ownerScope ? (t, x, y, el) => setMenu({ take: t, x, y, el }) : null }, take.id)),
       waiting ? jsxs('button', { type: 'button', className: 'fsh-st-take is-wait fw-b', 'data-testid': 'fsh-take-waiting', 'data-count': waiting, 'aria-label': `${waiting} waiting`, title: `${waiting} waiting`, onClick: () => { if (queued[0]) onPick(queued[0].id) },
         children: [jsx('span', { className: 'fsh-st-pic', children: jsx('span', { className: 'fsh-st-plus', children: `+${waiting}` }) }, 'p')] }, 'w') : null
-    ] }, 'tk')
+    ] }, 'tk'),
+    // Delete a take: a finished, failed or cancelled take; a waiting or running one is stopped first.
+    menu ? jsx(TakeMenu, { at: menu, take: menu.take, running: menu.take.kind !== 'job' || !['done', 'failed'].includes(fshTakeState(menu.take)) || fshCancelPending(menu.take),
+      returnTo: menu.el, onDelete: take => setDeleting({ take, el: menu.el }), onClose: () => setMenu(null) }, 'menu') : null,
+    deleting ? jsx(TakeDeleteDialog, { ownerScope, take: { id: deleting.take.id, label: deleting.take.label }, returnTo: deleting.el, onDeleted: () => {}, onClose: () => setDeleting(null) }, 'delete') : null
   ] })
 }
 

@@ -34,6 +34,7 @@ import { MediaFileThumb } from "../files/media-file-of.js";
 import { FOOTAGE_DRAG, fileCutSource } from "../../timeline/view/timeline-add.js";
 import { CutsGroup, MEDIA_CUTS_CSS } from "./media-cuts.js";
 import { JOB_STATES, WILL_BE_CANCELLED } from "../../shared/jobs/job-state.js";
+import { TakeDeleteDialog } from "../../shoot/takes/take-delete.js";
 
 const ICONS = {
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4.5 4.5"/>',
@@ -288,6 +289,7 @@ function MediaColumn({ col, ownerScope, jobs, wake, onImported, script = null, a
   const [note, setNote] = useState('')
   const [menu, setMenu] = useState(null)
   const [namer, setNamer] = useState(null)
+  const [deleting, setDeleting] = useState(null)
   const references = useProjectReferences(col.project)
   const [assigned, setAssigned] = useState('')
   const onMenu = (item, x, y) => { if (script && script.refresh) script.refresh(); setMenu({ item, x, y }) }
@@ -430,7 +432,9 @@ function MediaColumn({ col, ownerScope, jobs, wake, onImported, script = null, a
       note || col.issue ? jsx('p', { className: 'fmc-note', role: 'alert', 'data-testid': 'media-col-note', children: note || col.issue }, 'note') : null,
       drop.note ? jsx('p', { className: 'fmc-empty fmc-dropnote', role: 'status', 'data-testid': 'media-drop-note', children: drop.note }, 'dn') : null,
       jsx(DropVeil, { over: drop.over }, 'veil'),
-      menu ? jsx(ItemMenu, { menu, script: script || { has: false }, onOpenLarge: id => col.openLarge(id, null), onOpenImage: col.canOpenInImage(menu.item) ? item => col.openInImage(item) : null, onOpenAudio: item => col.openSound(item), onAssign: item => onAssign && onAssign(item), onKeep: item => void keepClip(item), onReference: col.project && col.project.project_id && referenceKindOf(menu.item) && referenceIdOf(menu.item) ? item => setNamer({ item, x: menu.x, y: menu.y }) : null, onClose: () => setMenu(null) }, 'menu') : null,
+      menu ? jsx(ItemMenu, { menu, script: script || { has: false }, onOpenLarge: id => col.openLarge(id, null), onOpenImage: col.canOpenInImage(menu.item) ? item => col.openInImage(item) : null, onOpenAudio: item => col.openSound(item), onAssign: item => onAssign && onAssign(item), onKeep: item => void keepClip(item), onReference: col.project && col.project.project_id && referenceKindOf(menu.item) && referenceIdOf(menu.item) ? item => setNamer({ item, x: menu.x, y: menu.y }) : null, onDelete: ownerScope ? item => setDeleting(item) : null, onClose: () => setMenu(null) }, 'menu') : null,
+      deleting ? jsx(TakeDeleteDialog, { ownerScope, take: { id: deleting.id, label: (takeLabels && takeLabels[deleting.id]) || deleting.label }, onDeleted: () => {}, onClose: () => setDeleting(null),
+        returnTo: () => gridRef.current && [...gridRef.current.querySelectorAll('[data-testid="media-col-item"]')].find(cell => cell.dataset.jobId === deleting.id)?.querySelector('.fmc-tile') }, 'delete') : null,
       namer ? jsx(ReferenceNamer, { at: namer, item: namer.item, project: col.project, script, onClose: () => setNamer(null), onNamed: () => { col.setSelected(namer.item.id); setNamer(null) } }, 'namer') : null,
       assign && script && script.has ? jsx(ShotPicker, { ownerScope, item: assign, script, onClose: () => onCloseAssign && onCloseAssign(), onAssigned: shot => { if (onCloseAssign) onCloseAssign(); setNote(''); col.setSelected(assign.id); setAssigned(`Assigned to shot ${shot.label}.`) } }, 'pick') : null,
       assigned ? jsx('p', { className: 'fmc-empty fmc-dropnote', role: 'status', 'data-testid': 'media-shot-note', children: assigned }, 'an') : null,
