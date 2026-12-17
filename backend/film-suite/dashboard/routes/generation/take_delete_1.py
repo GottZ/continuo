@@ -525,7 +525,7 @@ def _take_delete_plan(request: TakeDeletePlanRequest) -> dict[str, Any]:
     state = _VIDEO_JOB_STATE_VIEW.get(getattr(row, "state", None), "queued") if row is not None else "failed"
     answer: dict[str, Any] = {"ok": True, "reason_code": None, "message": None, "owner_scope": scope, "take_id": take_id,
                               "state": state, "label": _take_delete_label(row) if row is not None else "Take",
-                              "files": [], "folder": None, "path_reused": False, "engine_copy": None, "used": None, "blocked": None}
+                              "files": [], "folder": None, "path_reused": False, "used": None, "blocked": None}
     if row is not None and row.state in _TAKE_DELETE_ACTIVE:
         answer["blocked"] = {"reason_code": "take_running", "message": "The take is still running."}
         return answer
@@ -534,10 +534,6 @@ def _take_delete_plan(request: TakeDeletePlanRequest) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 - a record or folder that cannot be read: nothing is offered
         return _take_delete_refusal("take_unreadable", "The take's record or folder cannot be read.")
     answer.update(files=files, folder=folder, blocked=blocked, path_reused=reused)
-    # ComfyUI writes every result into its own output folder first and Continuo copies it from there; that copy (on
-    # the engine's machine, local or remote) is ComfyUI's and is never touched.
-    if row is not None and getattr(row, "provider_id", None) == "comfyui-local" and files:
-        answer["engine_copy"] = "comfyui"
     sha256, main_path = None, None
     try:
         main = _take_delete_main(row)

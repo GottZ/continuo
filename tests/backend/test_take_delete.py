@@ -198,7 +198,6 @@ class TakeDeleteTests(unittest.TestCase):
                          [("harbour_0001.mp4", "take", True), ("harbour_0001.flux3.json", "recipe", True)])
         self.assertEqual(plan["files"][0]["bytes"], len(b"take one picture bytes"))
         self.assertEqual(Path(plan["folder"]), self.output)
-        self.assertEqual(plan["engine_copy"], "comfyui")
         self.assertEqual(plan["used"]["cuts"], [])
         # What the check never reads is said every time.
         self.assertEqual(plan["used"]["unchecked"], NEVER_READ)

@@ -185,7 +185,7 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
           // An earlier delete moved this take's file and stopped; a newer take now has a file under the same name.
           : plan.path_reused ? [jsx('p', { className: 'ftd-row ftd-m', 'data-testid': 'take-delete-reused', children: 'The file under its name belongs to a newer take and stays' }, 'reused')]
           : [jsx('p', { className: 'ftd-row ftd-m', children: 'No files' }, 'none')]),
-        plan.engine_copy ? jsx('p', { className: 'ftd-row ftd-m', 'data-testid': 'take-delete-engine', children: 'The engine keeps its own copy in its output folder' }, 'e') : null
+        jsx('p', { className: 'ftd-row ftd-m', 'data-testid': 'take-delete-stays', children: 'The take stays deleted in Continuo even if its files are put back from the trash' }, 'stays')
       ] }, 'files') : null,
       !left && lines.length ? jsxs('div', { className: 'ftd-sec', 'data-testid': 'take-delete-used', children: [
         jsx('p', { className: 'ftd-h', children: 'Used' }, 'h'),

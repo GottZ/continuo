@@ -1646,8 +1646,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # 2174 -> 2178; 73565a64.. -> 2572afbb..
     # Then +6 there (the upscale, finish and scene analysis sources ask _take_removed). 2178 -> 2184; 2572afbb.. -> 35252f10..
     # Then body changed _take_delete_usage (what the check never reads is said). 2184 unchanged; 35252f10.. -> 75981bf4..
+    # Then body changed _take_delete_plan (no engine_copy: the confirmation no longer speaks of the engine's copy).
+    # 2184 unchanged; 75981bf4.. -> 46840b15..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '75981bf47793f1717d9275586d2f08100e6e69ea81f2e0bfc7a4ef16e343cacc'
+        '46840b1594540a512dcc17b43da0cf68a5bd7d6a7550589b70f0f1f66f79fa1a'
     )
 
 
