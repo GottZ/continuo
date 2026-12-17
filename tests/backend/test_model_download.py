@@ -568,7 +568,7 @@ class ModelDownloadTests(unittest.TestCase):
         with mock.patch.object(self.api._dl_fetch.shutil, "disk_usage", filled_meanwhile):
             self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [ANIMA[0]])
             task = self.finish()[ANIMA[0]]
-        self.assertEqual((task["state"], task["code"]), ("failed", "disk_space"), task)
+        self.assertEqual((task["state"], task["code"], task["reason"]), ("failed", "disk_space", "The disk has 1 KB free; this file needs 300 KB more"), task)
         self.assertEqual(self.hub.requests, [])
 
     def test_download_all_needs_free_space_for_the_whole_set_before_any_byte(self) -> None:
@@ -577,9 +577,8 @@ class ModelDownloadTests(unittest.TestCase):
         with mock.patch.object(self.api._dl_fetch.shutil, "disk_usage", return_value=usage(10**12, 10**12, free)):
             response = self.start("anima", ANIMA[:2])
             self.assertEqual((response.status_code, response.json()["error"]["code"]), (507, "disk_space"), response.text)
-            fetch = self.api._dl_fetch
-            self.assertEqual(response.json()["error"]["message"], f"The disk of {self.models / 'diffusion_models'} has {fetch.gb(free)} free; "
-                             f"these files need {fetch.gb(600_000)}, and {fetch.gb(fetch.SPARE_BYTES)} stay free beside them")
+            self.assertEqual(response.json()["error"]["message"], f"The disk of {self.models / 'diffusion_models'} has 269 MB free; "
+                             "these files need 600 KB, and 268 MB stay free beside them")
             self.assertEqual(self.call("GET", "/models/download").json()["tasks"], {})
             self.assertEqual(self.hub.requests, [])
             # What a part on disk holds counts as there: with 200 000 bytes of the first file kept, both fit.

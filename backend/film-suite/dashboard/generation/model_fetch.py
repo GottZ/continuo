@@ -88,7 +88,7 @@ def shown(path: Path | str) -> str:
     return text[4:] if text.startswith("\\\\?\\") else text
 
 
-def _amount(count: int) -> str:
+def amount(count: int) -> str:
     return f"{count / 1e9:.1f} GB" if count >= 1e9 else f"{count / 1e6:.0f} MB" if count >= 1e6 else f"{count / 1e3:.0f} KB"
 
 
@@ -96,7 +96,7 @@ def _exists(dest: Path, part: Path, text: str) -> FetchError:
     """A file of the destination's name is there and stays; what Continuo loaded stays beside it, named."""
     kept = part.stat().st_size if part.is_file() else 0
     if kept:
-        text += f". {part.name} ({_amount(kept)}) stayed beside it in {shown(dest.parent)}"
+        text += f". {part.name} ({amount(kept)}) stayed beside it in {shown(dest.parent)}"
     return FetchError("exists", text, part_kept=bool(kept))
 
 
@@ -379,7 +379,7 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
         have = 0
     free = shutil.disk_usage(dest.parent).free
     if free < size - have + SPARE_BYTES:
-        raise FetchError("disk_space", f"The disk has {gb(free)} free; this file needs {gb(size - have)} more", part_kept=bool(have))
+        raise FetchError("disk_space", f"The disk has {amount(free)} free; this file needs {amount(size - have)} more", part_kept=bool(have))
     digest = hashlib.sha256()
     if have:
         read_back = 0

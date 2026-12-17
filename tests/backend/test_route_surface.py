@@ -1634,8 +1634,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # The same-folder check alone (it holds that the folder is there): bodies changed _dl_same_folder, _dl_target. 2154 -> 2154; 7f1f5d71.. -> 0454c0cb..
     # The free space reserve named in the refusal: body changed _dl_space_short. 2154 -> 2154; 0454c0cb.. -> 5db79109..
     # A folder the engine names is compared by its text, never read unless local: +3 _dl_key, _dl_local, _dl_our_names; bodies changed _dl_same_folder, _dl_target. 2154 -> 2157; 5db79109.. -> 37ba87e6..
+    # Space sentences with amount() (KB, MB, GB): body changed _dl_space_short. 2157 -> 2157; 37ba87e6.. -> 3f30707e..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '37ba87e6fb893c716ba479ad8a33b736b43914d72c932673d816607d8eca03ab'
+        '3f30707ea922562f3e01510339cd6e4ede712e14dbe7c5d4d75c6541b3085386'
     )
 
 
