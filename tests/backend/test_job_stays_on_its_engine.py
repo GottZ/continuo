@@ -126,6 +126,8 @@ class _Engine:
                     return self._json({"prompt_id": pid, "number": len(engine.prompts), "node_errors": {}})
                 if self.path.startswith("/api/jobs/") and self.path.endswith("/cancel"):
                     return self._json({"cancelled": True})
+                if self.path == "/free":
+                    return self._json({})
                 if self.path == "/obvpm/h3/delete_take":
                     return self._json({"removed": [json.loads(body)["path"]]})
                 return self._json({}, 404)
@@ -675,6 +677,32 @@ def test_the_rife_export_is_checked_polled_and_read_on_one_engine(engines, monke
     assert b.paths() == []
     assert a.paths() == [f"/object_info/{rife.NODE}", f"/object_info/{rife.LOADER}", f"/object_info/{rife.MODEL_LOADER}", "/queue",
                          "/prompt", "/history/a-1", "/view?filename=f.png&subfolder=&type=temp"]
+
+
+def test_the_rife_check_asks_the_engine_it_is_given(engines):
+    """The export checks the engine it will send its prompt to (``available(origin)``), not the address in use."""
+    rife = _rife()
+    a, b = engines("a"), engines("b")
+    models = {"input": {"required": {"model_name": ["COMBO", {"options": [rife.MODEL]}]}}}
+    a.object_info = {rife.NODE: {}, rife.LOADER: {}, rife.MODEL_LOADER: models}
+    _move_to(b)
+    assert rife.available(a.origin) == (True, "")
+    assert b.paths() == []
+    assert a.paths() == [f"/object_info/{rife.NODE}", f"/object_info/{rife.LOADER}", f"/object_info/{rife.MODEL_LOADER}"]
+
+
+# ------------------------------------------------------------- freeing models when Continuo is idle (review #56)
+
+def test_the_idle_free_goes_to_the_address_in_use_also_inside_a_jobs_scope(engines):
+    """Freeing models belongs to the process, not to one job: its reads and its /free go to the address in use also
+    when they run inside a job's scope (a watcher started by a job's submit, where a thread carries the context)."""
+    idle, endpoint = _module("engine_idle"), _module("comfy_endpoint")
+    a, b = engines("a"), engines("b")
+    _move_to(b)
+    with endpoint.job_engine(a.origin):
+        idle._http_get("/queue")
+        idle._http_post("/free", dict(idle.FREE_BODY))
+    assert a.paths() == [] and b.paths() == ["/queue", "/free"]
 
 
 # ----------------------------------------------------- a kept failed system read ends when the engine answers
