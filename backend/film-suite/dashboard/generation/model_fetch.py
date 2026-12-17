@@ -37,6 +37,8 @@ LOCK_BYTE = 1 << 30  # Windows: the locked byte lies past the owner's process id
 CHUNK_BYTES = 1 << 20
 SPARE_BYTES = 256 * 1024 * 1024  # free space kept beyond the file itself
 TIMEOUT_S = 60
+MIN_PROGRESS_BYTES = 1_000_000  # a line that brings less than this in MIN_PROGRESS_S ends (the part stays for Resume)
+MIN_PROGRESS_S = 60
 USER_AGENT = "continuo-model-download"
 HUB = "https://huggingface.co/"  # the only origin a pinned address may have
 PINNED = re.compile(re.escape(HUB) + r"[A-Za-z0-9][\w.\-]*/[\w.\-]+/resolve/[0-9a-f]{40}/[^?#\s]+")
@@ -350,6 +352,7 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
                 digest = hashlib.sha256()
             # read1: whatever has arrived, up to a block, so progress and Stop follow a slow connection closely
             read = getattr(response, "read1", None) or response.read
+            window_at, window_bytes = time.monotonic(), 0  # the minimum progress: a trickle does not hold the line
             try:
                 with part.open("ab" if have else "wb") as out:
                     while True:
@@ -368,6 +371,12 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
                         have += len(block)
                         if progress:
                             progress(have)
+                        window_bytes += len(block)
+                        if time.monotonic() - window_at >= MIN_PROGRESS_S:
+                            if window_bytes < MIN_PROGRESS_BYTES:
+                                raise FetchError("connection", f"Hugging Face sent less than {MIN_PROGRESS_BYTES / 1e6:g} MB in "
+                                                 f"{MIN_PROGRESS_S:g} s; the download was ended", part_kept=True)
+                            window_at, window_bytes = time.monotonic(), 0
                     out.flush()
                     os.fsync(out.fileno())
             except OSError as exc:

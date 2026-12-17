@@ -920,6 +920,38 @@ class ModelFetchTests(unittest.TestCase):
             self.assertTrue(self.run_fetch(dest))
         self.assertEqual(dest.read_bytes(), self.data)
 
+    def test_a_server_that_sends_a_trickle_ends_with_connection_and_keeps_the_part(self) -> None:
+        dest = self.dir / "f.safetensors"
+        ended = threading.Event()
+
+        class Trickle(FakeResponse):
+            def read1(self, size: int = -1) -> bytes:  # one byte every 10 ms, without end
+                if ended.wait(0.01):
+                    return b""
+                self.sent += 1
+                return self.data[self.sent - 1:self.sent]
+
+        outcome: dict = {}
+
+        def run() -> None:
+            try:
+                self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), base=self.dir,
+                                 open_url=lambda request, timeout=None: Trickle(self.data, 200, self.url, self.hub))
+            except self.fetch.FetchError as exc:
+                outcome.update(code=exc.code, kept=exc.part_kept, text=exc.text)
+
+        with mock.patch.object(self.fetch, "MIN_PROGRESS_S", 0.5), mock.patch.object(self.fetch, "MIN_PROGRESS_BYTES", 1000):
+            thread = threading.Thread(target=run, daemon=True)
+            thread.start()
+            thread.join(10)
+        trickling = thread.is_alive()
+        ended.set()
+        thread.join(5)
+        self.assertFalse(trickling, "a trickle held the download with no end")
+        self.assertEqual((outcome["code"], outcome["kept"]), ("connection", True), outcome)
+        self.assertIn("sent less than 0.001 MB in 0.5 s", outcome["text"])
+        self.assertGreater(self.fetch.part_path(dest).stat().st_size, 0)
+
     def test_only_subfolders_below_the_folder_of_its_kind_are_created(self) -> None:
         kind = self.dir / "loras"
         dest = kind / "krea2" / "deeper" / "f.safetensors"
