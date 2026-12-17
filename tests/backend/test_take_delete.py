@@ -622,8 +622,7 @@ class TakeDeleteTests(unittest.TestCase):
 
         for broken, fails in (("_vq_read", OSError("database is locked")), ("_take_delete_ledger", ledger)):
             with self.subTest(broken), mock.patch.object(self.api, broken, side_effect=fails):
-                plan = self.plan()
-                self.assertEqual((plan["blocked"]["reason_code"], plan["blocked"]["message"]), ("work_unreadable", "The takes in flight cannot be read."))
+                self.assertEqual(self.plan()["blocked"], {"reason_code": "work_unreadable", "message": "The takes in flight cannot be read."})
                 answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
                 self.assertEqual((answer["ok"], answer["reason_code"]), (False, "work_unreadable"))
         self.assertEqual((self.moved, self.take.exists()), ([], True))
