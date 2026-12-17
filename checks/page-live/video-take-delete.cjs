@@ -18,6 +18,8 @@ const MC = require('../lib/media-col.cjs')
 //  f) a running take's menu shows Delete disabled with its reason;
 //  h) Hermes (continuo_suite_action delete_take through the suite bridge) gets the same confirmation on the page: a
 //     refusal is answered at once, Cancel answers cancelled, Delete answers deleted (the artist decides each time);
+//  i) Windows removed a take's file without the Recycle Bin (the backend's note): the dialog stays open and says it in
+//     the backend's words; OK closes it, and the take is deleted;
 //  g) Media: the column's item menu and the library's (Shift+F10) offer "Delete…" for a generated take; the library's
 //     dialog gives the focus back to the tile after Cancel, and to the tile that took its place after a delete.
 // The backend is the fake below (routes/generation/take_delete_1.py's answers); the disk is the fixture's.
@@ -34,7 +36,7 @@ module.exports = PL => async () => {
   await page.evaluate(() => {
     window.__fake.shootJobs = {}; window.__fake.shootSubmits = []; window.__fake.shootHold = false
     const base = window.fakeRest
-    const R = window.__vtd = { removed: [], plans: [], deletes: [], inCut: {}, inSlot: {}, inAlt: {}, reused: {}, running: {}, unchecked: [], disk: {}, trashed: [], skew: 0,
+    const R = window.__vtd = { removed: [], plans: [], deletes: [], inCut: {}, inSlot: {}, inAlt: {}, reused: {}, running: {}, unchecked: [], disk: {}, trashed: [], erased: {}, skew: 0,
       bridge: { pending: [], acks: [] } }
     const stem = id => 'C:/clips/' + id.slice(7, 15)
     window.fakeRest = async (url, opts = {}) => {
@@ -59,16 +61,20 @@ module.exports = PL => async () => {
       if (url === '/takes/delete') {
         R.deletes.push(JSON.parse(JSON.stringify(b)))
         if (R.removed.includes(b.take_id)) return { ok: true, owner_scope: b.owner_scope, take_id: b.take_id, removed: true, trashed: [], left: [] }
-        const trashed = []
+        const trashed = [], notes = []
         if (!R.reused[b.take_id]) {
           for (const path of [stem(b.take_id) + '.mp4', stem(b.take_id) + '.flux3.json']) {
             if (!R.disk[path]) continue
             if (R.noRecycleBin) return { ok: false, reason_code: 'no_recycle_bin', message: R.noRecycleBin }
-            delete R.disk[path]; R.trashed.push(path); trashed.push(path.split('/').pop())
+            const name = path.split('/').pop()
+            // Windows removed the file although the move asked for the Recycle Bin: gone, and said (os_trash.py).
+            if (R.erased[b.take_id] && path.endsWith('.mp4')) notes.push(`${name}: Windows removed the file without putting it in the Recycle Bin.`)
+            else R.trashed.push(path)
+            delete R.disk[path]; trashed.push(name)
           }
         }
         R.removed.push(b.take_id)
-        return { ok: true, owner_scope: b.owner_scope, take_id: b.take_id, removed: true, trashed, left: [] }
+        return { ok: true, owner_scope: b.owner_scope, take_id: b.take_id, removed: true, trashed, left: [], notes }
       }
       if (url === '/takes/removed') return { owner_scope: b.owner_scope, take_ids: R.removed.slice() }
       // The suite bridge as routes/shared/frame_1.py answers it: actions handed out, acks kept.
@@ -267,6 +273,27 @@ module.exports = PL => async () => {
     `${at} h: Hermes' delete_take opens the same confirmation (Hermes named) and a refusal is answered at once ${JSON.stringify({ h1, h1a })}`)
   PL.step(JSON.stringify(h3a.slice(1)) === JSON.stringify([{ id: '2', ok: false, code: 'cancelled', outcome: 'cancelled' }, { id: '3', ok: true, code: null, outcome: 'deleted' }]) && gone,
     `${at} h: the artist's Cancel answers cancelled, the artist's Delete answers deleted and the take leaves the strip ${JSON.stringify({ h3a, gone })}`)
+
+  // i) A new take, Take 5: Windows removes its file without the Recycle Bin. The dialog says so and stays until OK.
+  await page.fill(SH + '[data-testid="fsh-prompt-input"]', 'Lanterns along the pier')
+  await page.waitForFunction(s => { const g = document.querySelector(s + '[data-testid="fsh-generate"]'); return g && !(g.disabled || g.getAttribute('aria-disabled') === 'true') }, SH, { timeout: 8000 }).catch(() => {})
+  await page.click(SH + '[data-testid="fsh-generate"]').catch(() => {})
+  await page.waitForFunction(s => [...document.querySelectorAll(s + '[data-testid="fsh-strip"] [data-testid="fsh-take"]')].some(t => t.dataset.label === 'Take 5' && t.dataset.state === 'done'), SH, { timeout: 20000 }).catch(() => {})
+  const T5 = (byLabel(await strip(), 'Take 5') || {}).id || ''
+  const n5 = T5.slice(7, 15)
+  await page.evaluate(id => { const R = window.__vtd, stem = 'C:/clips/' + id.slice(7, 15); R.disk[stem + '.mp4'] = { size: 50664, mtimeMs: 1765900000789.5 }; R.disk[stem + '.flux3.json'] = { size: 812, mtimeMs: 1765900000790.25 }; R.erased[id] = true }, T5)
+  if (T5) { await openFromStrip(T5); await page.click('[data-testid="fsh-take-menu-delete"]').catch(() => {}) }
+  await page.waitForSelector('[data-testid="take-delete"]', { timeout: 5000 }).catch(() => {})
+  await settled()
+  await page.click('[data-testid="take-delete-yes"]').catch(() => {})
+  await page.waitForSelector('[data-testid="take-delete-note"]', { timeout: 8000 }).catch(() => {})
+  const i1 = await page.evaluate(() => { const d = document.querySelector('[data-testid="take-delete"]'); return d ? { title: (d.querySelector('.ftd-t') || {}).textContent, notes: [...d.querySelectorAll('[data-testid="take-delete-note"]')].map(n => n.textContent), left: Boolean(d.querySelector('[data-testid="take-delete-left"]')), ok: Boolean(d.querySelector('[data-testid="take-delete-ok"]')) } : null })
+  await PL.shot('video-take-delete-erased-1600-dark')
+  await page.click('[data-testid="take-delete-ok"]').catch(() => {})
+  await page.waitForSelector('[data-testid="take-delete"]', { state: 'detached', timeout: 3000 }).catch(() => {})
+  const i2 = await page.evaluate(s => ({ open: Boolean(document.querySelector('[data-testid="take-delete"]')), gone: !document.querySelector(s + `[data-testid="fsh-take"][data-label="Take 5"]`) }), SH)
+  PL.step(Boolean(T5 && i1 && i1.title === 'Take 5 deleted' && JSON.stringify(i1.notes) === JSON.stringify([`${n5}.mp4: Windows removed the file without putting it in the Recycle Bin.`]) && !i1.left && i1.ok) && !i2.open && i2.gone,
+    `${at} i: a file Windows removed without the Recycle Bin is said in the dialog, which stays until OK; the take is deleted ${JSON.stringify({ T5, i1, i2 })}`)
 
   // g) Media: the column's item menu offers Delete… for a generated take, and the library's menu opens from the keyboard.
   const CLIP = 'studio:11111111-2222-3333-4444-555555555555'

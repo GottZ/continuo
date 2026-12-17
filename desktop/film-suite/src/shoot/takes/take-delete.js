@@ -84,12 +84,13 @@ async function planFor(ownerScope, takeId) {
 }
 
 /** Run a confirmed delete: one backend call plans again (the take may have joined a cut meanwhile), moves the files to
- *  the trash and records the take; a refusal says why and nothing has changed. */
+ *  the trash and records the take; a refusal says why and nothing has changed. `notes` are the backend's sentences about
+ *  a file that is gone although the trash answered otherwise (Windows removed it without the Recycle Bin). */
 async function runTakeDelete(ownerScope, takeId) {
   const out = await rest('/takes/delete', { method: 'POST', body: { owner_scope: ownerScope, take_id: takeId }, timeoutMs: 180_000 })
     .catch(error => ({ ok: false, reason_code: 'unavailable', message: String((error && error.message) || error) }))
   if (!out || !out.ok) return { ok: false, code: (out && out.reason_code) || 'unavailable', message: (out && out.message) || 'The take cannot be deleted.' }
-  return { ok: true, left: Array.isArray(out.left) ? out.left : [] }
+  return { ok: true, left: Array.isArray(out.left) ? out.left : [], notes: Array.isArray(out.notes) ? out.notes.filter(note => typeof note === 'string') : [] }
 }
 
 function usedLines(used, labels) {
@@ -115,6 +116,7 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
   const [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState('')
   const [left, setLeft] = useState(null)
+  const [notes, setNotes] = useState([])
   const ref = useRef(null)
   // The answer to whoever asked (Hermes through delete_take): told once, the first fact that decides it.
   const told = useRef(false)
@@ -157,8 +159,9 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
     markTakeRemoved(ownerScope, take.id)
     $mediaFeedStale.set($mediaFeedStale.get() + 1)
     onDeleted(take.id)
-    tell(true, 'deleted', null, null, { left: out.left })
-    if (out.left.length) { setLeft(out.left); return }
+    tell(true, 'deleted', null, null, { left: out.left, notes: out.notes })
+    // Files left in place, or a file Windows removed without the Recycle Bin: the dialog stays and says so.
+    if (out.left.length || out.notes.length) { setLeft(out.left); setNotes(out.notes); return }
     close()
   }
   const files = plan && plan.ok ? plan.files || [] : []
@@ -172,10 +175,11 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
     jsxs('div', { ref, className: 'fmc-picker ftd', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': `Delete ${title}`, 'data-testid': 'take-delete', 'data-take-id': take.id, children: [
       jsx('p', { className: 'ftd-t', children: left ? `${title} deleted` : `Delete ${title}?` }, 't'),
       by === 'hermes' && !left ? jsx('p', { className: 'ftd-row ftd-hermes', 'data-testid': 'take-delete-by', children: 'Hermes asks to delete this take' }, 'by') : null,
-      left ? jsxs('div', { className: 'ftd-sec', 'data-testid': 'take-delete-left', children: [
+      left && left.length ? jsxs('div', { className: 'ftd-sec', 'data-testid': 'take-delete-left', children: [
         jsx('p', { className: 'ftd-h', children: 'Left in place' }, 'h'),
         ...left.map(name => jsx('p', { className: 'ftd-row', children: FILE_ROLE[((plan && plan.files) || []).find(file => file.name === name)?.role] || name }, name))
       ] }, 'left') : null,
+      ...(left ? notes.map((note, i) => jsx('p', { className: 'ftd-why', role: 'alert', 'data-testid': 'take-delete-note', children: note }, 'note:' + i)) : []),
       !left && plan && plan.ok ? jsxs('div', { className: 'ftd-sec', 'data-testid': 'take-delete-files', children: [
         jsx('p', { className: 'ftd-h', children: 'To the trash' }, 'h'),
         ...(files.length ? files.map(file => jsx('p', { className: 'ftd-row', 'data-testid': 'take-delete-file', 'data-role': file.role, 'data-present': file.present ? 'true' : 'false',

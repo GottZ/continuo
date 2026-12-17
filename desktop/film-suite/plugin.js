@@ -101210,7 +101210,7 @@ async function planFor(ownerScope, takeId) {
 async function runTakeDelete(ownerScope, takeId) {
   const out = await rest("/takes/delete", { method: "POST", body: { owner_scope: ownerScope, take_id: takeId }, timeoutMs: 18e4 }).catch((error) => ({ ok: false, reason_code: "unavailable", message: String(error && error.message || error) }));
   if (!out || !out.ok) return { ok: false, code: out && out.reason_code || "unavailable", message: out && out.message || "The take cannot be deleted." };
-  return { ok: true, left: Array.isArray(out.left) ? out.left : [] };
+  return { ok: true, left: Array.isArray(out.left) ? out.left : [], notes: Array.isArray(out.notes) ? out.notes.filter((note) => typeof note === "string") : [] };
 }
 function usedLines(used, labels) {
   if (!used) return [];
@@ -101233,6 +101233,7 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
   const [busy2, setBusy] = useState(false);
   const [issue, setIssue2] = useState("");
   const [left, setLeft] = useState(null);
+  const [notes, setNotes] = useState([]);
   const ref = useRef(null);
   const told = useRef(false);
   const tell2 = (ok5, outcome, reasonCode = null, message = null, extra = {}) => {
@@ -101293,9 +101294,10 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
     markTakeRemoved(ownerScope, take.id);
     $mediaFeedStale.set($mediaFeedStale.get() + 1);
     onDeleted(take.id);
-    tell2(true, "deleted", null, null, { left: out.left });
-    if (out.left.length) {
+    tell2(true, "deleted", null, null, { left: out.left, notes: out.notes });
+    if (out.left.length || out.notes.length) {
       setLeft(out.left);
+      setNotes(out.notes);
       return;
     }
     close();
@@ -101312,10 +101314,11 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
     jsxs90("div", { ref, className: "fmc-picker ftd", role: "alertdialog", "aria-modal": "true", "aria-label": `Delete ${title}`, "data-testid": "take-delete", "data-take-id": take.id, children: [
       jsx109("p", { className: "ftd-t", children: left ? `${title} deleted` : `Delete ${title}?` }, "t"),
       by === "hermes" && !left ? jsx109("p", { className: "ftd-row ftd-hermes", "data-testid": "take-delete-by", children: "Hermes asks to delete this take" }, "by") : null,
-      left ? jsxs90("div", { className: "ftd-sec", "data-testid": "take-delete-left", children: [
+      left && left.length ? jsxs90("div", { className: "ftd-sec", "data-testid": "take-delete-left", children: [
         jsx109("p", { className: "ftd-h", children: "Left in place" }, "h"),
         ...left.map((name2) => jsx109("p", { className: "ftd-row", children: FILE_ROLE[(plan && plan.files || []).find((file) => file.name === name2)?.role] || name2 }, name2))
       ] }, "left") : null,
+      ...left ? notes.map((note, i2) => jsx109("p", { className: "ftd-why", role: "alert", "data-testid": "take-delete-note", children: note }, "note:" + i2)) : [],
       !left && plan && plan.ok ? jsxs90("div", { className: "ftd-sec", "data-testid": "take-delete-files", children: [
         jsx109("p", { className: "ftd-h", children: "To the trash" }, "h"),
         ...files2.length ? files2.map((file) => jsx109("p", {

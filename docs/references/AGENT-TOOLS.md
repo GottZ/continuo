@@ -221,8 +221,11 @@ write with a mounted renderer acknowledgement.
   Media (Delete...). Hermes uses `continuo_suite_action` `delete_take
   {take_id}`: the open page shows the same confirmation (its own files, where
   the take is used, what stops it) and the artist confirms or cancels there.
-  The answer is that decision: `ok` with `applied.outcome` `deleted`,
-  `cancelled`, or a refusal with its reason (`take_in_cut`, `take_running`,
+  The answer is that decision: `ok` with `applied.outcome` `deleted` (with
+  `applied.left`, files left in place, and `applied.notes`, the sentence for
+  a file that is gone although its trash answered otherwise, as the
+  confirmation shows them), `cancelled`, or a refusal with its reason
+  (`take_in_cut`, `take_running`,
   `no_recycle_bin`, ...), answered at once when the confirmation can only show
   it; `pending` (`awaiting_artist`) while the artist has not decided;
   `suite_window_unavailable` without a connected page. The confirmation calls

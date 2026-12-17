@@ -240,6 +240,21 @@ class TakeDeleteTests(unittest.TestCase):
         self.assertEqual((self.moved, self.take.exists(), (self.output / "harbour_0001.flux3.json").exists()), ([], True, True))
         self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
 
+    def test_a_take_file_windows_removed_without_the_recycle_bin_is_said_in_the_answer(self) -> None:
+        # os_trash.py raises deleted_not_recycled when Windows erased the file instead: it is gone, the take is deleted,
+        # and the answer carries the sentence the confirmation shows.
+        def erase(path: Path) -> None:
+            if path.name == "harbour_0001.mp4":
+                path.unlink()
+                raise self.api._os_trash.TrashRefused("deleted_not_recycled", "Windows removed the file without putting it in the Recycle Bin.")
+            self.fake_trash(path)
+
+        with mock.patch.object(self.api, "_take_trash", side_effect=erase):
+            answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertEqual((answer["ok"], answer["trashed"], answer["notes"]),
+                         (True, ["harbour_0001.mp4", "harbour_0001.flux3.json"], ["harbour_0001.mp4: Windows removed the file without putting it in the Recycle Bin."]), answer)
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [TAKE])
+
     def test_a_companion_that_cannot_go_to_a_trash_is_left_and_named(self) -> None:
         self.refuse["harbour_0001.flux3.json"] = ("file_in_use", "The file is in use by another program.")
         answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
