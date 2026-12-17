@@ -74,6 +74,7 @@ class FakeHub:
         self.hold_after: int | None = None
         self.held = threading.Event()
         self.release = threading.Event()
+        self.range_start: int | None = None  # a 206 that starts elsewhere than asked for
 
     def open(self, request: urllib.request.Request, timeout: float | None = None):
         url = request.full_url
@@ -84,15 +85,18 @@ class FakeHub:
         data = self.content[url]
         start = 0
         status = 200
+        sent: dict[str, str] = {}
         if headers.get("range") and not self.ignore_range:
-            start = int(headers["range"].split("=")[1].rstrip("-"))
+            start = int(headers["range"].split("=")[1].rstrip("-")) if self.range_start is None else self.range_start
             status = 206
-        return FakeResponse(data[start:], status, self.final_url.get(url, url.replace("huggingface.co", "cas-bridge.xethub.hf.co")), self)
+            sent["Content-Range"] = f"bytes {start}-{len(data) - 1}/{len(data)}"
+        return FakeResponse(data[start:], status, self.final_url.get(url, url.replace("huggingface.co", "cas-bridge.xethub.hf.co")), self, sent)
 
 
 class FakeResponse:
-    def __init__(self, data: bytes, status: int, url: str, hub: FakeHub) -> None:
+    def __init__(self, data: bytes, status: int, url: str, hub: FakeHub, headers: dict | None = None) -> None:
         self.data, self.status, self.url, self.hub, self.sent = data, status, url, hub, 0
+        self.headers = headers or {}
 
     def read1(self, size: int = -1) -> bytes:
         """What has arrived, up to 64 KiB (a socket's worth), as http.client's read1 gives it."""
@@ -384,6 +388,18 @@ class ModelDownloadTests(unittest.TestCase):
         self.start("anima", [ANIMA[0]])
         self.assertEqual(self.finish()[ANIMA[0]]["state"], "done")
         self.assertEqual(self.dest(ANIMA[0]).read_bytes(), data)
+
+    def test_a_resume_answered_from_another_point_starts_the_part_over_cleanly(self) -> None:
+        data = self.hub.content[self.sources["models"][ANIMA[0]]["url"]]
+        part = Path(str(self.dest(ANIMA[0])) + PART)
+        part.write_bytes(data[:100_000])
+        self.hub.range_start = 50_000  # asked for bytes=100000-, sent from 50000 on
+        self.start("anima", [ANIMA[0]])
+        task = self.finish()[ANIMA[0]]
+        self.assertEqual((task["state"], task.get("checked")), ("done", "sha256"), task)
+        self.assertEqual([r["range"] for r in self.hub.requests], ["bytes=100000-", None])
+        self.assertEqual(self.dest(ANIMA[0]).read_bytes(), data)
+        self.assertFalse(part.exists())
 
     def test_stop_keeps_what_arrived_and_resume_goes_on_from_there(self) -> None:
         self.hub.hold_after = 131072
@@ -1013,6 +1029,20 @@ class ModelFetchNetworkTests(unittest.TestCase):
         error = self.refused("http")
         self.assertIn("HTTP 302", error.text)
         self.assertLessEqual(len(self.net.requests), 11)
+
+    def test_a_part_is_resumed_from_its_size_and_a_range_from_another_point_starts_it_over(self) -> None:
+        self.fetch.part_path(self.dest).write_bytes(self.data[:100_000])
+        self.net.answers[("huggingface.co", self.path)] = self.net.file(self.data)
+        self.assertTrue(self.run_fetch())
+        self.assertEqual(self.net.requests[0]["headers"]["range"], "bytes=100000-")
+        self.assertEqual(self.dest.read_bytes(), self.data)
+        self.dest.unlink()
+        self.net.requests.clear()
+        self.fetch.part_path(self.dest).write_bytes(self.data[:100_000])
+        self.net.answers[("huggingface.co", self.path)] = self.net.file(self.data, start_at=0)  # 206 with bytes 0-...
+        self.assertTrue(self.run_fetch())
+        self.assertEqual([r["headers"].get("range") for r in self.net.requests], ["bytes=100000-", None])
+        self.assertEqual(self.dest.read_bytes(), self.data)
 
     def test_a_certificate_this_computer_does_not_trust_is_refused(self) -> None:
         self.net.route = "untrusted"

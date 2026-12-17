@@ -203,6 +203,16 @@ def _http_failure(status: int) -> FetchError:
     return FetchError("http", f"Hugging Face answered HTTP {status}", part_kept=True)
 
 
+_CONTENT_RANGE = re.compile(r"bytes (\d+)-\d+/(?:\d+|\*)")
+
+
+def _range_start(response) -> int | None:  # noqa: ANN001 - an http.client response or a test's stand-in
+    """Where the body of a 206 starts (its Content-Range), or None when it does not say."""
+    headers = getattr(response, "headers", None)
+    match = _CONTENT_RANGE.fullmatch(((headers.get("Content-Range") if headers is not None else None) or "").strip())
+    return int(match.group(1)) if match else None
+
+
 def _publish(part: Path, dest: Path) -> bool:
     """Put the checked part in place without ever replacing a file that is there. False when the part's own name
     could not be removed afterwards (a hard link: the file is in place, the part's name stays beside it)."""
@@ -298,7 +308,11 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
                 digest.update(block)
     if progress:
         progress(have)
-    if have < size:
+    # At most two requests: a 206 whose Content-Range does not start at the part's size starts the part over cleanly
+    # with a request for the whole file.
+    for attempt in range(2):
+        if have >= size:
+            break
         headers = {"User-Agent": USER_AGENT}
         if have:
             headers["Range"] = f"bytes={have}-"
@@ -319,6 +333,18 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
             final = getattr(response, "url", None) or (response.geturl() if hasattr(response, "geturl") else url)
             if not file_host_allowed(final):
                 raise FetchError("redirect", "The download came from a host that is not one of Hugging Face's", part_kept=bool(have))
+            if status == 206 and _range_start(response) != have:
+                if not have or attempt:
+                    raise FetchError("range", "Hugging Face sent another part of the file than the one asked for", part_kept=bool(have))
+                have = 0  # another range than the one asked for: drop the part and ask for the whole file
+                digest = hashlib.sha256()
+                try:
+                    _when_free(lambda: part.unlink(missing_ok=True))
+                except OSError:
+                    pass  # the next part is written anew ("wb") all the same
+                if progress:
+                    progress(0)
+                continue
             if have and status != 206:
                 have = 0  # the server sends the whole file: start the part over
                 digest = hashlib.sha256()
@@ -352,6 +378,7 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
                 if exc.code == "size":
                     part.unlink(missing_ok=True)
                 raise
+        break
     if have != size:
         raise FetchError("short", f"The download ended at {have} of {size} bytes", part_kept=True)
     if digest.hexdigest() != sha256:
