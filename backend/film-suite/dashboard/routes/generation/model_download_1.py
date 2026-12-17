@@ -4,7 +4,8 @@ from __future__ import annotations
 # --- Model downloads from the Image model picker ------------------------------------------------------------------------
 # A model the picker cannot offer for want of files can have them loaded from the picker, one file or all of them.
 # ComfyUI on this computer: Continuo fetches each file itself (generation/model_fetch.py), from its pinned Hugging Face
-# address in workflows/model-sources.json only, into ComfyUI's models folder (subfolders included), resumed after an
+# address in workflows/model-sources.json only, into a folder this ComfyUI reads (one it names for that kind in
+# GET /internal/folder_paths and that is there already; only subfolders below it are created), resumed after an
 # interruption, put in place only with the size and sha256 on record and never over a file that is there.
 # What the engine has comes from its own lists (GET /experiment/models/<folder> with sizes, else GET /models/<folder>).
 # The page sends a family id and file keys, never an address; a download starts only from a request of the page (a
@@ -158,16 +159,61 @@ def _dl_place(label: str | None) -> str | None:
     return "this computer" if _comfy_endpoint_module.is_loopback_host(host) else host
 
 
-def _dl_dest(entry: dict[str, Any]) -> Path:
-    """Where a file goes in ComfyUI's main models folder on this computer (its own subfolder included)."""
+async def _dl_engine_folders(client: Any) -> dict[str, list[str]] | None:
+    """The folders the engine reads model files from, per folder kind (GET /internal/folder_paths, read-only), or None
+    when it does not name them."""
+    try:
+        answer = await client.folder_paths()
+    except _comfy_client_module.ComfyClientError:
+        return None
+    if not isinstance(answer, dict):
+        return None
+    return {kind: [path for path in paths if isinstance(path, str)] for kind, paths in answer.items()
+            if isinstance(kind, str) and isinstance(paths, list)}
+
+
+class _DlRefused(ValueError):
+    """A file Continuo does not put into this engine's folders, with the fact."""
+
+    def __init__(self, code: str, text: str) -> None:
+        super().__init__(text)
+        self.code, self.text = code, text
+
+
+def _dl_same_folder(ours: Path, theirs: str) -> bool:
+    try:
+        return os.path.isabs(theirs) and os.path.samefile(_dl_fetch.long_path(ours), _dl_fetch.long_path(theirs))
+    except (OSError, ValueError):
+        return False
+
+
+def _dl_target(entry: dict[str, Any], engine_folders: dict[str, list[str]] | None, address: str) -> tuple[Path, Path]:
+    """(the folder of the file's kind that this ComfyUI reads, the file's path in it, subfolder included). Only a folder
+    on this computer that the engine names for that kind and that is there already: Continuo creates subfolders below
+    it, never the folder itself nor the models folder. Raises _DlRefused with the fact."""
     name = str(entry["name"])
     parts = name.split("/")
     if name.startswith("/") or "\\" in name or ":" in name or any(part in ("", ".", "..") for part in parts):
         raise ValueError("model file name")
-    return _model_folder_roots(_models_root(), entry["folder"])[0].joinpath(*parts)
+    folder = entry["folder"]
+    roots = _model_folder_roots(_models_root(), folder)
+    if engine_folders is None:
+        raise _DlRefused("folders_unknown", "This ComfyUI does not name the folders it reads model files from")
+    theirs = engine_folders.get(folder) or []
+    for root in roots:
+        if _dl_fetch.long_path(root).is_dir() and any(_dl_same_folder(root, path) for path in theirs):
+            return root, root.joinpath(*parts)
+    main = roots[0]
+    if not _dl_fetch.long_path(main.parent).is_dir():
+        raise _DlRefused("not_read", f"There is no models folder {main.parent} on this computer")
+    if not _dl_fetch.long_path(main).is_dir():
+        raise _DlRefused("not_read", f"There is no {main.name} folder in {main.parent}")
+    if not theirs:
+        raise _DlRefused("not_read", f"ComfyUI at {address} names no folder for {folder}")
+    raise _DlRefused("not_read", f"ComfyUI at {address} reads {folder} from {theirs[0]}, not from {main}")
 
 
-def _dl_why(entry: dict[str, Any], on: str | None) -> tuple[str, str] | None:
+def _dl_why(entry: dict[str, Any], on: str | None, engine_folders: dict[str, list[str]] | None, address: str) -> tuple[str, str] | None:
     """Why Continuo cannot load this file into the engine, or None."""
     if not entry.get("url") or not _dl_fetch.PINNED.fullmatch(str(entry["url"])):
         return "no_source", "No pinned download address is on record for this file"
@@ -178,7 +224,9 @@ def _dl_why(entry: dict[str, Any], on: str | None) -> tuple[str, str] | None:
     if on != "this computer":
         return "elsewhere", f"ComfyUI runs on {on}; Continuo loads model files only for a ComfyUI on this computer"
     try:
-        dest = _dl_dest(entry)
+        _base, dest = _dl_target(entry, engine_folders, address)
+    except _DlRefused as exc:
+        return exc.code, exc.text
     except ValueError as exc:
         if getattr(exc, "comfy_folder_setting", False):
             return "folder_invalid", str(exc)
@@ -216,7 +264,7 @@ def _dl_one(engine_key: str, key: str, job: dict[str, Any], stop: Any) -> None:
     dest = _dl_fetch.long_path(job["dest"])
     result: dict[str, Any]
     try:
-        clean = _dl_fetch.fetch(job["url"], dest, job["bytes"], job["sha256"], stop=stop, progress=progress)
+        clean = _dl_fetch.fetch(job["url"], dest, job["bytes"], job["sha256"], base=Path(job["base"]), stop=stop, progress=progress)
         result = {"state": "done", "done_bytes": job["bytes"], "checked": "sha256"}
         if not clean:  # Windows: another program held the part's name open; the file itself is in place
             result["leftover"] = dest.name + _dl_fetch.PART_SUFFIX
@@ -311,6 +359,7 @@ async def _dl_answer(*, plan_wanted: bool, started: list[str] | None = None) -> 
         out["engine"] = {**out["engine"], "reachable": False, "reason": state.get("reason")}
         out.update(families={}, files={})
         return out
+    engine_folders = await _dl_engine_folders(client) if on == "this computer" else None
     files: dict[str, Any] = {}
     families: dict[str, Any] = {}
 
@@ -324,13 +373,15 @@ async def _dl_answer(*, plan_wanted: bool, started: list[str] | None = None) -> 
         if key not in files:
             state = "different" if size != "absent" else "missing"
             why = (("different", f"The engine has another file of this name ({_dl_fetch.gb(size)}, {_dl_fetch.gb(entry.get('bytes') or 0)} on record)")
-                   if state == "different" else _dl_why(entry, on))
+                   if state == "different" else _dl_why(entry, on, engine_folders, engine_key))
             row = {"name": entry["name"], "folder": entry["folder"], "bytes": entry.get("bytes"), "license": entry.get("license"),
                    "gated": bool(entry.get("gated")), "state": state, "can": why is None,
                    "why": None if why is None else {"code": why[0], "text": why[1]},
                    **({"url": entry["url"]} if why is not None and entry.get("url") else {})}
             if why is None:
-                part = _dl_fetch.part_path(_dl_fetch.long_path(_dl_dest(entry)))
+                _base, dest = _dl_target(entry, engine_folders, engine_key)
+                row["into"] = str(dest.parent)  # the dialog names the folder the file goes into
+                part = _dl_fetch.part_path(_dl_fetch.long_path(dest))
                 if part.is_file():
                     row["part_bytes"] = part.stat().st_size
             files[key] = row
@@ -460,6 +511,7 @@ async def models_download_start(request: ModelDownloadStartRequest) -> Any:
         listing = await _dl_listing(client, {sources["models"][key]["folder"] for key in request.files})
     except _comfy_client_module.ComfyClientError:
         return _dl_error(503, "engine_unreachable", _comfy_endpoint_module.engine_state(answered=False).get("reason") or "The engine does not answer")
+    engine_folders = await _dl_engine_folders(client)
     started: list[str] = []
     with _DL_LOCK:
         carried = {key for eng, key, _job in _DL_LINE["waiting"] if eng == engine_key}
@@ -469,16 +521,15 @@ async def models_download_start(request: ModelDownloadStartRequest) -> Any:
             entry = sources["models"][key]
             if key in carried:
                 continue  # a second click: the first one's download goes on
-            if on == "this computer" and _dl_fetch.long_path(_dl_dest(entry)).is_file():
-                continue  # loaded a moment ago; the engine's list has not caught up
             if entry["name"] in listing.get(entry["folder"], {}):
                 continue  # on the engine already (a different file of that name is never replaced)
-            if _dl_why(entry, on) is not None:
-                continue
+            if _dl_why(entry, on, engine_folders, engine_key) is not None:
+                continue  # by hand; also a file loaded a moment ago that the engine's list has not caught up with
+            base, dest = _dl_target(entry, engine_folders, engine_key)
             task = {"state": "waiting", "bytes": entry["bytes"], "done_bytes": 0, "family": request.family, "how": "here",
-                    "started": time.time(), "updated": time.time(), "dest": str(_dl_dest(entry))}
+                    "started": time.time(), "updated": time.time(), "dest": str(dest)}
             _dl_put(engine_key, key, task)
-            _DL_LINE["waiting"].append((engine_key, key, {"task": task, "url": entry["url"], "dest": task["dest"],
+            _DL_LINE["waiting"].append((engine_key, key, {"task": task, "url": entry["url"], "dest": task["dest"], "base": str(base),
                                                           "bytes": entry["bytes"], "sha256": entry["sha256"], "origin": origin}))
             started.append(key)
         if started and _DL_LINE["thread"] is None:

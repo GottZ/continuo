@@ -141,12 +141,33 @@ def _publish(part: Path, dest: Path) -> bool:
     return True
 
 
-def fetch(url: str, dest: Path, size: int, sha256: str, *, stop: threading.Event | None = None,
+def _subfolders(base: Path, folder: Path) -> None:
+    """Create the subfolders from ``base``, a folder of ComfyUI's that is there already, down to ``folder``: never
+    ``base`` itself nor anything above it (no models folder, no folder of a kind)."""
+    if not base.is_dir():
+        raise FetchError("no_folder", f"There is no folder {base}; Continuo creates only subfolders in a folder ComfyUI has")
+    try:
+        below = folder.relative_to(base).parts
+    except ValueError as exc:
+        raise FetchError("no_folder", f"{folder} is not inside {base}") from exc
+    current = base
+    for name in below:
+        if name in ("", ".", ".."):
+            raise FetchError("no_folder", f"{folder} is not inside {base}")
+        current = current / name
+        try:
+            current.mkdir(exist_ok=True)
+        except OSError as exc:
+            raise FetchError("no_write", f"The folder {current.name} could not be created ({exc.strerror or 'refused'})") from exc
+
+
+def fetch(url: str, dest: Path, size: int, sha256: str, *, base: Path, stop: threading.Event | None = None,
           progress: Callable[[int], None] | None = None, open_url: Callable | None = None) -> bool:
     """Download ``url`` to ``dest``: resumed from its part, checked by size and sha256, put in place without replacing.
 
-    Returns False when the file is in place but its part's name stayed beside it. Raises FetchError with the fact, or
-    Stopped. ``open_url`` replaces the network opener (tests).
+    ``base`` is the folder ComfyUI reads this kind of file from; it must be there, and only the subfolders between it
+    and ``dest`` are created. Returns False when the file is in place but its part's name stayed beside it. Raises
+    FetchError with the fact, or Stopped. ``open_url`` replaces the network opener (tests).
     """
     if not PINNED.fullmatch(url or ""):
         raise FetchError("no_source", "No pinned download address is on record for this file")
@@ -154,10 +175,7 @@ def fetch(url: str, dest: Path, size: int, sha256: str, *, stop: threading.Event
         raise FetchError("no_check", "No size and sha256 are on record, so the file could not be checked")
     dest = long_path(dest)
     part = part_path(dest)
-    try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise FetchError("no_write", f"The folder {dest.parent.name} could not be created ({exc.strerror or 'refused'})") from exc
+    _subfolders(long_path(base), dest.parent)
     if dest.exists():
         raise FetchError("exists", "A file of this name is already in the folder; it was left as it is")
     have = part.stat().st_size if part.is_file() else 0

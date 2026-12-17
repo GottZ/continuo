@@ -44,6 +44,16 @@ LOADERS = {"UNETLoader": ("unet_name", "diffusion_models"), "CLIPLoader": ("clip
            "VAELoader": ("vae_name", "vae"), "LoraLoader": ("lora_name", "loras")}
 
 
+def comfy_folder_paths(models: Path) -> dict:
+    """GET /internal/folder_paths of a ComfyUI whose models folder is ``models`` (ComfyUI 0.45.1's folder_paths.py: two
+    folders for diffusion_models and text_encoders, the custom nodes beside the models folder)."""
+    two = {"diffusion_models": ("unet", "diffusion_models"), "text_encoders": ("text_encoders", "clip")}
+    out = {kind: [str(models / sub) for sub in two.get(kind, (kind,))]
+           for kind in ("checkpoints", "loras", "vae", "text_encoders", "diffusion_models", "model_patches", "upscale_models")}
+    out["custom_nodes"] = [str(models.parent / "custom_nodes")]
+    return out
+
+
 def made_up(key: str, size: int = 300_000) -> bytes:
     seed = hashlib.sha256(key.encode()).digest()
     return (seed * (size // len(seed) + 1))[:size]
@@ -109,12 +119,14 @@ class FakeResponse:
 
 class FakeEngine:
     """ComfyUI on this computer as far as the routes see it: it lists the models folder (names with subfolders, sizes),
-    answers /object_info and /system_stats."""
+    names the folders it reads per kind as GET /internal/folder_paths does (``folders``; None: an engine without that
+    route), answers /object_info and /system_stats."""
 
     def __init__(self, api, models: Path) -> None:
         self.api, self.models = api, models
         self.reachable = True
         self.absent_classes: set[str] = set()
+        self.folders: dict | None = comfy_folder_paths(models)
 
     def error(self, status: int | None):
         cls = self.api._comfy_client_module.ComfyClientError
@@ -154,7 +166,15 @@ class FakeEngine:
                 raise engine.error(None)
             return [row["name"] for row in listed(folder)]
 
-        for name, fn in (("system_stats", system_stats), ("object_info", object_info), ("model_files", model_files), ("models", models)):
+        async def folder_paths(_self):
+            if not engine.reachable:
+                raise engine.error(None)
+            if engine.folders is None:
+                raise engine.error(404)
+            return engine.folders
+
+        for name, fn in (("system_stats", system_stats), ("object_info", object_info), ("model_files", model_files), ("models", models),
+                         ("folder_paths", folder_paths)):
             patch = mock.patch.object(client, name, fn, create=True)
             patch.start()
             test.addCleanup(patch.stop)
@@ -594,6 +614,70 @@ class ModelDownloadTests(unittest.TestCase):
         self.assertEqual((response.status_code, response.json()["error"]["code"]), (409, "elsewhere"))
         self.assertEqual(self.hub.requests, [])
 
+    # --- only into a folder this ComfyUI reads ---------------------------------------------------------------------
+    def assert_by_hand_and_nothing_made(self, keys: list[str], code: str, text: str, made: list[Path], family: str = "anima") -> None:
+        answer = self.plan()
+        for key in keys:
+            row = answer["files"][key]
+            self.assertEqual((row["can"], row["why"]["code"]), (False, code), row)
+            self.assertIn(text, row["why"]["text"])
+            self.assertEqual(row["url"], self.sources["models"][key]["url"])  # by hand: the pinned address to copy
+            self.assertNotIn("into", row)
+        response = self.start(family, keys)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["started"], [])
+        self.settle()
+        self.assertEqual(self.hub.requests, [])
+        for path in made:
+            self.assertFalse(path.exists(), path)
+
+    def test_with_no_comfyui_folder_set_nothing_is_loaded_and_no_folder_is_made(self) -> None:
+        # The default ComfyUI folder (ComfyUI-Easy-Install in Documents) is not there; ComfyUI on 127.0.0.1 runs from
+        # another folder.
+        home = self.tmp / "home"
+        home.mkdir()
+        env = {k: v for k, v in os.environ.items() if k not in ("FILM_SUITE_COMFY_MODELS", "FILM_SUITE_COMFY_ROOT")}
+        with mock.patch.dict(os.environ, {**env, "HOME": str(home), "USERPROFILE": str(home)}, clear=True):
+            default = self.api._models_root()
+            self.assertTrue(str(default).startswith(str(home)), default)
+            self.assert_by_hand_and_nothing_made(ANIMA[:2], "not_read", f"There is no models folder {default} on this computer",
+                                                 [home / "Documents"])
+
+    def test_a_comfyui_that_reads_other_folders_gets_no_file_from_here(self) -> None:
+        # Docker, WSL, an SSH tunnel or a second install: the engine on 127.0.0.1 names folders that are not these.
+        other = Path("/app/ComfyUI/models")
+        self.engine.folders = comfy_folder_paths(other)
+        self.assertEqual(self.plan()["files"][ANIMA[0]]["why"]["text"],
+                         f"ComfyUI at 127.0.0.1:8188 reads diffusion_models from {other / 'unet'}, not from {self.models / 'diffusion_models'}")
+        self.assert_by_hand_and_nothing_made(ANIMA[:2], "not_read", f"from {other}",
+                                             [Path(str(self.dest(k)) + PART) for k in ANIMA[:2]] + [self.dest(k) for k in ANIMA[:2]])
+
+    def test_a_comfyui_that_does_not_name_its_folders_gets_no_file(self) -> None:
+        self.engine.folders = None  # an older ComfyUI: no GET /internal/folder_paths
+        self.assert_by_hand_and_nothing_made(ANIMA[:2], "folders_unknown", "does not name the folders it reads",
+                                             [self.dest(k) for k in ANIMA[:2]])
+
+    def test_the_folder_of_a_kind_is_never_created(self) -> None:
+        (self.models / "loras").rmdir()  # the engine still names models/loras, as ComfyUI does for a folder that is not there
+        self.assert_by_hand_and_nothing_made([KREA_EDIT_LORA], "not_read", f"There is no loras folder in {self.models}",
+                                             [self.models / "loras"], family="krea2")
+
+    def test_the_dialog_is_told_the_folder_each_file_goes_into(self) -> None:
+        files = self.plan()["files"]
+        self.assertEqual(files[ANIMA[0]]["into"], str(self.models / "diffusion_models"))
+        self.assertEqual(files[ANIMA[1]]["into"], str(self.models / "text_encoders"))
+        self.assertEqual(files[KREA_EDIT_LORA]["into"], str(self.models / "loras" / "krea2"))
+
+    def test_the_file_goes_into_the_folder_the_engine_reads_for_its_kind(self) -> None:
+        # ComfyUI reads diffusion models from models/unet too: with only that folder there, the file goes there.
+        (self.models / "diffusion_models").rmdir()
+        (self.models / "unet").mkdir()
+        self.assertEqual(self.plan()["files"][ANIMA[0]]["into"], str(self.models / "unet"))
+        self.start("anima", [ANIMA[0]])
+        self.assertEqual(self.finish()[ANIMA[0]]["state"], "done")
+        self.assertTrue((self.models / "unet" / "anima-turbo-v1.1.safetensors").is_file())
+        self.assertFalse((self.models / "diffusion_models").exists())
+
 
 def load_model_fetch():
     """generation/model_fetch.py on its own (stdlib only), as the route loads it: no plugin, no Hermes checkout."""
@@ -621,8 +705,9 @@ class ModelFetchTests(unittest.TestCase):
         self.hub = FakeHub()
         self.hub.content[self.url] = self.data
 
-    def run_fetch(self, dest: Path) -> bool:
-        return self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), open_url=self.hub.open)
+    def run_fetch(self, dest: Path, **kwargs) -> bool:
+        return self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), base=self.dir,
+                                open_url=self.hub.open, **kwargs)
 
     def test_without_hard_links_the_file_is_put_in_place_through_a_name_of_its_own(self) -> None:
         dest = self.dir / "sub" / "f.safetensors"
@@ -703,15 +788,33 @@ class ModelFetchTests(unittest.TestCase):
         stop = threading.Event()
         stop.set()
         with self.assertRaises(self.fetch.Stopped):
-            self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), stop=stop, open_url=self.hub.open)
+            self.run_fetch(dest, stop=stop)
         self.assertEqual(self.hub.requests, [])
         self.assertEqual(self.fetch.part_path(dest).stat().st_size, 150_000)
+
+    def test_only_subfolders_below_the_folder_of_its_kind_are_created(self) -> None:
+        kind = self.dir / "loras"
+        dest = kind / "krea2" / "deeper" / "f.safetensors"
+        with self.assertRaises(self.fetch.FetchError) as caught:
+            self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), base=kind, open_url=self.hub.open)
+        self.assertEqual(caught.exception.code, "no_folder")
+        self.assertFalse(kind.exists())
+        self.assertEqual(self.hub.requests, [])
+        kind.mkdir()
+        self.assertTrue(self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), base=kind, open_url=self.hub.open))
+        self.assertEqual(dest.read_bytes(), self.data)
+        with self.assertRaises(self.fetch.FetchError) as caught:  # a destination outside the folder of its kind
+            self.fetch.fetch(self.url, self.dir / "elsewhere" / "f.safetensors", len(self.data), hashlib.sha256(self.data).hexdigest(),
+                             base=kind, open_url=self.hub.open)
+        self.assertEqual(caught.exception.code, "no_folder")
+        self.assertFalse((self.dir / "elsewhere").exists())
 
     def test_only_a_pinned_hugging_face_address_is_fetched(self) -> None:
         for url in ("https://huggingface.co/o/r/resolve/main/f.safetensors", "http://huggingface.co/o/r/resolve/" + "c" * 40 + "/f.safetensors",
                     "https://example.com/o/r/resolve/" + "c" * 40 + "/f.safetensors"):
             with self.assertRaises(self.fetch.FetchError) as caught:
-                self.fetch.fetch(url, self.dir / "f.safetensors", len(self.data), hashlib.sha256(self.data).hexdigest(), open_url=self.hub.open)
+                self.fetch.fetch(url, self.dir / "f.safetensors", len(self.data), hashlib.sha256(self.data).hexdigest(), base=self.dir,
+                                 open_url=self.hub.open)
             self.assertEqual(caught.exception.code, "no_source")
         self.assertEqual(self.hub.requests, [])
 

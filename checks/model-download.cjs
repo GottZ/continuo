@@ -2,7 +2,7 @@
 
 // Behaviour check: Download in the Image picker for a model the engine cannot run for want of files.
 // The row under "Not available" offers Download with the size of the files Continuo can load; the dialog names each
-// file with size, licence and where it goes, the files to put in place by hand and the nodes still missing; Download
+// file with size, licence and the folder it goes into, the files to put in place by hand and the nodes still missing; Download
 // sends the family and the file keys only (never an address), all files or one; progress per file, Stop with what is
 // kept and Resume, a failure with its reason and Retry; when a file arrives the model list is read again and the
 // model can be picked; a reload finds a running download; an engine on another computer shows the button off with
@@ -34,10 +34,11 @@ const MAIN = 'diffusion_models/first_picture.safetensors'
 const ENC = 'text_encoders/first_encoder.safetensors'
 const LORA = 'loras/first/first_style.safetensors'
 const GATED = 'text_encoders/first_upsampler.safetensors'
+const MODELS = 'C:\\ComfyUI\\models\\'
 const FILES = {
-  [MAIN]: { name: 'first_picture.safetensors', folder: 'diffusion_models', bytes: 4_200_000_000, license: 'apache-2.0', gated: false, state: 'missing', can: true, why: null },
-  [ENC]: { name: 'first_encoder.safetensors', folder: 'text_encoders', bytes: 1_200_000_000, license: 'first-community-license', gated: false, state: 'missing', can: true, why: null },
-  [LORA]: { name: 'first/first_style.safetensors', folder: 'loras', bytes: 300_000_000, license: 'apache-2.0', gated: false, state: 'missing', can: true, why: null },
+  [MAIN]: { name: 'first_picture.safetensors', folder: 'diffusion_models', bytes: 4_200_000_000, license: 'apache-2.0', gated: false, state: 'missing', can: true, why: null, into: MODELS + 'diffusion_models' },
+  [ENC]: { name: 'first_encoder.safetensors', folder: 'text_encoders', bytes: 1_200_000_000, license: 'first-community-license', gated: false, state: 'missing', can: true, why: null, into: MODELS + 'text_encoders' },
+  [LORA]: { name: 'first/first_style.safetensors', folder: 'loras', bytes: 300_000_000, license: 'apache-2.0', gated: false, state: 'missing', can: true, why: null, into: MODELS + 'loras\\first' },
   [GATED]: { name: 'first_upsampler.safetensors', folder: 'text_encoders', bytes: 9_000_000_000, license: 'other', gated: true, state: 'missing', can: false,
     why: { code: 'gated', text: 'Gated at Hugging Face: the file needs a sign-in and an accepted licence there' }, url: 'https://huggingface.co/x/y/resolve/' + 'a'.repeat(40) + '/first_upsampler.safetensors' }
 }
@@ -46,7 +47,7 @@ const ELSEWHERE_WHY = { code: 'elsewhere', text: 'ComfyUI runs on 192.0.2.10; Co
 // The backend as the page sees it, all of its state in the page (it survives a remount, as the backend's file does).
 const backend = ({ elsewhere = false, tasks = {}, gone = [], nodes = ['FirstPictureNode'] } = {}) => new Function('url', 'opts', `
   const d = window.__dl || (window.__dl = { elsewhere: ${elsewhere}, tasks: ${JSON.stringify(tasks)}, gone: ${JSON.stringify(gone)}, files: ${JSON.stringify(FILES)}, nodes: ${JSON.stringify(nodes)}, arrived: false, n: 0 })
-  if (d.elsewhere) for (const f of Object.values(d.files)) if (f.can) Object.assign(f, { can: false, why: ${JSON.stringify(ELSEWHERE_WHY)} })
+  if (d.elsewhere) for (const f of Object.values(d.files)) if (f.can) { Object.assign(f, { can: false, why: ${JSON.stringify(ELSEWHERE_WHY)} }); delete f.into }
   const answer = plan => {
     const missing = Object.keys(d.files).filter(key => !(d.tasks[key] && d.tasks[key].state === 'done') || d.gone.includes(key))
     const out = { schema: 'studio.model-download/1', engine: d.elsewhere ? { reachable: true, address: '192.0.2.10:8188', on: '192.0.2.10' } : { reachable: true, address: '127.0.0.1:8188', on: 'this computer' },
@@ -113,6 +114,9 @@ void runSuite('model-download', async check => {
         'Each file is put in place only with the size and sha256 on record'])
         assert.ok(text.includes(part), `dialog names ${part}`)
       assert.equal(await dialog.locator(`[data-testid="fim-dl-file"][data-key="${GATED}"] [data-testid="fim-dl-copy-link"]`).count(), 1)
+      // Each file Continuo loads names the folder it goes into; a file by hand names none.
+      assert.deepEqual(await rows.evaluateAll(els => els.map(el => { const into = el.querySelector('[data-testid="fim-dl-into"]'); return into ? into.textContent : null })),
+        ['Into C:\\ComfyUI\\models\\diffusion_models', 'Into C:\\ComfyUI\\models\\text_encoders', 'Into C:\\ComfyUI\\models\\loras\\first', null])
       await m.page.getByTestId('fim-dl-start').click()
       await m.page.locator(`[data-testid="fim-dl-file"][data-key="${MAIN}"][data-state="running"]`).waitFor()
       assert.equal(await dialog.locator(`[data-testid="fim-dl-file"][data-key="${ENC}"]`).getAttribute('data-state'), 'waiting')

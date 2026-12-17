@@ -427,6 +427,10 @@ class ComfyUIClient:
         encoded = urllib.parse.quote(folder, safe="")
         return await self._request("GET", f"/experiment/models/{encoded}")
 
+    async def folder_paths(self) -> dict[str, Any]:
+        """``{kind: [folder, ...]}``: the folders this ComfyUI reads model files from, per folder kind (read-only)."""
+        return await self._request("GET", "/internal/folder_paths")
+
     async def queue(self) -> dict[str, Any]:
         return await self._request("GET", "/queue")
 

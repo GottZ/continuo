@@ -73570,6 +73570,7 @@ function ModelDownloadDialog({ familyId, familyLabel, downloads, onClose }) {
       jsx41("span", { className: "fmd-name", title: `${file.folder}/${file.name}`, children: file.name }, "n"),
       jsx41("span", { className: "fmd-size", children: modelDlGb(file.bytes) }, "s")
     ] }, "l"),
+    file.into ? jsx41("div", { className: "fmd-line fmd-meta", children: jsx41("span", { className: "fmd-into", "data-testid": "fim-dl-into", children: `Into ${file.into}` }) }, "into") : null,
     jsxs35("div", { className: "fmd-line fmd-meta", children: [
       jsx41("span", { className: "fmd-lic", title: `Licence of the weights: ${file.license || "not on record"}`, children: file.license || "Licence not on record" }, "lic"),
       jsx41("span", { className: "fmd-state", "data-testid": "fim-dl-file-state", children: modelDlFileState(file) }, "st"),
@@ -73639,6 +73640,7 @@ var MODEL_DOWNLOAD_CSS = `
 .fmd-meta{color:var(--fw-t3);font-size:var(--fw-fs-meta,.6875rem)}
 .fmd-lic{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fmd-state{flex:1 1 auto;min-width:0;font-variant-numeric:tabular-nums}
+.fmd-into{min-width:0;overflow-wrap:anywhere}
 .fmd-line > .fw-btn{flex:none}
 .fmd-line > .fmd-one{height:var(--fw-ctl-h-sm)}
 .fmd-file[data-state=failed] .fmd-state{color:var(--fw-err)}

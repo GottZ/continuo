@@ -1,9 +1,10 @@
 // Image picker: load a model's missing files, all of them or one by one. The backend fetches each file from its
-// pinned source and puts it in place only with the size and sha256 on record; this page sends a family id and file
-// keys, never an address (/models/download/start). One read answers everything: /models/download (the downloads) and
-// with plan=1 per family the missing files, each with size, licence and whether Continuo can load it, else why. The
-// downloads live in the backend, so a reload of the page finds them again; while one runs the page reads every 2 s and,
-// once a file arrived, reads the model lists again so the model can be picked.
+// pinned source into a folder the engine reads (the dialog names it) and puts it in place only with the size and
+// sha256 on record; this page sends a family id and file keys, never an address (/models/download/start). One read
+// answers everything: /models/download (the downloads) and with plan=1 per family the missing files, each with size,
+// licence and whether Continuo can load it, else why. The downloads live in the backend, so a reload of the page finds
+// them again; while one runs the page reads every 2 s and, once a file arrived, reads the model lists again so the
+// model can be picked.
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@hermes/plugin-sdk";
 import { rest } from "../../shared/api/runtime.js";
 import { useCallback, useEffect, useRef, useState } from "../../shared/util/react.js";
@@ -143,6 +144,7 @@ function ModelDownloadDialog({ familyId, familyLabel, downloads, onClose }) {
       jsx('span', { className: 'fmd-name', title: `${file.folder}/${file.name}`, children: file.name }, 'n'),
       jsx('span', { className: 'fmd-size', children: modelDlGb(file.bytes) }, 's')
     ] }, 'l'),
+    file.into ? jsx('div', { className: 'fmd-line fmd-meta', children: jsx('span', { className: 'fmd-into', 'data-testid': 'fim-dl-into', children: `Into ${file.into}` }) }, 'into') : null,
     jsxs('div', { className: 'fmd-line fmd-meta', children: [
       jsx('span', { className: 'fmd-lic', title: `Licence of the weights: ${file.license || 'not on record'}`, children: file.license || 'Licence not on record' }, 'lic'),
       jsx('span', { className: 'fmd-state', 'data-testid': 'fim-dl-file-state', children: modelDlFileState(file) }, 'st'),
@@ -197,6 +199,7 @@ const MODEL_DOWNLOAD_CSS = `
 .fmd-meta{color:var(--fw-t3);font-size:var(--fw-fs-meta,.6875rem)}
 .fmd-lic{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fmd-state{flex:1 1 auto;min-width:0;font-variant-numeric:tabular-nums}
+.fmd-into{min-width:0;overflow-wrap:anywhere}
 .fmd-line > .fw-btn{flex:none}
 .fmd-line > .fmd-one{height:var(--fw-ctl-h-sm)}
 .fmd-file[data-state=failed] .fmd-state{color:var(--fw-err)}
