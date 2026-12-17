@@ -589,6 +589,22 @@ class ModelDownloadTests(unittest.TestCase):
             tasks = self.finish()
         self.assertEqual((tasks[ANIMA[0]]["state"], tasks[ANIMA[1]]["state"]), ("done", "done"), tasks)
 
+    def test_the_space_for_another_download_counts_the_file_already_loading(self) -> None:
+        # One file is loading (held half-way); a second Download asks for a file that would fit alone, not beside what the
+        # first still needs: refused before any byte of it, and the first goes on.
+        usage = namedtuple("usage", "total used free")
+        self.hub.hold_after = 131072
+        self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [ANIMA[0]])
+        self.assertTrue(self.hub.held.wait(10))
+        free = self.api._dl_fetch.SPARE_BYTES + 400_000  # 300 000 for the second file, about 169 000 still for the first
+        with mock.patch.object(self.api._dl_fetch.shutil, "disk_usage", return_value=usage(10**12, 10**12, free)):
+            response = self.start("anima", [ANIMA[1]])
+        self.assertEqual((response.status_code, response.json()["error"]["code"]), (507, "disk_space"), response.text)
+        self.hub.release.set()
+        tasks = self.finish()
+        self.assertEqual((tasks[ANIMA[0]]["state"], ANIMA[1] in tasks), ("done", False), tasks)
+        self.assertEqual([r["url"] for r in self.hub.requests], [self.sources["models"][ANIMA[0]]["url"]])
+
     def test_a_download_that_hermes_dropped_reads_as_stopped_with_what_is_on_disk(self) -> None:
         part = Path(str(self.dest(ANIMA[0])) + PART)
         part.write_bytes(b"x" * 4096)
@@ -1181,6 +1197,52 @@ class ModelFetchTests(unittest.TestCase):
         self.assertEqual((outcome["code"], outcome["kept"]), ("connection", True), outcome)
         self.assertIn("sent less than 0.001 MB in 0.5 s", outcome["text"])
         self.assertGreater(self.fetch.part_path(dest).stat().st_size, 0)
+
+    def test_after_a_good_start_a_trickle_still_ends_the_download(self) -> None:
+        # The minimum progress is counted per window, each window anew: a first burst does not buy a trickle the line.
+        dest = self.dir / "f.safetensors"
+        ended = threading.Event()
+
+        class Burst(FakeResponse):
+            def read1(self, size: int = -1) -> bytes:  # 5 000 bytes at once, then one byte every 10 ms
+                if self.sent < 5000:
+                    self.sent = 5000
+                    return self.data[:5000]
+                if ended.wait(0.01):
+                    return b""
+                self.sent += 1
+                return self.data[self.sent - 1:self.sent]
+
+        outcome: dict = {}
+
+        def run() -> None:
+            try:
+                self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), base=self.dir,
+                                 open_url=lambda request, timeout=None: Burst(self.data, 200, self.url, self.hub))
+            except self.fetch.FetchError as exc:
+                outcome.update(code=exc.code, kept=exc.part_kept)
+
+        with mock.patch.object(self.fetch, "MIN_PROGRESS_S", 0.5), mock.patch.object(self.fetch, "MIN_PROGRESS_BYTES", 1000):
+            thread = threading.Thread(target=run, daemon=True)
+            thread.start()
+            thread.join(10)
+        trickling = thread.is_alive()
+        ended.set()
+        thread.join(5)
+        self.assertFalse(trickling, "after a first burst a trickle held the download with no end")
+        self.assertEqual(outcome, {"code": "connection", "kept": True})
+        self.assertGreater(self.fetch.part_path(dest).stat().st_size, 5000)
+
+    def test_a_file_already_under_the_final_name_is_found_before_any_byte(self) -> None:
+        # One that arrived after the route looked and before the claim: found under the claim, before a request.
+        dest = self.dir / "f.safetensors"
+        dest.write_bytes(b"theirs")
+        with self.assertRaises(self.fetch.FetchError) as caught:
+            self.run_fetch(dest)
+        self.assertEqual((caught.exception.code, caught.exception.text), ("exists", "A file of this name is already in the folder; it was left as it is"))
+        self.assertEqual(self.hub.requests, [])
+        self.assertEqual(dest.read_bytes(), b"theirs")
+        self.assertFalse(self.fetch.part_path(dest).exists())
 
     def test_a_lock_file_that_cannot_be_written_is_named(self) -> None:
         # A <name>.continuo-lock left behind read-only made every later download of that file fail with "The folder ...
