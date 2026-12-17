@@ -232,10 +232,6 @@ def edit_adapter(target_id: str) -> tuple[Any, Any]:
     return module, getattr(module, class_name)
 
 
-def _norm(name: Any) -> str:
-    return str(name).replace("\\", "/")
-
-
 def _pinned_kind(value: Any, live_kind: str | None) -> str:
     """The kind the graph's VALUE has (w45-s19 item 1: read from the value first, never taken from the live input):
     a string is a choice when the live input is a choice list, else STRING; an int fits an INT or a FLOAT input; any
@@ -288,7 +284,7 @@ def graph_problems(graph: Mapping[str, Any], info: Mapping[str, Any], *, require
                 continue
             if name in _FILE_INPUTS:
                 options = rule._spec_options(live)
-                if not isinstance(options, list) or _norm(value) not in {_norm(o) for o in options}:
+                if not comfy_endpoint.model_listed(value, options):  # by path: the engine's own separator
                     missing_files.add(str(value))
                 continue
             kind = rule._spec_kind(live)
