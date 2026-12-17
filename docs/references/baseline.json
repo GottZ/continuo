@@ -6,12 +6,12 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "0b9d510bc1ad50752c3b36dd046511cdf1a639da3237f4e43a3e5fa8e2bdd9b7"
+      "sha256": "af2c7f4cfb65df54fbc28a6fc907ce6b1cf44db9c2c2f0f7876a4bbdb0d2ad03"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
       "live_path_relative_to_hermes_home": "plugins/film-suite/dashboard/plugin_api.py",
-      "sha256": "c45e6ccf7e189843a00e30d516d840832a2e41aa08bc16faa3a740262ab368c0"
+      "sha256": "bd4baa35efd8e3daef94a0483bca429813c2283adf6105e225fe24446b3f291e"
     },
     "agent_plugin": {
       "repository_path": "backend/film-suite/__init__.py",
