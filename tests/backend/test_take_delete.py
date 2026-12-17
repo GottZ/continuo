@@ -615,6 +615,30 @@ class TakeDeleteTests(unittest.TestCase):
         self.assertTrue((self.output / "harbour_0001.flux3.json").exists())
         self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
 
+    def test_a_take_file_replaced_with_the_same_size_and_time_is_never_moved(self) -> None:
+        # As shutil.copy2 or robocopy leave a copy: another file of the same size with the old modification time. Only
+        # the file id (device and number) tells it from the one the plan measured.
+        real_plan = self.api._take_delete_plan
+
+        def plan_then_replace(request):
+            answer = real_plan(request)
+            before = os.stat(self.take)
+            fresh = self.output / "replacement.tmp"
+            fresh.write_bytes(b"other picture bytes!!!")
+            os.replace(fresh, self.take)
+            os.utime(self.take, ns=(before.st_atime_ns, before.st_mtime_ns))
+            after = os.stat(self.take)
+            self.assertEqual((after.st_size, after.st_mtime_ns), (before.st_size, before.st_mtime_ns))
+            self.assertNotEqual((after.st_dev, after.st_ino), (before.st_dev, before.st_ino))
+            return answer
+
+        with mock.patch.object(self.api, "_take_delete_plan", side_effect=plan_then_replace):
+            answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertEqual((answer["ok"], answer["reason_code"]), (False, "file_changed"), answer)
+        self.assertEqual((self.moved, self.take.read_bytes()), ([], b"other picture bytes!!!"))
+        self.assertTrue((self.output / "harbour_0001.flux3.json").exists())
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
+
     def test_a_trash_that_reports_not_found_while_the_take_file_is_there_changes_nothing(self) -> None:
         # Something the trash needed was missing (FileNotFoundError), but the take file is still in its folder: refused,
         # its companions stay, nothing is recorded.
