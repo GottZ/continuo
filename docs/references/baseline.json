@@ -6,7 +6,7 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "b37a2cbfad0ad8d7f6a92f0368c730216d5da53f75aa3e00fd000536411ac667"
+      "sha256": "0b9d510bc1ad50752c3b36dd046511cdf1a639da3237f4e43a3e5fa8e2bdd9b7"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
@@ -737,7 +737,7 @@
         "generation/models_1.py": "49e8c54701685f0b5515bb2945b92e7c1a1004050709212ccd8623e9da27d7ca",
         "generation/recipe_1.py": "ba40281187860e1918e76f41667ee2cec58a770c781699a16be6a459b51a7d83",
         "generation/recipe_routes_1.py": "5cfb3bdb9199cdccee04267ac2905a5883f5c365378eb31ec8df885bc03f4a1b",
-        "generation/take_delete_1.py": "303a42edfc8e7488f241f2f12c3f158b5eb85f5ed79904d697e7f3cbf808ca0f",
+        "generation/take_delete_1.py": "eef5fdaeefa0381b277f6c78ab07f38fb66e30d26be40962d3dedbcb707d3985",
         "generation/take_length_1.py": "4907f0175f412b6ed6c578018e603cc1a267f94acb51940c22c6aea387ca7c52",
         "generation/take_owners_1.py": "248d1e8fa9567e44ff8ec2f8a3c5715be32522ed7e94322ee584b34bacd44feb",
         "generation/video_line_1.py": "db93164f3ecc4fe9ab8e641a22f459811f28acb82a7d29ee7950e443db069184",
@@ -913,7 +913,7 @@
         "legacy_plugin_migration.py": "6028985143566173295f4d707178c457d99d97f8218f7f7b9c1029f0a3b2ead1",
         "local_path.py": "aaec9a4845fb2e2395f8f3061f8519f6ea589c65a873fcae2fc0824f5cf20af1",
         "naming.py": "1f9073005e0786a440f2bb80e9e1d21d27051544a80b0b8dc373d5ddfa381449",
-        "os_trash.py": "72887dc73766e29a8c706ad85617dc4a7a260aa365b004666fbbc6790220e81f",
+        "os_trash.py": "6fb9290967e18d95fea8bddc43189ca0d21b2409d9719efbf8c73d98a04905e9",
         "path_boundary.py": "2ffdc869755b484f9a914dea487b002f9a4f57ee0323e2566db1de86cb22aea9",
         "posix_rename.py": "96e06c59a0f363d48ff0d758d1bb5f5f1c9ec3e7644408d2f3f12a44d592cc10",
         "private_operations.py": "dfb4383ad6c9e04748bf6dfa4de59150b80e7214c21a475d58e594bcc866b187",
