@@ -18,6 +18,8 @@ import hashlib
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -791,6 +793,85 @@ class ModelFetchTests(unittest.TestCase):
             self.run_fetch(dest, stop=stop)
         self.assertEqual(self.hub.requests, [])
         self.assertEqual(self.fetch.part_path(dest).stat().st_size, 150_000)
+
+    def test_a_second_download_of_one_file_is_refused_while_the_first_holds_it(self) -> None:
+        # The review's reproduction: two downloads on one destination 0.3 s apart (two Continuo backends at once).
+        dest = self.dir / "f.safetensors"
+        self.hub.hold_after = 131072
+        first: dict = {}
+
+        def run_first():
+            try:
+                first["clean"] = self.run_fetch(dest)
+            except Exception as exc:  # noqa: BLE001 - the assertion below names it
+                first["error"] = exc
+
+        thread = threading.Thread(target=run_first)
+        thread.start()
+        self.assertTrue(self.hub.held.wait(10))
+        time.sleep(0.3)
+        with self.assertRaises(self.fetch.FetchError) as caught:
+            self.run_fetch(dest)
+        self.assertEqual(caught.exception.code, "busy")
+        self.assertEqual(len(self.hub.requests), 1)  # the second one asked Hugging Face for nothing
+        self.hub.release.set()
+        thread.join(20)
+        self.assertEqual(first, {"clean": True})
+        self.assertEqual(dest.read_bytes(), self.data)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["f.safetensors"])  # no part, no lock left
+
+    def test_a_claim_of_another_process_is_refused_and_one_left_by_a_process_that_ended_is_not(self) -> None:
+        dest = self.dir / "f.safetensors"
+        path = Path(__file__).resolve().parents[2] / "backend" / "film-suite" / "dashboard" / "generation" / "model_fetch.py"
+        holder = subprocess.Popen(
+            [sys.executable, "-c", "import importlib.util, sys, time; from pathlib import Path\n"
+             "spec = importlib.util.spec_from_file_location('mf', sys.argv[1]); mf = importlib.util.module_from_spec(spec)\n"
+             "spec.loader.exec_module(mf); mf._claim(mf.lock_path(Path(sys.argv[2]))); print('held', flush=True); time.sleep(60)",
+             str(path), str(dest)], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), "held")
+            with self.assertRaises(self.fetch.FetchError) as caught:
+                self.run_fetch(dest)
+            self.assertEqual(caught.exception.code, "busy")
+            self.assertEqual(self.hub.requests, [])
+        finally:
+            holder.kill()
+            holder.wait(10)
+            holder.stdout.close()
+        self.assertTrue(self.fetch.lock_path(dest).exists())  # the name stays when its owner ends; the claim does not
+        self.assertTrue(self.run_fetch(dest))
+        self.assertEqual(dest.read_bytes(), self.data)
+        self.assertFalse(self.fetch.lock_path(dest).exists())
+
+    def test_the_size_of_the_part_on_disk_is_checked_before_it_is_put_in_place(self) -> None:
+        dest = self.dir / "f.safetensors"
+        part = self.fetch.part_path(dest)
+
+        def another_writer(count: int) -> None:
+            if count == len(self.data):  # all bytes received and hashed; a writer that holds no claim adds more
+                with open(part, "ab") as other:
+                    other.write(b"x" * 4096)
+
+        with self.assertRaises(self.fetch.FetchError) as caught:
+            self.run_fetch(dest, progress=another_writer)
+        self.assertEqual(caught.exception.code, "size")
+        self.assertIn(f"bytes, not the {len(self.data)} on record; it was removed", caught.exception.text)
+        self.assertFalse(dest.exists())
+        self.assertFalse(part.exists())
+
+    def test_a_part_whose_name_is_gone_after_the_file_is_in_place_is_not_named_as_left(self) -> None:
+        dest = self.dir / "f.safetensors"
+        real_unlink = os.unlink
+
+        def gone(path, *args, **kwargs):
+            if str(path).endswith(PART):
+                real_unlink(path)
+                raise FileNotFoundError(2, "No such file or directory")
+            return real_unlink(path, *args, **kwargs)
+
+        with mock.patch.object(self.fetch.os, "unlink", gone):
+            self.assertTrue(self.run_fetch(dest))
+        self.assertEqual(dest.read_bytes(), self.data)
 
     def test_only_subfolders_below_the_folder_of_its_kind_are_created(self) -> None:
         kind = self.dir / "loras"

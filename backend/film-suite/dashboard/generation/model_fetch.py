@@ -3,9 +3,11 @@
 Used by the Image model picker's Download when ComfyUI runs on this computer. The file comes only from its pinned
 Hugging Face address in workflows/model-sources.json (``resolve/<40-hex commit>/...``); a redirect may only lead to
 Hugging Face's own file hosts. It is written to ``<name>.continuo-part`` beside the destination, never under the
-final name: an interrupted download leaves the part, and the next one asks only for the rest (HTTP Range). The file
-is put in place only when its size and its sha256 are the ones on record, and never over a file that is already
-there. Stdlib only, so the module is loaded on its own and needs no package.
+final name: an interrupted download leaves the part, and the next one asks only for the rest (HTTP Range). One
+download at a time holds a destination, between threads and processes alike: an exclusive OS lock on
+``<name>.continuo-lock`` for the whole download. The file is put in place only when its sha256 and the size of the part
+on disk are the ones on record, and never over a file that is already there. Stdlib only, so the module is loaded on
+its own and needs no package.
 """
 from __future__ import annotations
 
@@ -23,7 +25,15 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
+try:  # the claim on a destination: fcntl.flock on POSIX, msvcrt.locking on Windows
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None  # type: ignore[assignment]
+    import msvcrt
+
 PART_SUFFIX = ".continuo-part"
+LOCK_SUFFIX = ".continuo-lock"
+LOCK_BYTE = 1 << 30  # Windows: the locked byte lies past the owner's process id, which stays readable
 CHUNK_BYTES = 1 << 20
 SPARE_BYTES = 256 * 1024 * 1024  # free space kept beyond the file itself
 TIMEOUT_S = 60
@@ -75,6 +85,80 @@ def opener() -> urllib.request.OpenerDirector:
 
 def part_path(dest: Path) -> Path:
     return dest.with_name(dest.name + PART_SUFFIX)
+
+
+def lock_path(dest: Path) -> Path:
+    return dest.with_name(dest.name + LOCK_SUFFIX)
+
+
+def _claim(path: Path) -> int:
+    """Claim one destination for the whole download: an exclusive OS lock on ``<name>.continuo-lock``, which a second
+    download refuses at once, in this process or another (two Continuo backends on one folder). The system drops the
+    lock when its owner ends, so a download that crashed leaves no claim behind; the file holds the owner's process id."""
+    busy = FetchError("busy", "Another download of this file into this folder is running")
+    for _attempt in range(3):
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        except OSError as exc:
+            raise FetchError("no_write", f"The folder {path.parent.name} could not be written ({exc.strerror or 'refused'})") from exc
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            else:
+                os.lseek(fd, LOCK_BYTE, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            os.close(fd)
+            raise busy from exc
+        if fcntl is not None:
+            try:
+                same = os.path.samestat(os.fstat(fd), os.stat(path))
+            except OSError:
+                same = False
+            if not same:  # its owner before removed the name after this open: claim the name as it is now
+                os.close(fd)
+                continue
+        try:
+            os.ftruncate(fd, 0)
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, str(os.getpid()).encode("ascii"))
+        except OSError:
+            pass  # the process id is a note for a person; the lock is the claim
+        return fd
+    raise busy
+
+
+def _release(fd: int, path: Path) -> None:
+    """Give up the claim. On POSIX the name goes while the lock is still held (a download that opened the old name
+    finds it gone and claims anew); on Windows an open name cannot go, so it goes after the lock, if no one opened it."""
+    try:
+        if fcntl is not None:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        else:
+            try:
+                os.lseek(fd, LOCK_BYTE, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+    finally:
+        os.close(fd)
+    if fcntl is None:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass  # another download opened it meanwhile and removes it in its turn
+
+
+def _on_disk(part: Path) -> int:
+    """The size of the part as the file system holds it (os.fstat of an open handle), -1 when it is gone."""
+    try:
+        with part.open("rb") as handle:
+            return os.fstat(handle.fileno()).st_size
+    except OSError:
+        return -1
 
 
 def long_path(path: Path | str) -> Path:
@@ -136,6 +220,8 @@ def _publish(part: Path, dest: Path) -> bool:
         return True
     try:
         _when_free(lambda: os.unlink(part))
+    except FileNotFoundError:
+        return True  # the part's name is gone already: nothing stayed beside the file
     except OSError:
         return False
     return True
@@ -174,8 +260,18 @@ def fetch(url: str, dest: Path, size: int, sha256: str, *, base: Path, stop: thr
     if not isinstance(size, int) or size <= 0 or not SHA256.fullmatch(sha256 or ""):
         raise FetchError("no_check", "No size and sha256 are on record, so the file could not be checked")
     dest = long_path(dest)
-    part = part_path(dest)
     _subfolders(long_path(base), dest.parent)
+    claim = _claim(lock_path(dest))
+    try:
+        return _fetch_claimed(url, dest, size, sha256, stop, progress, open_url)
+    finally:
+        _release(claim, lock_path(dest))
+
+
+def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading.Event | None,
+                   progress: Callable[[int], None] | None, open_url: Callable | None) -> bool:
+    """fetch() while it holds the destination's claim."""
+    part = part_path(dest)
     if dest.exists():
         raise FetchError("exists", "A file of this name is already in the folder; it was left as it is")
     have = part.stat().st_size if part.is_file() else 0
@@ -257,4 +353,12 @@ def fetch(url: str, dest: Path, size: int, sha256: str, *, base: Path, stop: thr
             raise FetchError("sha256", "The file's sha256 differs from the one on record; its part could not be removed: "
                              "another program holds it open", part_kept=True) from exc
         raise FetchError("sha256", "The file's sha256 differs from the one on record; the downloaded data was removed")
+    # The bytes on disk, not only the bytes received: the part must hold exactly the size on record.
+    on_disk = _on_disk(part)
+    if on_disk != size:
+        try:
+            _when_free(lambda: part.unlink(missing_ok=True))
+        except OSError:
+            pass
+        raise FetchError("size", f"The part on disk holds {max(on_disk, 0)} bytes, not the {size} on record; it was removed")
     return _publish(part, dest)
