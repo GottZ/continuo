@@ -13,6 +13,7 @@ and model-sources file are used; only the size and sha256 of the files under tes
 from __future__ import annotations
 
 import asyncio
+import builtins
 import contextlib
 import copy
 import hashlib
@@ -21,6 +22,7 @@ import json
 import ntpath
 import os
 import posixpath
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -192,23 +194,25 @@ class FakeEngine:
 
 
 class PathWatch:
-    """For one test, every call that hands a path to the system: os.stat, os.lstat, os.open, os.scandir, os.listdir and
-    os.path's isdir, isfile, exists, lexists, islink, samefile and realpath. A call naming a folder the engine named (as
-    named, in Windows' long form or normalized, or a path below it), or any path that starts with \\\\ or //, is recorded
-    and never reaches the system, unless it is one of ``ours`` or below it: the questions answer False, realpath the path
-    as given, the others raise PermissionError."""
+    """For one test, these calls that hand a path to the system: os.stat, lstat, open, scandir, listdir, access, mkdir,
+    readlink and statvfs, os.path's isdir, isfile, exists, lexists, islink, ismount, isjunction, samefile and realpath,
+    shutil.disk_usage and open (builtins and io; Path.open, read_text and write_text go through it), where the system has
+    them. A call naming a folder the engine named (as named, in Windows' long form or normalized, or a path below it), or
+    any path that starts with \\\\ or //, is recorded and never reaches the system, unless it is one of ``ours`` or below
+    it: the questions answer False, realpath the path as given, the others raise PermissionError."""
 
-    QUESTIONS = ("isdir", "isfile", "exists", "lexists", "islink")
+    QUESTIONS = ("isdir", "isfile", "exists", "lexists", "islink", "ismount", "isjunction", "access")
 
-    CALLS = ((os, ("stat", "lstat", "open", "scandir", "listdir")),
-             (os.path, ("isdir", "isfile", "exists", "lexists", "islink", "samefile", "realpath")))
+    CALLS = ((os, ("stat", "lstat", "open", "scandir", "listdir", "access", "mkdir", "readlink", "statvfs")),
+             (os.path, ("isdir", "isfile", "exists", "lexists", "islink", "ismount", "isjunction", "samefile", "realpath")),
+             (shutil, ("disk_usage",)), (builtins, ("open",)), (io, ("open",)))
 
     def __init__(self, test: unittest.TestCase, named: list[str], ours: list[Path]) -> None:
         self.seen: list[tuple[str, str]] = []
         self.named = {self.key(text) for text in named}
         self.ours = {self.key(text) for path in ours for text in (os.path.abspath(path), os.path.realpath(path))}
         for module, names in self.CALLS:
-            for name in names:
+            for name in [name for name in names if hasattr(module, name)]:
                 patch = mock.patch.object(module, name, self.watched(name, getattr(module, name)))
                 patch.start()
                 test.addCleanup(patch.stop)
@@ -227,9 +231,10 @@ class PathWatch:
 
     def watched(self, name: str, real):
         def call(*args, **kwargs):
-            for path in args[:2] if name == "samefile" else args[:1]:
-                text = os.fspath(path) if isinstance(path, (str, os.PathLike)) else None
-                if isinstance(text, str) and text:
+            given = [*(args[:2] if name == "samefile" else args[:1]), *(kwargs[k] for k in ("path", "file", "f1", "f2") if k in kwargs)]
+            for path in given:
+                text = os.fsdecode(path) if isinstance(path, (str, bytes, os.PathLike)) else None
+                if text:
                     key = self.key(text)
                     if (key.startswith(("\\\\", "//")) or self.below(key, self.named)) and not self.below(key, self.ours):
                         self.seen.append((name, text))
