@@ -179,25 +179,39 @@ def _windows(target: Path) -> None:
         performed = method(operation, 21)(operation)
         aborted = wintypes.BOOL(0)
         method(operation, 22, ctypes.POINTER(wintypes.BOOL))(operation, ctypes.byref(aborted))
-        if seen["refused"]:
-            raise TrashRefused("no_recycle_bin", "Windows cannot put this file in the Recycle Bin (for example on a network or "
-                                                 "removable drive, with a very long path, a file larger than the Recycle Bin, or a "
-                                                 "Recycle Bin that deletes at once).")
-        failed = seen["result"] if seen["result"] < 0 else performed if performed < 0 else 0
-        if failed or aborted.value:
-            code = failed & 0xFFFFFFFF
-            # ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION; COPYENGINE_E_SHARING_VIOLATION_SRC / _DEST
-            if (code & 0xFFFF) in (32, 33) or code in (0x80270027, 0x80270028):
-                raise TrashRefused("file_in_use", "The file is in use by another program.")
-            raise TrashRefused("not_moved", f"Windows did not move the file to the Recycle Bin (0x{code:08x}).")
-        if not seen["recycled"]:
-            raise TrashRefused("deleted_not_recycled", "Windows removed the file without putting it in the Recycle Bin.")
+        refusal = _windows_outcome(refused=seen["refused"], result=seen["result"], performed=performed, aborted=aborted.value,
+                                   recycled=seen["recycled"])
+        if refusal is not None:
+            raise refusal
     finally:
         release(item)
         release(operation)
         if initialised:
             ole32.CoUninitialize()
         del keep, vtable, sink_object
+
+
+def _windows_outcome(*, refused: int, result: int, performed: int, aborted: int, recycled: int) -> TrashRefused | None:
+    """What one IFileOperation delete did, from what Windows answered: ``refused`` the PreDeleteItem aborts (no
+    TSF_DELETE_RECYCLE_IF_POSSIBLE), ``result`` the HRESULT PostDeleteItem reported, ``performed`` PerformOperations',
+    ``aborted`` GetAnyOperationsAborted, ``recycled`` whether PostDeleteItem named the item now in the Recycle Bin.
+    None only for a file in the Recycle Bin. Windows 11 answered: in the Recycle Bin 0, 0x00270008, 0, 0, 1; refused (a
+    network path, the simulated "cannot recycle") 1, E_ABORT, E_ABORT, 0, 0; a file held open 0, 0x80270027, 0, 1, 0;
+    erased (a delete let through on a network path) 0, 0x00270008, 0, 0, 0."""
+    if refused:
+        return TrashRefused("no_recycle_bin", "Windows cannot put this file in the Recycle Bin (for example on a network or "
+                                              "removable drive, with a very long path, a file larger than the Recycle Bin, or a "
+                                              "Recycle Bin that deletes at once).")
+    failed = result if result < 0 else performed if performed < 0 else 0
+    if failed or aborted:
+        code = failed & 0xFFFFFFFF
+        # ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION; COPYENGINE_E_SHARING_VIOLATION_SRC / _DEST
+        if (code & 0xFFFF) in (32, 33) or code in (0x80270027, 0x80270028):
+            return TrashRefused("file_in_use", "The file is in use by another program.")
+        return TrashRefused("not_moved", f"Windows did not move the file to the Recycle Bin (0x{code:08x}).")
+    if not recycled:
+        return TrashRefused("deleted_not_recycled", "Windows removed the file without putting it in the Recycle Bin.")
+    return None
 
 
 # --- macOS ------------------------------------------------------------------------------------------------------------
