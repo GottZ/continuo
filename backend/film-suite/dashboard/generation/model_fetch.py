@@ -137,7 +137,9 @@ def _claim(path: Path) -> int:
         try:
             fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
         except OSError as exc:
-            raise FetchError("no_write", f"The folder {path.parent.name} could not be written ({exc.strerror or 'refused'})") from exc
+            # A lock file that is there (one left read-only) is named with its folder, so a person can remove it.
+            where = f"The lock file {path.name} in {shown(path.parent)}" if os.path.lexists(path) else f"The folder {path.parent.name}"
+            raise FetchError("no_write", f"{where} could not be written ({exc.strerror or 'refused'})") from exc
         try:
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

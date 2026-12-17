@@ -13,6 +13,7 @@ and model-sources file are used; only the size and sha256 of the files under tes
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import hashlib
 import io
@@ -1180,6 +1181,39 @@ class ModelFetchTests(unittest.TestCase):
         self.assertEqual((outcome["code"], outcome["kept"]), ("connection", True), outcome)
         self.assertIn("sent less than 0.001 MB in 0.5 s", outcome["text"])
         self.assertGreater(self.fetch.part_path(dest).stat().st_size, 0)
+
+    def test_a_lock_file_that_cannot_be_written_is_named(self) -> None:
+        # A <name>.continuo-lock left behind read-only made every later download of that file fail with "The folder ...
+        # could not be written", though the folder is writable. Where the system lets this process write it anyway (root
+        # on POSIX), the refusal is a stand-in for the system's.
+        dest = self.dir / "f.safetensors"
+        lock = self.fetch.lock_path(dest)
+        real_open = os.open
+
+        def refused(path, flags, *args):
+            if os.path.basename(str(path)) == lock.name:
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_open(path, flags, *args)
+
+        lock.write_text("4242", encoding="ascii")
+        os.chmod(lock, 0o444)
+        self.addCleanup(lambda: os.chmod(lock, 0o666) if lock.exists() else None)
+        try:
+            os.close(os.open(lock, os.O_RDWR))
+            stand_in = True
+        except PermissionError:
+            stand_in = False
+        with mock.patch.object(self.fetch.os, "open", refused) if stand_in else contextlib.nullcontext():
+            with self.assertRaises(self.fetch.FetchError) as caught:
+                self.run_fetch(dest)
+        self.assertEqual((caught.exception.code, caught.exception.text),
+                         ("no_write", f"The lock file {lock.name} in {self.dir} could not be written (Permission denied)"))
+        self.assertEqual(self.hub.requests, [])
+        os.chmod(lock, 0o666)
+        lock.unlink()
+        with mock.patch.object(self.fetch.os, "open", refused), self.assertRaises(self.fetch.FetchError) as caught:
+            self.run_fetch(dest)  # no lock file there: the folder itself could not be written
+        self.assertEqual(caught.exception.text, f"The folder {self.dir.name} could not be written (Permission denied)")
 
     def test_stop_and_a_deadline_hold_while_the_answer_is_still_on_its_way(self) -> None:
         # TIMEOUT_S holds per receive: a server that sends its headers a byte at a time held the line after Stop. Here an
