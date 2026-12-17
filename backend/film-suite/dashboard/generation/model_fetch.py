@@ -73,6 +73,26 @@ def pinned(url: str) -> bool:
     return all(urllib.parse.unquote(part) not in ("", ".", "..") for part in urllib.parse.urlsplit(url).path.split("/")[1:])
 
 
+def shown(path: Path | str) -> str:
+    """A path as a person reads it: without Windows' long-path prefix."""
+    text = str(path)
+    if text.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + text[8:]
+    return text[4:] if text.startswith("\\\\?\\") else text
+
+
+def _amount(count: int) -> str:
+    return f"{count / 1e9:.1f} GB" if count >= 1e9 else f"{count / 1e6:.0f} MB" if count >= 1e6 else f"{count / 1e3:.0f} KB"
+
+
+def _exists(dest: Path, part: Path, text: str) -> FetchError:
+    """A file of the destination's name is there and stays; what Continuo loaded stays beside it, named."""
+    kept = part.stat().st_size if part.is_file() else 0
+    if kept:
+        text += f". {part.name} ({_amount(kept)}) stayed beside it in {shown(dest.parent)}"
+    return FetchError("exists", text, part_kept=bool(kept))
+
+
 def file_host_allowed(url: str) -> bool:
     """Hugging Face itself or one of its file hosts (*.hf.co), over https."""
     parts = urllib.parse.urlsplit(url)
@@ -218,18 +238,17 @@ def _range_start(response) -> int | None:  # noqa: ANN001 - an http.client respo
 def _publish(part: Path, dest: Path) -> bool:
     """Put the checked part in place without ever replacing a file that is there. False when the part's own name
     could not be removed afterwards (a hard link: the file is in place, the part's name stays beside it)."""
-    exists = FetchError("exists", "Another file of this name arrived in the folder meanwhile; it was left as it is")
     try:
         os.link(part, dest)
     except FileExistsError as exc:
-        raise exists from exc
+        raise _exists(dest, part, "Another file of this name arrived in the folder meanwhile; it was left as it is") from exc
     except OSError:
         # A file system without hard links (FAT, exFAT, some shares): claim the name with an empty file of our own,
         # then move the part onto it.
         try:
             fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except FileExistsError as exc:
-            raise exists from exc
+            raise _exists(dest, part, "Another file of this name arrived in the folder meanwhile; it was left as it is") from exc
         os.close(fd)
         try:
             _when_free(lambda: os.replace(part, dest))  # win_io: exempt (a fresh model file of many GB: _when_free waits longer)
@@ -293,7 +312,7 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
     """fetch() while it holds the destination's claim."""
     part = part_path(dest)
     if dest.exists():
-        raise FetchError("exists", "A file of this name is already in the folder; it was left as it is")
+        raise _exists(dest, part, "A file of this name is already in the folder; it was left as it is")
     have = part.stat().st_size if part.is_file() else 0
     if have > size:
         part.unlink()

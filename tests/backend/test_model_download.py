@@ -370,6 +370,14 @@ class ModelDownloadTests(unittest.TestCase):
         task = self.finish()[ANIMA[0]]
         self.assertEqual((task["state"], task["code"]), ("failed", "exists"), task)
         self.assertEqual(self.dest(ANIMA[0]).read_bytes(), b"put there by hand")
+        # The complete, checked download stays beside it, and the dialog names it: name, folder, size.
+        part = Path(str(self.dest(ANIMA[0])) + PART)
+        self.assertEqual(part.stat().st_size, 300_000)
+        self.assertEqual(task["done_bytes"], 300_000)
+        self.assertTrue(task["reason"].endswith(f". anima-turbo-v1.1.safetensors{PART} (300 KB) stayed beside it in {self.models / 'diffusion_models'}"),
+                        task["reason"])
+        row = self.plan()["files"][ANIMA[0]]  # the engine lists the other file: by hand, and the failure stays on the row
+        self.assertEqual((row["state"], row["can"]), ("different", False))
 
     def test_an_interrupted_file_goes_on_from_its_part(self) -> None:
         data = self.hub.content[self.sources["models"][ANIMA[0]]["url"]]
@@ -780,6 +788,8 @@ class ModelFetchTests(unittest.TestCase):
                 self.run_fetch(dest)
         self.assertEqual(caught.exception.code, "exists")
         self.assertEqual(dest.read_bytes(), b"theirs")
+        self.assertTrue(caught.exception.part_kept)
+        self.assertIn(f"f.safetensors{PART} (200 KB) stayed beside it in {self.dir}", caught.exception.text)
 
     def test_a_rename_refused_for_a_moment_is_tried_again_on_windows(self) -> None:
         calls = []
