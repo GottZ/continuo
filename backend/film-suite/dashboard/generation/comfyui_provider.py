@@ -25,6 +25,7 @@ from typing import Any, Mapping
 
 from .contract import COMFY_ENRICHMENT_KEYS, GenerationRequest, StaticHealth
 from .bounded_download import DownloadDigest
+from . import comfy_endpoint
 from .comfyui_client import ComfyClientError
 from .job_store import InvalidRequestError, JobNotFoundError
 
@@ -500,13 +501,14 @@ async def publish_job_output(
     """
     from .publishing import DEFAULT_STAGING_ROOT, publish_ready_output
 
-    return await publish_ready_output(
-        job_store=job_store,
-        client=client,
-        manifest=manifest,
-        studio_job_id=studio_job_id,
-        staging_root=DEFAULT_STAGING_ROOT,
-    )
+    with comfy_endpoint.job_engine(job_store.engine_of(studio_job_id)):  # the output is on the engine that made it
+        return await publish_ready_output(
+            job_store=job_store,
+            client=client,
+            manifest=manifest,
+            studio_job_id=studio_job_id,
+            staging_root=DEFAULT_STAGING_ROOT,
+        )
 
 
 def _queue_prompt_ids(queue: Any, key: str) -> set[str]:
@@ -968,15 +970,17 @@ async def comfy_submit(
 
     if is_retry:
         # The original /prompt response was lost and the row never received an
-        # ID.  Correlate by exact extra_data, never by a second submit.
-        try:
-            queue = await client.queue()
-        except ComfyClientError:
-            queue = {}
-        try:
-            history = await client.recent_history(max_items=100)
-        except ComfyClientError:
-            history = {}
+        # ID.  Correlate by exact extra_data, never by a second submit, on the
+        # engine the original was posted to.
+        with comfy_endpoint.job_engine(job_store.engine_of(record.studio_job_id)):
+            try:
+                queue = await client.queue()
+            except ComfyClientError:
+                queue = {}
+            try:
+                history = await client.recent_history(max_items=100)
+            except ComfyClientError:
+                history = {}
         recovered = _correlate_prompt_id(queue, history, client_request_id)
         if recovered is not None:
             return job_store.update_provider_job(record.studio_job_id, recovered)
@@ -997,20 +1001,23 @@ async def comfy_submit(
             now=now,
         )
 
-    # Fresh row: submit exactly once.
+    # Fresh row: submit exactly once, to the address noted for it first (its polls, output and cancel go there too).
+    engine = await asyncio.to_thread(comfy_endpoint.engine_in_use)
+    job_store.keep_engine(record.studio_job_id, engine)
     try:
-        receipt = await client.submit(
-            compiled["graph"],
-            client_id=record.connection_id,
-            extra_data={
-                "studio": {
-                    "studio_job_id": record.studio_job_id,
-                    "client_request_id": client_request_id,
-                    "target_id": manifest["id"],
-                    "workflow_hash": workflow_hash,
-                }
-            },
-        )
+        with comfy_endpoint.job_engine(engine):
+            receipt = await client.submit(
+                compiled["graph"],
+                client_id=record.connection_id,
+                extra_data={
+                    "studio": {
+                        "studio_job_id": record.studio_job_id,
+                        "client_request_id": client_request_id,
+                        "target_id": manifest["id"],
+                        "workflow_hash": workflow_hash,
+                    }
+                },
+            )
     except ComfyClientError:
         # Response lost; the ledger row stays 'submitting' for correlation on
         # the next submit with the same client ID.  Never resubmit here.
@@ -1086,7 +1093,8 @@ async def comfy_poll(
             prompt_id = record.provider_job_id
             if prompt_id:
                 try:
-                    history = await client.history(prompt_id)
+                    with comfy_endpoint.job_engine(job_store.engine_of(studio_job_id)):
+                        history = await client.history(prompt_id)
                 except ComfyClientError:
                     return record
                 from .publishing import PublishingError, require_unique_output
@@ -1135,8 +1143,9 @@ async def comfy_poll(
         return record
 
     try:
-        history = await client.history(prompt_id)
-        queue = await client.queue()
+        with comfy_endpoint.job_engine(job_store.engine_of(studio_job_id)):  # the engine that took the prompt
+            history = await client.history(prompt_id)
+            queue = await client.queue()
     except ComfyClientError:
         return record
 
@@ -1215,7 +1224,8 @@ async def comfy_cancel(
                 or not record.provider_job_id
             ):
                 raise InvalidRequestError()
-            response = await client.cancel_prompt(record.provider_job_id)
+            with comfy_endpoint.job_engine(job_store.engine_of(studio_job_id)):
+                response = await client.cancel_prompt(record.provider_job_id)
             if not isinstance(response, Mapping) or response.get("cancelled") is not True:
                 raise InvalidRequestError()
             _clear_absence(studio_job_id)

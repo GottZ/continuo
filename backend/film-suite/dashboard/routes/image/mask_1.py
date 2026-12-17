@@ -16,7 +16,7 @@ def _load_mask_jobs_module() -> Any:
 
 
 _mask_jobs_module = _load_mask_jobs_module()
-_IMAGE_MASK_JOBS = _mask_jobs_module.MaskJobService(lambda: _comfy_client_module.ComfyUIClient(), _comfy_client_module.urlopen)
+_IMAGE_MASK_JOBS = _mask_jobs_module.MaskJobService(lambda: _comfy_client_module.ComfyUIClient(keep_address=True), _comfy_client_module.urlopen)
 _MASK_WAIT_MS_MAX = 20_000
 
 
@@ -125,7 +125,8 @@ def _load_geometry_jobs_module() -> Any:
 
 
 _geometry_jobs_module = _load_geometry_jobs_module()
-_IMAGE_GEOMETRY_JOBS = _geometry_jobs_module.make_service(_mask_jobs_module, lambda: _comfy_client_module.ComfyUIClient(), _comfy_client_module.urlopen)
+_IMAGE_GEOMETRY_JOBS = _geometry_jobs_module.make_service(_mask_jobs_module, lambda: _comfy_client_module.ComfyUIClient(keep_address=True),
+                                                           _comfy_client_module.urlopen)
 
 
 def _image_geometry_service() -> Any:

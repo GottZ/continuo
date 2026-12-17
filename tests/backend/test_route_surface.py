@@ -1132,7 +1132,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # One mark for every kept engine list: -1 image/model_files_1.py _image_engine_lists_origin; +4 _IMAGE_ENGINE_LISTS_FROM,
     # _image_engine_lists_from, _image_engine_lists_kept, _image_engine_lists_local. 2105 -> 2108.
     # An engine that does not answer: +1 image/model_files_1.py _image_engine_lists_drop. 2108 -> 2109.
-    assert len(declarations) == 2109
+    # A job stays with the engine that took it: +3, generation/lifecycle_1.py _comfy_job_engine and
+    # generation/video_line_engine_1.py _vq_tomb_engine, _vq_tomb_look. 2109 -> 2112.
+    assert len(declarations) == 2112
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1610,8 +1612,15 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # bodies changed _image_engine_lists_from, _image_live_model_files, _image_engine_model_lists, _image_model_missing
     # (the read that failed drops its own lists) and image/loras_1.py _image_live_loras. 2108 -> 2109;
     # eada983b.. -> d39bfa22..
+    # A job stays with the engine that took it (comfy_endpoint.job_engine): +3 generation/lifecycle_1.py _comfy_job_engine,
+    # generation/video_line_engine_1.py _vq_tomb_engine, _vq_tomb_look (the late-copy pass looks on each take's own
+    # engine); bodies changed _v4_deliver_ready, _v4_poll_route, _cancel_route, _v4_recover_lost_submit, the first
+    # _v4_submit_route (the address is noted before the prompt is posted), _h3x_release_after, _h3_collect_sidecar,
+    # _vq_tomb_pass, image/edit_1.py _edit_history_facts and image_edit_result, image/box_1.py _image_box_move,
+    # media/control_1.py _control_service; values changed image/mask_1.py _IMAGE_MASK_JOBS, _IMAGE_GEOMETRY_JOBS and
+    # image/box_1.py _IMAGE_BOX_FIND (one job's client keeps its address). 2109 -> 2112; d39bfa22.. -> 51a9f5db..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'd39bfa228196a58c322cf7e3b45a1bc9d01f947bf602424c37297eeaaa3f888c'
+        '51a9f5dbb62882857391240e12b8e38e67fe948d8771d0252c81e23823aee31b'
     )
 
 

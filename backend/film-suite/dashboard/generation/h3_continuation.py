@@ -467,13 +467,14 @@ def stage_pairs(facts_and_paths: list[tuple[Mapping[str, Any], str]], names: lis
 
 
 def release_staged(paths: list[str], *, opener: Callable[..., Any] | None = None) -> list[str]:
-    """Remove staged pairs through the node pack's own delete route (mp4 + sidecar, output-confined)."""
+    """Remove staged pairs through the node pack's own delete route (mp4 + sidecar, output-confined), on the engine
+    of the take whose release runs here (comfy_endpoint.job_engine), else on the address in use."""
     removed = []
     for path in paths:
         if type(path) is not str or not path.startswith(STAGED + "/") or ".." in path or not path.endswith(".mp4"):
             continue
         body = json.dumps({"path": path}).encode("utf-8")
-        request = urllib.request.Request(_endpoint.comfy_origin() + "/obvpm/h3/delete_take", data=body, method="POST",
+        request = urllib.request.Request(_endpoint.job_origin() + "/obvpm/h3/delete_take", data=body, method="POST",
                                          headers={"Content-Type": "application/json"})
         try:
             with (opener or _endpoint._opener.open)(request, timeout=30) as response:

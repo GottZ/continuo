@@ -189,6 +189,7 @@ class ImageProducerJobStore:
                         connection.execute("ROLLBACK")
                     raise
             self._ensure_time_columns(connection)
+            self._ensure_engine_column(connection)
         finally:
             connection.close()
         try:
@@ -219,6 +220,50 @@ class ImageProducerJobStore:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
             raise
+
+    # The address of the engine a job's attempt was posted to (comfy_endpoint.job_engine) lives in a plain column
+    # beside the envelope as well, so the envelope and its hashes stay byte-identical. A row written before the column
+    # existed reads NULL: its polls, result and cancel go to the address in use, as before.
+    _ENGINE_COLUMN = "engine"
+
+    @classmethod
+    def _ensure_engine_column(cls, connection: sqlite3.Connection) -> None:
+        if cls._ENGINE_COLUMN in {row[1] for row in connection.execute("PRAGMA table_info(image_producer_jobs)")}:
+            return
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            if cls._ENGINE_COLUMN not in {row[1] for row in connection.execute("PRAGMA table_info(image_producer_jobs)")}:
+                connection.execute(f"ALTER TABLE image_producer_jobs ADD COLUMN {cls._ENGINE_COLUMN} TEXT")
+            connection.execute("COMMIT")
+        except Exception:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+
+    def keep_engine(self, image_producer_job_id: str, origin: str | None) -> None:
+        """Note the address the job's attempt is posted to (None: no valid address; the address in use answers)."""
+        job_id = self._job_id(image_producer_job_id)
+        if origin is not None and (type(origin) is not str or not 0 < len(origin) <= 2048 or any(ord(ch) < 33 for ch in origin)):
+            raise ImageContractError("engine-origin-invalid")
+        connection = self._connect()
+        try:
+            if connection.execute(f"UPDATE image_producer_jobs SET {self._ENGINE_COLUMN} = ? WHERE image_producer_job_id = ?",
+                                  (origin, job_id)).rowcount != 1:
+                raise ImageJobNotFoundError("unknown-local-job")
+        finally:
+            connection.close()
+
+    def engine_of(self, image_producer_job_id: str) -> str | None:
+        """The address the job was posted to, or None (stored before addresses were kept, or not posted yet)."""
+        job_id = self._job_id(image_producer_job_id)
+        connection = self._connect()
+        try:
+            row = connection.execute(f"SELECT {self._ENGINE_COLUMN} FROM image_producer_jobs WHERE image_producer_job_id = ?",
+                                     (job_id,)).fetchone()
+        finally:
+            connection.close()
+        value = row[0] if row is not None else None
+        return value if type(value) is str and value else None
 
     def _now(self) -> float:
         value = float(self._clock()) if self._clock is not None else time.time()

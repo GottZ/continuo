@@ -554,9 +554,10 @@ async def _h3x_release_after(result: Any) -> None:
         staged = facts.get("staged")
         if not staged or "staged_released" in facts:
             return
-        await _h3x_release_paths(list(staged))
+        with _comfy_job_engine(studio_job_id):  # the staged copies are on the engine that ran the take
+            await _h3x_release_paths(list(staged))
         _h3m_module.merge_take_facts(root, studio_job_id, {"staged_released": True})
-    except (OSError, AttributeError, TypeError, ValueError):
+    except (OSError, AttributeError, TypeError, ValueError, sqlite3.Error):  # a ledger that cannot be read: a later poll
         return
 
 
@@ -580,11 +581,12 @@ async def _h3_collect_sidecar(row: Any, operation: Any, output_identity: Any) ->
     update: dict[str, Any]
     try:
         published = Path(_private_ops().saved_path_for_receipt(operation))
-        data = await _comfy_client_module.ComfyUIClient().view({
-            "filename": filename[:-4] + _h3_mctx_module.SIDECAR_SUFFIX,
-            "subfolder": str(output_identity.get("subfolder") or ""),
-            "type": "output",
-        })
+        with _comfy_job_engine(row.studio_job_id):  # the sidecar is beside the take, on the engine that made it
+            data = await _comfy_client_module.ComfyUIClient().view({
+                "filename": filename[:-4] + _h3_mctx_module.SIDECAR_SUFFIX,
+                "subfolder": str(output_identity.get("subfolder") or ""),
+                "type": "output",
+            })
         facts = _h3_mctx_module.take_facts(_h3_mctx_module.parse_header(data))
         if facts["self_id"] != getattr(row, "output_sha256", None) and facts["self_id"] != _h3_mctx_module.sha256_file(published):
             raise _h3_mctx_module.MctxError("the sidecar does not pair with the published take")

@@ -3,8 +3,9 @@
 A ready job only means ComfyUI finished.  The picture still sits in ComfyUI's
 temp output, which ComfyUI clears on its own.  This collector turns ``ready``
 into ``published``: it fetches the bytes through the pinned client (``/view``,
-loopback only), and hands them to the ingestor, which validates them against
-the job's own ledger facts and publishes them content-addressed.
+loopback only) from the engine the job was posted to (``job_engine``), and
+hands them to the ingestor, which validates them against the job's own ledger
+facts and publishes them content-addressed.
 
 The synchronous publication runs on one short-lived daemon thread per publication (lane w45-s21), so the request's
 event loop stays free; the thread holds the job's lock until it really ends.
@@ -21,7 +22,7 @@ import threading
 import time
 from typing import Any, Awaitable, Callable, Mapping
 
-from . import image_contract as contract
+from . import comfy_endpoint, image_contract as contract
 
 _LOCK_POLL_SECONDS = 0.01
 # Admission covers fetch bytes as well as the worker, across all collectors.
@@ -205,10 +206,13 @@ class ImageResultCollector:
             raise ImageCollectError("collect-descriptor-missing")
         reference = {key: descriptor[key] for key in ("filename", "subfolder", "type")}
         given = dict(descriptor)
+        engine_of = getattr(self.job_store, "engine_of", None)  # a ledger that keeps no addresses: the address in use
+        engine = engine_of(image_producer_job_id) if engine_of is not None else None  # the engine that made the picture
 
         async def fetch() -> bytes:
             try:
-                data = await self.fetch(reference)
+                with comfy_endpoint.job_engine(engine):
+                    data = await self.fetch(reference)
             except Exception as exc:  # noqa: BLE001 - transport is not ledger authority
                 if getattr(exc, "http_status", None) == 404:
                     # ComfyUI answered and no longer has the file (its temp

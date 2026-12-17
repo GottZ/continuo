@@ -9,6 +9,11 @@ All blocking stdlib HTTP, hashing, and file work runs through
 ``asyncio.to_thread`` so the FastAPI event loop stays responsive.
 ``submit`` exists for the generation path but is never called by static
 health methods.
+
+A job stays with the engine that took it: a client made for one job
+(``keep_address=True``) sends every request to the address in use when it
+was made, and a request made inside ``comfy_endpoint.job_engine`` goes to the
+engine its job was posted to.  Any other client follows the address in use.
 """
 
 from __future__ import annotations
@@ -26,7 +31,7 @@ from typing import Any, Mapping
 
 from .bounded_download import DownloadError, ExclusiveSink
 
-from .comfy_endpoint import DEFAULT_ORIGIN, comfy_origin, engine_graph, names_model_folders  # noqa: F401 - DEFAULT_ORIGIN stays exported
+from .comfy_endpoint import DEFAULT_ORIGIN, comfy_origin, engine_answered, engine_graph, job_origin, names_model_folders  # noqa: F401 - DEFAULT_ORIGIN stays exported
 import importlib.util as _idle_util
 import pathlib as _idle_path
 
@@ -100,16 +105,22 @@ def urlopen(request: urllib.request.Request, *, timeout: float | None = None) ->
 class ComfyUIClient:
     """Bounded REST client for the fixed local ComfyUI origin."""
 
-    def __init__(self, origin: str | None = None) -> None:
+    _kept: str | None = None
+
+    def __init__(self, origin: str | None = None, *, keep_address: bool = False) -> None:
         resolved = comfy_origin()
         if origin is not None and origin != resolved:
             raise ValueError(f"ComfyUI origin must be the configured address {resolved}")
+        if keep_address:  # one job's client (a mask, find or control job): its submit, polls and results go to one engine
+            self._kept = resolved
 
     @property
     def origin(self) -> str:
         """The configured address at THIS request (lane w41-settings item 1): a client kept for the process (the
-        image result collector, the producer coordinator) follows a saved address change without a restart."""
-        return comfy_origin()
+        image result collector, the producer coordinator) follows a saved address change without a restart. A
+        request made for a job inside ``comfy_endpoint.job_engine`` goes to the engine the job was posted to, and a
+        client made with ``keep_address`` keeps the address it was made with."""
+        return self._kept or job_origin()
 
     async def _request(
         self,
@@ -141,7 +152,8 @@ class ComfyUIClient:
         stream: bool = False,
         origin: str | None = None,
     ) -> Any:
-        url = (self.origin if origin is None else origin) + path
+        origin = self.origin if origin is None else origin
+        url = origin + path
         if query:
             encoded = urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
             url = f"{url}?{encoded}"
@@ -153,9 +165,10 @@ class ComfyUIClient:
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
             with urlopen(request, timeout=READ_TIMEOUT_SECONDS) as response:
-                if stream:
-                    return self._read_stream(response)
-                return self._read_json(response)
+                answer = self._read_stream(response) if stream else self._read_json(response)
+            if method == "GET":
+                engine_answered(origin)  # the engine is up: a failed system read kept for it ends (comfy_endpoint)
+            return answer
         except ComfyClientError:
             raise
         except urllib.error.HTTPError as exc:
