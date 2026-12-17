@@ -1061,6 +1061,7 @@ class ModelFetchTests(unittest.TestCase):
                     "https://huggingface.co/o/r" + pin + "../../other/r/resolve/main/f.safetensors", "https://huggingface.co/o/r" + pin + "./f.safetensors",
                     "https://huggingface.co/o/r" + pin + "sub/%2e%2e/f.safetensors", "https://huggingface.co/o/r" + pin + "sub/%2E/f.safetensors",
                     "https://huggingface.co/o/r" + pin + "sub//f.safetensors", "https://huggingface.co/../r" + pin + "f.safetensors",
+                    "https://huggingface.co/o/r" + pin + "x/%2e%2e%2fother/f.safetensors", "https://huggingface.co/o/r" + pin + "x/..%5cf.safetensors",
                     "https://huggingface.co/o/.." + pin + "f.safetensors"):
             with self.assertRaises(self.fetch.FetchError) as caught:
                 self.fetch.fetch(url, self.dir / "f.safetensors", len(self.data), hashlib.sha256(self.data).hexdigest(), base=self.dir,

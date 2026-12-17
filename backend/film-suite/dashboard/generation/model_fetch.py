@@ -70,11 +70,12 @@ def gb(count: int) -> str:
 
 
 def pinned(url: str) -> bool:
-    """A pinned Hugging Face address (``resolve/<40-hex commit>/...``) whose path has no empty, ``.`` or ``..`` part,
-    also percent-encoded (the server would resolve it to another file)."""
+    """A pinned Hugging Face address (``resolve/<40-hex commit>/...``) whose path has no empty, ``.`` or ``..`` part and
+    no encoded slash or backslash inside a part (the server would resolve it to another file)."""
     if not isinstance(url, str) or not PINNED.fullmatch(url):
         return False
-    return all(urllib.parse.unquote(part) not in ("", ".", "..") for part in urllib.parse.urlsplit(url).path.split("/")[1:])
+    parts = [urllib.parse.unquote(part) for part in urllib.parse.urlsplit(url).path.split("/")[1:]]
+    return all(part not in ("", ".", "..") and "/" not in part and "\\" not in part for part in parts)
 
 
 def shown(path: Path | str) -> str:
