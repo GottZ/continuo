@@ -232,7 +232,7 @@ def _dl_target(entry: dict[str, Any], engine_folders: dict[str, list[str]] | Non
 
 def _dl_why(entry: dict[str, Any], on: str | None, engine_folders: dict[str, list[str]] | None, address: str) -> tuple[str, str] | None:
     """Why Continuo cannot load this file into the engine, or None."""
-    if not entry.get("url") or not _dl_fetch.PINNED.fullmatch(str(entry["url"])):
+    if not entry.get("url") or not _dl_fetch.pinned(str(entry["url"])):
         return "no_source", "No pinned download address is on record for this file"
     if entry.get("gated"):
         return "gated", "Gated at Hugging Face: the file needs a sign-in and an accepted licence there"

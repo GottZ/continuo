@@ -63,6 +63,14 @@ def gb(count: int) -> str:
     return f"{count / 1e9:.1f} GB"
 
 
+def pinned(url: str) -> bool:
+    """A pinned Hugging Face address (``resolve/<40-hex commit>/...``) whose path has no empty, ``.`` or ``..`` part,
+    also percent-encoded (the server would resolve it to another file)."""
+    if not isinstance(url, str) or not PINNED.fullmatch(url):
+        return False
+    return all(urllib.parse.unquote(part) not in ("", ".", "..") for part in urllib.parse.urlsplit(url).path.split("/")[1:])
+
+
 def file_host_allowed(url: str) -> bool:
     """Hugging Face itself or one of its file hosts (*.hf.co), over https."""
     parts = urllib.parse.urlsplit(url)
@@ -255,7 +263,7 @@ def fetch(url: str, dest: Path, size: int, sha256: str, *, base: Path, stop: thr
     and ``dest`` are created. Returns False when the file is in place but its part's name stayed beside it. Raises
     FetchError with the fact, or Stopped. ``open_url`` replaces the network opener (tests).
     """
-    if not PINNED.fullmatch(url or ""):
+    if not pinned(url):
         raise FetchError("no_source", "No pinned download address is on record for this file")
     if not isinstance(size, int) or size <= 0 or not SHA256.fullmatch(sha256 or ""):
         raise FetchError("no_check", "No size and sha256 are on record, so the file could not be checked")

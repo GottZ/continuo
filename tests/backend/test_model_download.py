@@ -922,13 +922,21 @@ class ModelFetchTests(unittest.TestCase):
         self.assertFalse((self.dir / "elsewhere").exists())
 
     def test_only_a_pinned_hugging_face_address_is_fetched(self) -> None:
-        for url in ("https://huggingface.co/o/r/resolve/main/f.safetensors", "http://huggingface.co/o/r/resolve/" + "c" * 40 + "/f.safetensors",
-                    "https://example.com/o/r/resolve/" + "c" * 40 + "/f.safetensors"):
+        pin = "/resolve/" + "c" * 40 + "/"
+        for url in ("https://huggingface.co/o/r/resolve/main/f.safetensors", "http://huggingface.co/o/r" + pin + "f.safetensors",
+                    "https://example.com/o/r" + pin + "f.safetensors",
+                    # a ".", ".." or empty part, also percent-encoded: Hugging Face would answer with another file
+                    "https://huggingface.co/o/r" + pin + "../../other/r/resolve/main/f.safetensors", "https://huggingface.co/o/r" + pin + "./f.safetensors",
+                    "https://huggingface.co/o/r" + pin + "sub/%2e%2e/f.safetensors", "https://huggingface.co/o/r" + pin + "sub/%2E/f.safetensors",
+                    "https://huggingface.co/o/r" + pin + "sub//f.safetensors", "https://huggingface.co/../r" + pin + "f.safetensors",
+                    "https://huggingface.co/o/.." + pin + "f.safetensors"):
             with self.assertRaises(self.fetch.FetchError) as caught:
                 self.fetch.fetch(url, self.dir / "f.safetensors", len(self.data), hashlib.sha256(self.data).hexdigest(), base=self.dir,
                                  open_url=self.hub.open)
             self.assertEqual(caught.exception.code, "no_source")
+            self.assertFalse(self.fetch.pinned(url), url)
         self.assertEqual(self.hub.requests, [])
+        self.assertTrue(self.fetch.pinned("https://huggingface.co/o/r" + pin + "sub/f.v1..2.safetensors"))
 
 
 class ModelFetchNetworkTests(unittest.TestCase):
