@@ -34,6 +34,10 @@ except ImportError:  # Windows
 PART_SUFFIX = ".continuo-part"
 LOCK_SUFFIX = ".continuo-lock"
 LOCK_BYTE = 1 << 30  # Windows: the locked byte lies past the owner's process id, which stays readable
+# Windows drops the lock of a process that ended a moment later (about 5 ms measured after TerminateProcess): a claim
+# is tried this often before it counts as held by another download.
+CLAIM_TRIES = 20
+CLAIM_PAUSE_S = 0.05
 CHUNK_BYTES = 1 << 20
 SPARE_BYTES = 256 * 1024 * 1024  # free space kept beyond the file itself
 TIMEOUT_S = 60
@@ -135,8 +139,15 @@ def _claim(path: Path) -> int:
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             else:
-                os.lseek(fd, LOCK_BYTE, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                for attempt in range(CLAIM_TRIES):
+                    try:
+                        os.lseek(fd, LOCK_BYTE, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError:
+                        if attempt == CLAIM_TRIES - 1:
+                            raise
+                        time.sleep(CLAIM_PAUSE_S)
         except OSError as exc:
             os.close(fd)
             raise busy from exc

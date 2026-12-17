@@ -966,16 +966,17 @@ class ModelFetchTests(unittest.TestCase):
     def test_the_size_of_the_part_on_disk_is_checked_before_it_is_put_in_place(self) -> None:
         dest = self.dir / "f.safetensors"
         part = self.fetch.part_path(dest)
+        real_fsync = os.fsync
 
-        def another_writer(count: int) -> None:
-            if count == len(self.data):  # all bytes received and hashed; a writer that holds no claim adds more
-                with open(part, "ab") as other:
-                    other.write(b"x" * 4096)
+        def another_writer(fd: int) -> None:  # all bytes received, hashed and on disk; a writer that holds no claim adds more
+            real_fsync(fd)
+            with open(part, "ab") as other:
+                other.write(b"x" * 4096)
 
-        with self.assertRaises(self.fetch.FetchError) as caught:
-            self.run_fetch(dest, progress=another_writer)
+        with mock.patch.object(self.fetch.os, "fsync", another_writer), self.assertRaises(self.fetch.FetchError) as caught:
+            self.run_fetch(dest)
         self.assertEqual(caught.exception.code, "size")
-        self.assertIn(f"bytes, not the {len(self.data)} on record; it was removed", caught.exception.text)
+        self.assertIn(f"holds {len(self.data) + 4096} bytes, not the {len(self.data)} on record; it was removed", caught.exception.text)
         self.assertFalse(dest.exists())
         self.assertFalse(part.exists())
 
