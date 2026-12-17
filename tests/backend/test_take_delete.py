@@ -20,6 +20,7 @@ import os
 import shutil
 import struct
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -477,6 +478,71 @@ class TakeDeleteTests(unittest.TestCase):
             self.assertIs(self.api._timeline_enrich(ops, PROJECT_ID, self.timeline, reserved={"slots": ["s1"]}), ops)
         self.assertEqual(base.call_args_list, [mock.call(ops, PROJECT_ID, self.timeline, {"slots": ["s1"]}),
                                                mock.call(ops, PROJECT_ID, self.timeline, reserved={"slots": ["s1"]})])
+
+    def test_a_delete_that_finished_between_the_plan_and_the_move_answers_already_deleted(self) -> None:
+        # Another delete of the same take (another backend process on the same ledger) moved its files and recorded it
+        # after this call planned: the mark is read again before refusing, and the answer is that the take is deleted.
+        real_plan = self.api._take_delete_plan
+
+        def plan_then_other_delete(request):
+            answer = real_plan(request)
+            self.to_trash("harbour_0001.mp4", "harbour_0001.flux3.json")
+            self.api._take_removal_write(SCOPE, TAKE, ["harbour_0001.mp4", "harbour_0001.flux3.json"], [])
+            return answer
+
+        with mock.patch.object(self.api, "_take_delete_plan", side_effect=plan_then_other_delete):
+            answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertEqual((answer["ok"], answer["removed"], answer.get("already"), answer["trashed"]), (True, True, True, []), answer)
+        self.assertEqual(self.moved, [])
+
+    def test_a_second_delete_of_the_same_take_at_the_same_time_answers_already_deleted(self) -> None:
+        # The artist's Delete and Hermes' request for the same take at once. The second waits for the first, then finds
+        # the take recorded. Without that it would plan while the first still runs, find the file gone at the move and
+        # refuse with "The take's file changed": the events below let it try exactly that, and wait at most a second
+        # each when it cannot.
+        real_plan = self.api._take_delete_plan
+        second_planned, first_moved, second_answered = threading.Event(), threading.Event(), threading.Event()
+        plans: list[int] = []
+
+        def plan(request):
+            answer = real_plan(request)
+            plans.append(threading.get_ident())
+            if len(plans) == 2:
+                second_planned.set()
+                first_moved.wait(5)
+            return answer
+
+        def trash(path: Path) -> None:
+            if path.name == "harbour_0001.mp4":
+                second_planned.wait(1.0)  # the second delete plans before the first moves the file, if it can
+                self.fake_trash(path)
+                first_moved.set()
+            else:
+                second_answered.wait(1.0)  # the first records the take only after the second answered, if it can
+                self.fake_trash(path)
+
+        answers: dict[str, dict] = {}
+
+        def delete(name: str) -> None:
+            try:
+                answers[name] = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+            finally:
+                if name == "second":
+                    second_answered.set()
+
+        with mock.patch.object(self.api, "_take_delete_plan", side_effect=plan), mock.patch.object(self.api, "_take_trash", side_effect=trash):
+            first = threading.Thread(target=delete, args=("first",))
+            first.start()
+            while not plans and first.is_alive():
+                time.sleep(0.01)
+            second = threading.Thread(target=delete, args=("second",))
+            second.start()
+            first.join(30)
+            second.join(30)
+        self.assertEqual((answers["first"]["ok"], answers["first"]["trashed"]), (True, ["harbour_0001.mp4", "harbour_0001.flux3.json"]), answers)
+        self.assertEqual((answers["second"]["ok"], answers["second"].get("reason_code"), answers["second"].get("already")), (True, None, True), answers)
+        self.assertEqual(self.moved, ["harbour_0001.mp4", "harbour_0001.flux3.json"])
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [TAKE])
 
     def test_a_take_file_replaced_after_the_plan_is_never_moved(self) -> None:
         # The file under the take's name is replaced between the plan and the move (another program writes a new file of

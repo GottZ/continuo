@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -563,6 +564,28 @@ def _take_trash(path: Path) -> None:
     _os_trash.move_to_trash(path)
 
 
+_TAKE_DELETE_RUNNING: dict[str, list[Any]] = {}  # scope and take id -> [lock, deletes holding or waiting for it]
+_TAKE_DELETE_RUNNING_GUARD = threading.Lock()
+
+
+@contextlib.contextmanager
+def _take_delete_one_at_a_time(owner_scope: str, take_id: str) -> Any:
+    """One delete of a take at a time: a second one (the artist's and Hermes' at once, two windows) waits for the first
+    and then finds the take recorded, "already deleted", instead of a file that changed under it."""
+    key = owner_scope + "\n" + take_id
+    with _TAKE_DELETE_RUNNING_GUARD:
+        entry = _TAKE_DELETE_RUNNING.setdefault(key, [threading.Lock(), 0])
+        entry[1] += 1
+    try:
+        with entry[0]:
+            yield
+    finally:
+        with _TAKE_DELETE_RUNNING_GUARD:
+            entry[1] -= 1
+            if not entry[1]:
+                del _TAKE_DELETE_RUNNING[key]
+
+
 def _take_delete_still_planned(entry: dict[str, Any]) -> bool:
     """The file is the one the plan measured (the same file by device and number, size and modification time), right
     before it moves."""
@@ -581,12 +604,22 @@ async def takes_delete(request: TakeDeleteRequest) -> dict[str, Any]:
     if _film_caller() == "hermes":
         return _take_delete_refusal("artist_decision", "Only the artist deletes a take, in the page's confirmation.")
 
+    already = {"ok": True, "reason_code": None, "message": None, "owner_scope": request.owner_scope, "take_id": request.take_id,
+               "removed": True, "already": True, "trashed": [], "left": [], "notes": []}
+
     def work() -> dict[str, Any]:
+        with _take_delete_one_at_a_time(request.owner_scope, request.take_id):
+            return deleting()
+
+    def refused(code: str, message: str) -> dict[str, Any]:
+        # The mark is read again first: a delete of this take that finished meanwhile is the answer.
+        return dict(already) if _take_removed(request.take_id, request.owner_scope) else _take_delete_refusal(code, message)
+
+    def deleting() -> dict[str, Any]:
         plan = _take_delete_plan(request)
         if not plan.get("ok"):
             if plan.get("reason_code") == "take_removed":  # a repeated call: the first one already recorded it
-                return {"ok": True, "reason_code": None, "message": None, "owner_scope": request.owner_scope, "take_id": request.take_id,
-                        "removed": True, "trashed": [], "left": []}
+                return dict(already)
             return plan
         if plan["blocked"] is not None:
             return _take_delete_refusal(plan["blocked"]["reason_code"], plan["blocked"]["message"])
@@ -597,7 +630,7 @@ async def takes_delete(request: TakeDeleteRequest) -> dict[str, Any]:
             take_file = entry["role"] == "take"
             if not _take_delete_still_planned(entry):
                 if take_file:
-                    return _take_delete_refusal("file_changed", "The take's file changed after Continuo made it.")
+                    return refused("file_changed", "The take's file changed after Continuo made it.")
                 left.append({"name": entry["name"], "reason": "The file changed."})
                 continue
             try:
@@ -605,13 +638,13 @@ async def takes_delete(request: TakeDeleteRequest) -> dict[str, Any]:
             except FileNotFoundError:
                 if os.path.lexists(entry["path"]):  # something else was missing: the file is still here
                     if take_file:
-                        return _take_delete_refusal("not_moved", "The file could not be moved to the trash.")
+                        return refused("not_moved", "The file could not be moved to the trash.")
                     left.append({"name": entry["name"], "reason": "The file could not be moved to the trash."})
                     continue
             except _os_trash.TrashRefused as exc:
                 if os.path.lexists(entry["path"]):
                     if take_file:  # nothing has changed: the take stays as it was
-                        return _take_delete_refusal(exc.code, exc.message)
+                        return refused(exc.code, exc.message)
                     left.append({"name": entry["name"], "reason": exc.message})
                     continue
                 notes.append(f"{entry['name']}: {exc.message}")  # gone although the trash answered otherwise: said, not hidden

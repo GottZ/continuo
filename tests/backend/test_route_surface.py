@@ -1148,7 +1148,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # re imports), +6 (importlib.util, the os_trash load in three statements, _take_trash, _take_delete_still_planned).
     # 2171 -> 2167.
     # #41 (2102 -> 2109) and delete a take (2102 -> 2167) on one head: 2102 + 7 + 65 = 2174.
-    assert len(declarations) == 2174
+    # Delete a take, review of 2a3d07c: +4 generation/take_delete_1.py (the contextlib import, _TAKE_DELETE_RUNNING,
+    # _TAKE_DELETE_RUNNING_GUARD, _take_delete_one_at_a_time: one delete of a take at a time). 2174 -> 2178.
+    assert len(declarations) == 2178
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1637,8 +1639,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # #41 and delete a take on one head: d39bfa22.. / 245ffc07.. -> f1261a48..
     # Delete a take, review of 2a3d07c: body changed generation/take_delete_1.py _timeline_enrich (state=None, *rest,
     # **named, passed through). 2174 unchanged; f1261a48.. -> 73565a64..
+    # Then +4 there (one delete of a take at a time); body changed takes_delete (the mark read again before a refusal).
+    # 2174 -> 2178; 73565a64.. -> 2572afbb..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '73565a64c3776269a21ab91e964c349041f111c936edeae1f5344dc1d8e8709f'
+        '2572afbb72dc04530fc2717d86b8762869af30a91cc6435b3d0e28c4d5fc2857'
     )
 
 
