@@ -45,20 +45,27 @@ class EverywhereTests(unittest.TestCase):
             trash.move_to_trash(self.root / "nothing.mp4")
 
     def test_only_a_plain_file_moves(self) -> None:
-        folder = self.root / "folder"
-        folder.mkdir()
-        with self.assertRaises(trash.TrashRefused) as caught:
-            trash.move_to_trash(folder)
-        self.assertEqual(caught.exception.code, "not_a_file")
-        if hasattr(os, "symlink"):
-            (self.root / "real.mp4").write_bytes(b"x")
-            try:
-                os.symlink(self.root / "real.mp4", self.root / "link.mp4")
-            except OSError:
-                return
-            with self.assertRaises(trash.TrashRefused):
-                trash.move_to_trash(self.root / "link.mp4")
-            self.assertTrue((self.root / "real.mp4").exists())
+        # The movers are stand-ins that move nothing: with the check removed, a folder or a link reaches no real trash
+        # (the Recycle Bin, the home trash) and the test still fails.
+        mover = mock.Mock(return_value=None)
+        with mock.patch.object(trash, "_windows", mover), mock.patch.object(trash, "_macos", mover), mock.patch.object(trash, "_xdg", mover):
+            folder = self.root / "folder"
+            folder.mkdir()
+            with self.assertRaises(trash.TrashRefused) as caught:
+                trash.move_to_trash(folder)
+            self.assertEqual(caught.exception.code, "not_a_file")
+            if hasattr(os, "symlink"):
+                (self.root / "real.mp4").write_bytes(b"x")
+                try:
+                    os.symlink(self.root / "real.mp4", self.root / "link.mp4")
+                except OSError:  # no right to make links here (Windows without developer mode)
+                    pass
+                else:
+                    with self.assertRaises(trash.TrashRefused) as caught:
+                        trash.move_to_trash(self.root / "link.mp4")
+                    self.assertEqual(caught.exception.code, "not_a_file")
+                    self.assertTrue((self.root / "real.mp4").exists())
+        self.assertEqual(mover.call_count, 0)
 
     def test_a_trash_that_does_not_answer_in_time_is_refused(self) -> None:
         take = self.root / "take.mp4"
