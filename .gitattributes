@@ -221,3 +221,8 @@ tests/conftest.py text eol=lf
 tests/tiers.txt text eol=lf
 tests/known-failures.txt text eol=lf
 tests/backend/test_krea_create_earlier_pin.py text eol=lf
+# The ComfyUI address, the readiness answer and the music and voice clients: baseline-hashed LF bytes on every checkout.
+backend/film-suite/dashboard/generation/comfy_endpoint.py text eol=lf
+backend/film-suite/dashboard/generation/image_readiness.py text eol=lf
+backend/film-suite/dashboard/music_gen/runner.py text eol=lf
+backend/film-suite/dashboard/voice/runner.py text eol=lf
