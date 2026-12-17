@@ -468,6 +468,16 @@ class TakeDeleteTests(unittest.TestCase):
         with mock.patch.object(self.api, "_take_delete_base_timeline_enrich", side_effect=lambda ops, *a, **k: ops):
             self.assertEqual(self.api._timeline_enrich([{**swap[0], "ref": OTHER}], PROJECT_ID, self.timeline)[0]["ref"], OTHER)
 
+    def test_the_cut_check_passes_every_further_argument_through(self) -> None:
+        # 1.3.0's _timeline_enrich takes a fourth argument (reserved); the check in front of it passes on whatever comes.
+        ops = [{"op": "swap_take", "clip": "c1", "ref": OTHER}]
+        base = mock.Mock(side_effect=lambda ops, *a, **k: ops)
+        with mock.patch.object(self.api, "_take_delete_base_timeline_enrich", base):
+            self.assertIs(self.api._timeline_enrich(ops, PROJECT_ID, self.timeline, {"slots": ["s1"]}), ops)
+            self.assertIs(self.api._timeline_enrich(ops, PROJECT_ID, self.timeline, reserved={"slots": ["s1"]}), ops)
+        self.assertEqual(base.call_args_list, [mock.call(ops, PROJECT_ID, self.timeline, {"slots": ["s1"]}),
+                                               mock.call(ops, PROJECT_ID, self.timeline, reserved={"slots": ["s1"]})])
+
     def test_a_continuation_naming_the_file_by_path_counts_while_it_runs(self) -> None:
         self.ledger.rows[OTHER] = _row(OTHER, None, state="running", args={"source": {"path": str(self.take)}})
         self.assertEqual(self.plan()["blocked"]["reason_code"], "take_in_use")

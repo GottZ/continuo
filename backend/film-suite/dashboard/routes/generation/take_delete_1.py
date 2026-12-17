@@ -690,9 +690,10 @@ def _review_take_file(take: Any, project_id: str, roots: list[str]) -> Path:
 _take_delete_base_timeline_enrich = _timeline_enrich
 
 
-def _timeline_enrich(ops: list[dict[str, Any]], project_id: str, state: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def _timeline_enrich(ops: list[dict[str, Any]], project_id: str, state: dict[str, Any] | None = None, *rest: Any, **named: Any) -> list[dict[str, Any]]:
     """A deleted take is no longer selected at a place (Swap take) nor put into a cut, by hand or by Hermes (the same
-    route): it stays listed among a place's other takes as deleted. The one question asked is _take_removed."""
+    route): it stays listed among a place's other takes as deleted. The one question asked is _take_removed. Any further
+    argument of the wrapped function (1.3.0 adds ``reserved``) is passed through as it came."""
     scope = _take_scope_of(project_id)
     for index, op in enumerate(ops or ()):
         if not isinstance(op, dict):
@@ -704,4 +705,4 @@ def _timeline_enrich(ops: list[dict[str, Any]], project_id: str, state: dict[str
             error = studio_core.ProjectError("source_offline", f"ops[{index}]: {ref} is offline (deleted)")
             error.op_index = index
             raise error
-    return _take_delete_base_timeline_enrich(ops, project_id, state)
+    return _take_delete_base_timeline_enrich(ops, project_id, state, *rest, **named)

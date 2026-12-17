@@ -1635,8 +1635,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # The backend moves the files itself: body changed takes_delete, _take_delete_plan, TakeDeleteRequest and the header
     # comment block's neighbours. 2171 -> 2167; f6e4932a.. -> 245ffc07..
     # #41 and delete a take on one head: d39bfa22.. / 245ffc07.. -> f1261a48..
+    # Delete a take, review of 2a3d07c: body changed generation/take_delete_1.py _timeline_enrich (state=None, *rest,
+    # **named, passed through). 2174 unchanged; f1261a48.. -> 73565a64..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'f1261a48a7492ac6c3b9e707a45c3895f156babeec696e5dca7ec97a117b7d97'
+        '73565a64c3776269a21ab91e964c349041f111c936edeae1f5344dc1d8e8709f'
     )
 
 
