@@ -18,6 +18,13 @@ _DL_ID = r"^[a-z0-9][a-z0-9_.\-]{0,79}$"
 _DL_KEY = r"^[A-Za-z0-9_.\-]+(/[A-Za-z0-9_.\-]+){1,3}$"
 _DL_LOCK = _thread.allocate_lock()  # the state file and the one download line
 _DL_SAVE_EVERY_BYTES = 64 << 20  # a running file's count is written down this often (the page reads it live)
+# A file of workflows/model-sources.json goes only into a model folder, as a model file: its folder one of the kinds the
+# catalog knows or ComfyUI's checkpoints (the music workflows' files), its name 1 to 3 parts of letters, digits and
+# "._+-" (no "..", no trailing dot or space, no device name such as CON or NUL) ending in one of the catalog's model
+# suffixes. checks/model-sources.cjs holds the data file to the same rule.
+_DL_FOLDERS = frozenset(_model_catalog_module.FOLDER_KINDS) | {"checkpoints"}
+_DL_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,159}")
+_DL_DEVICES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{n}" for n in range(10)), *(f"LPT{n}" for n in range(10))})
 _dl_fetch = _load_h3_conditioning_module("model_fetch.py", "film_suite_model_fetch")
 import threading as _dl_threading  # noqa: E402 - the download line's thread and stop flag
 _DL_LINE: dict[str, Any] = {"thread": None, "waiting": [], "current": None, "stop": None, "done": {}, "unsaved": {}}
@@ -187,15 +194,25 @@ def _dl_same_folder(ours: Path, theirs: str) -> bool:
         return False
 
 
+def _dl_plain(entry: dict[str, Any]) -> tuple[str, list[str]]:
+    """(folder, name parts) of a file that is a plain model file in a model folder (see _DL_FOLDERS); else ValueError."""
+    folder, name = entry.get("folder"), entry.get("name")
+    if folder not in _DL_FOLDERS or not isinstance(name, str):
+        raise ValueError("model folder")
+    parts = name.split("/")
+    if not 1 <= len(parts) <= 3 or any(not _DL_SEGMENT.fullmatch(part) or part.endswith(".") or part.split(".")[0].upper() in _DL_DEVICES
+                                       for part in parts):
+        raise ValueError("model file name")
+    if Path(parts[-1]).suffix.lower() not in _model_catalog_module.MODEL_SUFFIXES:
+        raise ValueError("model file suffix")
+    return folder, parts
+
+
 def _dl_target(entry: dict[str, Any], engine_folders: dict[str, list[str]] | None, address: str) -> tuple[Path, Path]:
     """(the folder of the file's kind that this ComfyUI reads, the file's path in it, subfolder included). Only a folder
     on this computer that the engine names for that kind and that is there already: Continuo creates subfolders below
     it, never the folder itself nor the models folder. Raises _DlRefused with the fact."""
-    name = str(entry["name"])
-    parts = name.split("/")
-    if name.startswith("/") or "\\" in name or ":" in name or any(part in ("", ".", "..") for part in parts):
-        raise ValueError("model file name")
-    folder = entry["folder"]
+    folder, parts = _dl_plain(entry)
     roots = _model_folder_roots(_models_root(), folder)
     if engine_folders is None:
         raise _DlRefused("folders_unknown", "This ComfyUI does not name the folders it reads model files from")
@@ -230,7 +247,7 @@ def _dl_why(entry: dict[str, Any], on: str | None, engine_folders: dict[str, lis
     except ValueError as exc:
         if getattr(exc, "comfy_folder_setting", False):
             return "folder_invalid", str(exc)
-        return "no_source", "The file name on record is not a plain path in its folder"
+        return "name", "The folder and name on record are not a model file in a model folder"
     if _dl_fetch.long_path(dest).is_file():
         return "here_unlisted", f"It is on this computer in {dest.parent}; the engine does not list it"
     return None

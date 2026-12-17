@@ -1139,7 +1139,8 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # the engine's lists, the three routes with their request models). 2109 -> 2146.
     # Only into a folder the engine reads: -1 _dl_dest; +4 _dl_engine_folders, _DlRefused, _dl_same_folder, _dl_target.
     # 2146 -> 2149.
-    assert len(declarations) == 2149
+    # Plain model files only: +4 _DL_FOLDERS, _DL_SEGMENT, _DL_DEVICES, _dl_plain. 2149 -> 2153.
+    assert len(declarations) == 2153
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1622,8 +1623,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Only into a folder the engine reads (GET /internal/folder_paths): -1 _dl_dest, +4 _dl_engine_folders, _DlRefused,
     # _dl_same_folder, _dl_target; bodies changed _dl_why, _dl_one, _dl_answer, models_download_start. 2146 -> 2149;
     # 8411c0c5.. -> a582ed1c..
+    # Plain model files only: +4 _DL_FOLDERS, _DL_SEGMENT, _DL_DEVICES, _dl_plain; body changed _dl_target, _dl_why.
+    # 2149 -> 2153; a582ed1c.. -> 1564b70f..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'a582ed1cd8e27cd6f3354ea869c3cea55138e0503aa0f081b62f2028e0790d7b'
+        '1564b70f9f861a4a42258ee301a52401239c584494037b68857388fe5a1aef48'
     )
 
 

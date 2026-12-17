@@ -670,6 +670,37 @@ class ModelDownloadTests(unittest.TestCase):
         self.assertEqual(files[ANIMA[1]]["into"], str(self.models / "text_encoders"))
         self.assertEqual(files[KREA_EDIT_LORA]["into"], str(self.models / "loras" / "krea2"))
 
+    def test_a_folder_or_name_outside_a_model_folder_is_never_loaded(self) -> None:
+        # The engine names and has these folders, so only the rule on the data file's folder and name refuses them.
+        (self.models / "upscale_models").mkdir()
+        (self.models / "custom_nodes").mkdir()
+        self.engine.folders["custom_nodes"] = [str(self.models / "custom_nodes")]
+        bad = [("../custom_nodes", "evil.py"), ("C:/Windows", "x.safetensors"), ("custom_nodes", "evil.safetensors"),
+               ("upscale_models", "x.safetensors"), ("diffusion_models", "evil.py"), ("diffusion_models", "x.safetensors."),
+               ("diffusion_models", "x.safetensors "), ("diffusion_models", "CON"), ("diffusion_models", "con.safetensors"),
+               ("diffusion_models", "nul.x.safetensors"), ("diffusion_models", "krea2./x.safetensors"),
+               ("diffusion_models", "../../custom_nodes/x.safetensors"), ("diffusion_models", "a/b/c/x.safetensors"),
+               ("diffusion_models", "x"), ("diffusion_models", ".x.safetensors"), ("diffusion_models", "x\\y.safetensors")]
+        entry = self.sources["models"][ANIMA[0]]
+        for folder, name in bad:
+            with self.subTest(folder=folder, name=name):
+                entry.update(folder=folder, name=name)
+                self.api._MODEL_SOURCES_PATH.write_text(json.dumps(self.sources), encoding="utf-8")
+                row = self.plan()["files"][ANIMA[0]]
+                self.assertEqual((row["can"], row["why"]["code"]), (False, "name"), row)
+                self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [])
+                self.settle()
+                self.assertEqual(self.hub.requests, [])
+        self.assertEqual(sorted(p.name for p in self.models.rglob("*") if p.is_file()), ["qwen_image_vae.safetensors"])
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["model-sources.json", "models"])
+        for folder, name in [("loras", "krea2/x.sft"), ("diffusion_models", "x.gguf"), ("checkpoints", "x.safetensors"),
+                             ("text_encoders", "Model-1.2_b+c.SafeTensors")]:
+            with self.subTest(folder=folder, name=name):  # plain model files in model folders
+                entry.update(folder=folder, name=name)
+                self.api._MODEL_SOURCES_PATH.write_text(json.dumps(self.sources), encoding="utf-8")
+                (self.models / folder).mkdir(exist_ok=True)
+                self.assertTrue(self.plan()["files"][ANIMA[0]]["can"])
+
     def test_the_file_goes_into_the_folder_the_engine_reads_for_its_kind(self) -> None:
         # ComfyUI reads diffusion models from models/unet too: with only that folder there, the file goes there.
         (self.models / "diffusion_models").rmdir()
