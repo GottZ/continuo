@@ -6,7 +6,7 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "a3a080c206d49e54af5e93c4da4bc7ce3ccd508c0d891b60a95ba1f655204edc"
+      "sha256": "b37a2cbfad0ad8d7f6a92f0368c730216d5da53f75aa3e00fd000536411ac667"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
@@ -61,7 +61,7 @@
     "model_sources": {
       "repository_path": "workflows/model-sources.json",
       "live_path_relative_to_hermes_home": "plugins/film-suite/dashboard/workflows/model-sources.json",
-      "sha256": "328b84d2b17503067918002c58d3c20df98b3c9de92ce9e59289e87c6ec6cf77"
+      "sha256": "4810f3871618d61ec7b6987856852ae7df3672be78a9e9685cd0fdf877203990"
     },
     "skill_continuo": {
       "repository_path": "backend/film-suite/skills/continuo/SKILL.md",
@@ -540,8 +540,8 @@
       "repository_directory": "backend/film-suite/dashboard/generation",
       "files": {
         "__init__.py": "266b604d5450f5218de067728e8ae08c0ba4af688c2482e69c6e5bf0baa6eff4",
-        "audio_effects.py": "a1683a3681f5c88afbf9f7a6bd3ade9ed48136501b3b42ea1865d839a72cd60b",
-        "audio_stems.py": "e3b0438eb02a0f32fce3fd4b7a7dd17547235446f75922be9c1b68dbc0712d57",
+        "audio_effects.py": "d77ef19241fef6d28f7262cc504581c7101278730afdbddb8967d162c8a7c5e0",
+        "audio_stems.py": "85a3abf2a050022d73f2c7b8c1ece181561e9c8363f280c603c641ffbea39eee",
         "bounded_download.py": "31e0e95b57b9076347232c5125e63878612ab736d5230f8042975cf3298e5a32",
         "catalog_create_workflow_adapter.py": "40402078d03ddc0e06cb59ca0ded3d2dca2565d6666b19fe87efb459b2726c95",
         "comfy_endpoint.py": "a3913daa5c6da638c83199874e2ccd5461a300d27004f54e274d923ad406b0ae",
@@ -587,7 +587,7 @@
         "image_job_store.py": "ce7e9c5bc32e124615541948cfdf5a48d1be90656558419283651db7c8fb88a9",
         "image_mask_jobs.py": "dff22a93fdaffdb0be96b3abdbb7a0ef5a1579b7a751913b7bf1aabe02114b89",
         "image_material_read.py": "cc1ec9a590a7d0dca1bae3c1dfbff4c9c548203de1099c47cf875bd5719cd00b",
-        "image_readiness.py": "4d7dcf16baa4ed069a77b7978c51cc01a3fd2169728cee9f07efaad1d103b423",
+        "image_readiness.py": "a5a33d9e799625a99bbbbe2753c80dbe230d5bb7cc749a139129584dac7578a6",
         "image_upscale.py": "bb80310b8a479cc77bf3aa8b70cc51a65ebdad866a972817908b628d2bf2e9cf",
         "image_workflow_contract.py": "2a460cfd4378b293da2937f3344f7d7bad0d4c4be5cb835596b03a4d3457d64b",
         "image_workflow_run.py": "74726490c91d44c3764777089d159afad6c7eb4f386dea11719d0464a32135a9",
@@ -604,6 +604,7 @@
         "model_catalog.v1.json": "98353e2e36396a5ef3bdddeec8e3e45291eacce344aa920883f17164f8d578f9",
         "model_choice.py": "95d87d3bc01a9cc1c1ad311c1c6899a4d058b2210f831f21b2ca819b4cc581a0",
         "model_evidence.v1.json": "9014c602b2aa1b307ed03575f0da3c2e5f84cb66d6eb366f772e39a14e0bb799",
+        "node_packages.py": "d1d34aca976498fc525dab92a7f6622d41e66e445b77fe7bf7e6ef6d95c67d9b",
         "p_h3_image_edit_adapter.py": "1833c2e7436ae72a467e969d9f86ee911180c01d3941201bb731a49ef8236bac",
         "p_h3_image_workflow_adapter.py": "a725ca0c9ed793effa12dcc892933c766b32b080ed15dbb7709cdc3f79ca4a58",
         "paid/__init__.py": "d04f2b9694aa14fcf753cf46f6e82705dea7a004131a047ad9ffdefe9aebea91",
@@ -677,7 +678,7 @@
       "files": {
         "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "runner.py": "d47dcd37b6128563f4a2fffdcca4ae96226fd8168a8a28e86d16108847dd59b7",
-        "targets.py": "85a5d80ffd05915fa79ed622d2c4fd66b6fccc79b08dc6c197273763b3adba9a"
+        "targets.py": "527b87f57e3b813a3234130b64916ef5b79198a28c260b9bf1fb88e87b14f8a8"
       }
     },
     "planning": {
@@ -985,7 +986,7 @@
         "runner.py": "111bfc034a9d0f32850ce86a9732e77a4fdaf38370370cfb8afd9e8f7488e215",
         "store.py": "3726e7d2d0c60881342b5e1a722ee952a954dc252ed2c8d55c8b8feda5e15dbc",
         "takecut.py": "d2fc4a24ac69b5aabc03b828af7675906b7621f0616ec530d69d0ebba2118abd",
-        "targets.py": "780a5860f10d078b5836cdc3c5b12d377f52acef10b98ff6b0d0242b55c8ea4f"
+        "targets.py": "1eb91dc78649aac179dfbf75b98c30dac87852e5db4cf441b50d5dd380340f63"
       }
     }
   }
