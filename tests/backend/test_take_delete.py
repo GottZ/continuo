@@ -478,6 +478,55 @@ class TakeDeleteTests(unittest.TestCase):
         self.assertEqual(base.call_args_list, [mock.call(ops, PROJECT_ID, self.timeline, {"slots": ["s1"]}),
                                                mock.call(ops, PROJECT_ID, self.timeline, reserved={"slots": ["s1"]})])
 
+    def test_a_take_file_replaced_after_the_plan_is_never_moved(self) -> None:
+        # The file under the take's name is replaced between the plan and the move (another program writes a new file of
+        # the same size there): the check right before the move refuses, nothing moves, nothing is recorded.
+        real_plan = self.api._take_delete_plan
+
+        def plan_then_replace(request):
+            answer = real_plan(request)
+            fresh = self.output / "replacement.tmp"
+            fresh.write_bytes(b"other picture bytes!!!")
+            os.replace(fresh, self.take)
+            return answer
+
+        with mock.patch.object(self.api, "_take_delete_plan", side_effect=plan_then_replace):
+            answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertEqual((answer["ok"], answer["reason_code"]), (False, "file_changed"), answer)
+        self.assertEqual((self.moved, self.take.read_bytes()), ([], b"other picture bytes!!!"))
+        self.assertTrue((self.output / "harbour_0001.flux3.json").exists())
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
+
+    def test_a_trash_that_reports_not_found_while_the_take_file_is_there_changes_nothing(self) -> None:
+        # Something the trash needed was missing (FileNotFoundError), but the take file is still in its folder: refused,
+        # its companions stay, nothing is recorded.
+        def missing(path: Path) -> None:
+            raise FileNotFoundError(2, "No such file or directory", str(self.root / "Trash" / "files"))
+
+        with mock.patch.object(self.api, "_take_trash", side_effect=missing):
+            answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertEqual((answer["ok"], answer["reason_code"]), (False, "not_moved"), answer)
+        self.assertEqual((self.take.exists(), (self.output / "harbour_0001.flux3.json").exists()), (True, True))
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
+
+    def test_work_in_flight_that_cannot_be_read_refuses_instead_of_deleting_blind(self) -> None:
+        # The video line, or the ledger's takes still submitting, waiting or running (the ledger's other reads work).
+        real_ledger = self.api._take_delete_ledger
+
+        def ledger(where, params, keep, **named):
+            if "request_json" in named.get("fields", ()):
+                raise OSError("database is locked")
+            return real_ledger(where, params, keep, **named)
+
+        for broken, fails in (("_vq_read", OSError("database is locked")), ("_take_delete_ledger", ledger)):
+            with self.subTest(broken), mock.patch.object(self.api, broken, side_effect=fails):
+                plan = self.plan()
+                self.assertEqual((plan["blocked"]["reason_code"], plan["blocked"]["message"]), ("work_unreadable", "The takes in flight cannot be read."))
+                answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+                self.assertEqual((answer["ok"], answer["reason_code"]), (False, "work_unreadable"))
+        self.assertEqual((self.moved, self.take.exists()), ([], True))
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
+
     def test_a_continuation_naming_the_file_by_path_counts_while_it_runs(self) -> None:
         self.ledger.rows[OTHER] = _row(OTHER, None, state="running", args={"source": {"path": str(self.take)}})
         self.assertEqual(self.plan()["blocked"]["reason_code"], "take_in_use")
