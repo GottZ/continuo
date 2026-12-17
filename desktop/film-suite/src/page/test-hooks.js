@@ -293,3 +293,16 @@ __filmSuiteTestHooks.previzNormalClip = __pvNormalClip
 __filmSuiteTestHooks.previzEvaluate = __pvEvaluate
 __filmSuiteTestHooks.previzSampleTimes = __pvSampleTimes
 // page-live reaches it through the exported hooks (checks/page-live/previz-stage1.cjs reads them via the frame fake's import).
+// The one wrapper every page call goes through: a project refused as not open by a backend that started again is
+// opened again and the call sent once more (checks/project-reopen.cjs).
+import { onProjectReopenFailed as __reopenFailed, requestedProject as __reopenRequested, sentAgain as __reopenSentAgain, shownProjectOf as __reopenShown, withProjectReopen as __reopenWith } from "../shared/api/project-reopen.js";
+__filmSuiteTestHooks.withProjectReopen = __reopenWith
+__filmSuiteTestHooks.requestedProject = __reopenRequested
+__filmSuiteTestHooks.sentAgain = __reopenSentAgain
+__filmSuiteTestHooks.shownProjectOf = __reopenShown
+__filmSuiteTestHooks.onProjectReopenFailed = __reopenFailed
+// The refusal an Image edit shows and the bridge snapshot it reaches the agent in (checks/edit-refusal-text.cjs).
+import { editErrText as __editErrText } from "../image/module/parts/use-image-generative.js";
+import { imageBridgeSnapshot as __imageBridgeSnapshot } from "../image/bridge/image-bridge-schema.js";
+__filmSuiteTestHooks.editErrText = __editErrText
+__filmSuiteTestHooks.imageBridgeSnapshot = __imageBridgeSnapshot

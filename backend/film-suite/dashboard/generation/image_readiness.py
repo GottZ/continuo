@@ -24,6 +24,7 @@ from typing import Any
 
 from . import comfy_endpoint, comfyui_client, image_workflow_contract as workflow
 from . import image_workflow_run as run
+from . import node_packages
 
 SCHEMA = "studio.image-target-readiness/1"
 CACHE_SECONDS = 15.0
@@ -53,7 +54,9 @@ def _sentence(answer: Mapping[str, Any], shared: Any) -> str:
     engine = f"ComfyUI {version}" if version else "The image engine"
     parts = []
     if answer["missing_classes"]:
-        parts.append(f"{engine} has no node " + ", ".join(answer["missing_classes"]))
+        # The node package on record that brings a missing class, with its source and commit (node_packages.py).
+        parts.append(f"{engine} has no node " + ", ".join(answer["missing_classes"])
+                     + node_packages.missing_node_reason(answer["missing_classes"]))
     if answer["missing_files"]:
         parts.append(f"{engine} does not list " + ", ".join(answer["missing_files"]))
     for problem in answer["schema_problems"]:
