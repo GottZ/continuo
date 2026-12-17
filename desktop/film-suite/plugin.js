@@ -78572,11 +78572,25 @@ var sha256 = async (bytes) => {
   }
   return sha256Bytes(bytes);
 };
+var refusalOf = (text2) => {
+  const at2 = text2.indexOf("{");
+  if (at2 < 0) return null;
+  try {
+    const body2 = JSON.parse(text2.slice(at2));
+    const said = body2 && typeof body2.error === "object" && body2.error ? body2.error : body2;
+    return said && typeof said === "object" ? { code: typeof said.code === "string" ? said.code : "", message: typeof said.message === "string" ? said.message : "" } : null;
+  } catch {
+    return null;
+  }
+};
 var errText = (error, fallback) => {
   const raw = String(error && error.message || error || "");
+  const said = refusalOf(raw);
+  if (said && /unreachable/i.test(said.code)) return "Image engine off";
+  if (said && said.message) return said.message;
   if (/unreachable|ECONN|Failed to fetch/i.test(raw)) return "Image engine off";
-  const m = raw.match(/"message"\s*:\s*"([^"]{1,200})"/);
-  return (m ? m[1] : raw.replace(/^\d+:\s*/, "").slice(0, 200)) || fallback;
+  const body2 = /(?:^|\s)\d{3}:\s*([\s\S]*)$/.exec(raw);
+  return (body2 ? body2[1].slice(0, 200) : raw) || fallback;
 };
 var decodeRgba = (pngB64, w, h) => new Promise((resolve, reject) => {
   const img = new Image();
@@ -90234,6 +90248,9 @@ var IMAGE_BRIDGE_SPEC_KEYS = ["profile", "steps", "cfg", "sampler", "scheduler",
 var IMAGE_BRIDGE_NOTE_MS = 4500;
 var bridgeText = (value, max) => String(value == null ? "" : value).replace(/(^|[\s"'(=])(?:[A-Za-z]:[\\/]|\\\\|\/(?:Users|home|tmp|var|mnt)\/)\S*/g, "$1[path]").slice(0, max);
 var bridgeJobId = (value) => typeof value === "string" && IMAGE_BRIDGE_JOB_RE.test(value) ? value : null;
+var bridgeEditJob = (job) => job ? { ...job, text: bridgeText(job.text, 240) } : job;
+var bridgeGenerative = (generative) => ({ ...generative, job: bridgeEditJob(generative.job) });
+var bridgeOutpaint = (outpaint) => ({ ...outpaint, job: bridgeEditJob(outpaint.job), ..."accept_failed" in outpaint ? { accept_failed: bridgeText(outpaint.accept_failed, 240) } : {} });
 var bridgeSpec = (spec) => {
   if (!spec || typeof spec !== "object" || IMAGE_BRIDGE_SPEC_KEYS.some((key) => !(key in spec))) return null;
   return {
@@ -90316,7 +90333,7 @@ function imageBridgeSnapshot(live2) {
     },
     // Develop of the picture open in Edit: the Light, Color, Color Mixer, Grading, Tone Curve, Detail and Effects values. Omitted (not null) without
     // one, so a backend from before the field still accepts every other snapshot.
-    ...live2.develop ? { develop: { light: { ...live2.develop.light }, ...live2.develop.color ? { color: { ...live2.develop.color } } : {}, ...live2.develop.mixer ? { mixer: { ...live2.develop.mixer } } : {}, ...live2.develop.grading ? { grading: { ...live2.develop.grading } } : {}, ...live2.develop.curve ? { curve: { ...live2.develop.curve } } : {}, ...live2.develop.detail ? { detail: { ...live2.develop.detail } } : {}, ...live2.develop.effects ? { effects: { ...live2.develop.effects } } : {}, neutral: Boolean(live2.develop.neutral), ...live2.develop.before ? { before: true } : {}, ...live2.develop.clipping && (live2.develop.clipping.shadows || live2.develop.clipping.highlights) ? { clipping: { shadows: Boolean(live2.develop.clipping.shadows), highlights: Boolean(live2.develop.clipping.highlights) } } : {}, ...live2.develop.presets ? { presets: { names: live2.develop.presets.presets.map((x) => x.name), current: live2.develop.presets.current, copied: Boolean(live2.develop.presets.copied), ...live2.develop.presets.clipboard && live2.develop.presets.clipboard.length ? { clipboard: [...live2.develop.presets.clipboard] } : {}, ...live2.develop.presets.preview ? { preview: live2.develop.presets.preview } : {} } } : {}, ...live2.develop.white_balance ? { white_balance: { mode: live2.develop.white_balance.mode, picking: Boolean(live2.develop.white_balance.picking) } } : {}, ...live2.develop.off && live2.develop.off.length ? { off: [...live2.develop.off] } : {}, ...live2.develop.histogram ? { histogram: { mean: live2.develop.histogram.mean, shadows_clipped: live2.develop.histogram.shadows_clipped, highlights_clipped: live2.develop.histogram.highlights_clipped } } : {}, history: live2.develop.history, ...live2.develop.mode ? { mode: live2.develop.mode } : {}, ...live2.develop.masks && live2.develop.masks.length ? { masks: live2.develop.masks, mask_selected: live2.develop.mask_selected == null ? null : live2.develop.mask_selected, ...live2.develop.mask_component == null ? {} : { mask_component: live2.develop.mask_component }, ...typeof live2.develop.mask_pins === "boolean" ? { mask_pins: live2.develop.mask_pins } : {}, ...live2.develop.mask_overlay ? { mask_overlay: { ...live2.develop.mask_overlay } } : {} } : {}, ...live2.develop.generative ? { generative: live2.develop.generative } : {}, ...live2.develop.crop ? { crop: live2.develop.crop } : {}, ...live2.develop.outpaint ? { outpaint: live2.develop.outpaint } : {} } } : {},
+    ...live2.develop ? { develop: { light: { ...live2.develop.light }, ...live2.develop.color ? { color: { ...live2.develop.color } } : {}, ...live2.develop.mixer ? { mixer: { ...live2.develop.mixer } } : {}, ...live2.develop.grading ? { grading: { ...live2.develop.grading } } : {}, ...live2.develop.curve ? { curve: { ...live2.develop.curve } } : {}, ...live2.develop.detail ? { detail: { ...live2.develop.detail } } : {}, ...live2.develop.effects ? { effects: { ...live2.develop.effects } } : {}, neutral: Boolean(live2.develop.neutral), ...live2.develop.before ? { before: true } : {}, ...live2.develop.clipping && (live2.develop.clipping.shadows || live2.develop.clipping.highlights) ? { clipping: { shadows: Boolean(live2.develop.clipping.shadows), highlights: Boolean(live2.develop.clipping.highlights) } } : {}, ...live2.develop.presets ? { presets: { names: live2.develop.presets.presets.map((x) => x.name), current: live2.develop.presets.current, copied: Boolean(live2.develop.presets.copied), ...live2.develop.presets.clipboard && live2.develop.presets.clipboard.length ? { clipboard: [...live2.develop.presets.clipboard] } : {}, ...live2.develop.presets.preview ? { preview: live2.develop.presets.preview } : {} } } : {}, ...live2.develop.white_balance ? { white_balance: { mode: live2.develop.white_balance.mode, picking: Boolean(live2.develop.white_balance.picking) } } : {}, ...live2.develop.off && live2.develop.off.length ? { off: [...live2.develop.off] } : {}, ...live2.develop.histogram ? { histogram: { mean: live2.develop.histogram.mean, shadows_clipped: live2.develop.histogram.shadows_clipped, highlights_clipped: live2.develop.histogram.highlights_clipped } } : {}, history: live2.develop.history, ...live2.develop.mode ? { mode: live2.develop.mode } : {}, ...live2.develop.masks && live2.develop.masks.length ? { masks: live2.develop.masks, mask_selected: live2.develop.mask_selected == null ? null : live2.develop.mask_selected, ...live2.develop.mask_component == null ? {} : { mask_component: live2.develop.mask_component }, ...typeof live2.develop.mask_pins === "boolean" ? { mask_pins: live2.develop.mask_pins } : {}, ...live2.develop.mask_overlay ? { mask_overlay: { ...live2.develop.mask_overlay } } : {} } : {}, ...live2.develop.generative ? { generative: bridgeGenerative(live2.develop.generative) } : {}, ...live2.develop.crop ? { crop: live2.develop.crop } : {}, ...live2.develop.outpaint ? { outpaint: bridgeOutpaint(live2.develop.outpaint) } : {} } } : {},
     // The canvas view (zoom, visible part 0..1, full view); omitted without a picture on the canvas.
     ...live2.canvas ? { canvas: live2.canvas } : {},
     // Lane panel: seed mode and size of the Generate controls; omitted without the panel (older backends accept the rest).
@@ -135922,6 +135939,8 @@ __filmSuiteTestHooks.requestedProject = requestedProject;
 __filmSuiteTestHooks.sentAgain = sentAgain;
 __filmSuiteTestHooks.shownProjectOf = shownProjectOf;
 __filmSuiteTestHooks.onProjectReopenFailed = onProjectReopenFailed;
+__filmSuiteTestHooks.editErrText = errText;
+__filmSuiteTestHooks.imageBridgeSnapshot = imageBridgeSnapshot;
 export {
   __filmSuiteTestHooks,
   runtime_default as default
