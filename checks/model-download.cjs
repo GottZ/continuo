@@ -168,6 +168,16 @@ void runSuite('model-download', async check => {
       assert.deepEqual(m.errors, [])
     } finally { await m.close() }
   })
+  await check('while a kept part is read back for its sha256 the row says so, with the bytes read', async () => {
+    const m = await opened({ tasks: { [MAIN]: { state: 'running', bytes: FILES[MAIN].bytes, done_bytes: 0, checking_bytes: 1_050_000_000, family: 'first-picture', how: 'here' } } })
+    try {
+      await (await unavailableRow(m)).click()
+      const main = m.page.locator(`[data-testid="fim-dl-file"][data-key="${MAIN}"]`)
+      await main.waitFor()
+      assert.equal((await main.getByTestId('fim-dl-file-state').innerText()).trim(), 'Checking what is on disk · 1.1 of 4.2 GB')
+      assert.deepEqual(m.errors, [])
+    } finally { await m.close() }
+  })
   await check('a reload finds the running download, and when the files arrive the model can be picked', async () => {
     const running = { state: 'running', bytes: FILES[MAIN].bytes, done_bytes: 0, family: 'first-picture', how: 'here' }
     const m = await opened({ tasks: { [MAIN]: running, [ENC]: { ...running, state: 'waiting', bytes: FILES[ENC].bytes } } })

@@ -27,7 +27,7 @@ _DL_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,159}")
 _DL_DEVICES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{n}" for n in range(10)), *(f"LPT{n}" for n in range(10))})
 _dl_fetch = _load_h3_conditioning_module("model_fetch.py", "film_suite_model_fetch")
 import threading as _dl_threading  # noqa: E402 - the download line's thread and stop flag
-_DL_LINE: dict[str, Any] = {"thread": None, "waiting": [], "current": None, "stop": None, "done": {}, "unsaved": {}}
+_DL_LINE: dict[str, Any] = {"thread": None, "waiting": [], "current": None, "stop": None, "done": {}, "checking": {}, "unsaved": {}}
 
 
 def _model_download_state_path() -> Path:
@@ -94,6 +94,8 @@ def _dl_tasks(engine_key: str) -> dict[str, Any]:
             task = tasks.get(current[1])
             if task is not None and task.get("state") == "running":
                 task["done_bytes"] = _DL_LINE["done"].get(current[1], task.get("done_bytes", 0))
+                if current[1] in _DL_LINE["checking"]:  # a kept part is read back for its sha256: the bytes read so far
+                    task["checking_bytes"] = _DL_LINE["checking"][current[1]]
         for key, task in tasks.items():
             if task.get("state") in ("waiting", "running") and key not in carried:
                 part = _dl_fetch.part_path(_dl_fetch.long_path(task["dest"])) if isinstance(task.get("dest"), str) else None
@@ -271,7 +273,11 @@ def _dl_one(engine_key: str, key: str, job: dict[str, Any], stop: Any) -> None:
         _dl_put(engine_key, key, task)
     saved = [0]
 
+    def checking(count: int) -> None:
+        _DL_LINE["checking"][key] = count
+
     def progress(count: int) -> None:
+        _DL_LINE["checking"].pop(key, None)
         _DL_LINE["done"][key] = count
         if count - saved[0] >= _DL_SAVE_EVERY_BYTES:
             saved[0] = count
@@ -281,7 +287,8 @@ def _dl_one(engine_key: str, key: str, job: dict[str, Any], stop: Any) -> None:
     dest = _dl_fetch.long_path(job["dest"])
     result: dict[str, Any]
     try:
-        clean = _dl_fetch.fetch(job["url"], dest, job["bytes"], job["sha256"], base=Path(job["base"]), stop=stop, progress=progress)
+        clean = _dl_fetch.fetch(job["url"], dest, job["bytes"], job["sha256"], base=Path(job["base"]), stop=stop, progress=progress,
+                                checking=checking)
         result = {"state": "done", "done_bytes": job["bytes"], "checked": "sha256"}
         if not clean:  # Windows: another program held the part's name open; the file itself is in place
             result["leftover"] = dest.name + _dl_fetch.PART_SUFFIX
@@ -322,6 +329,7 @@ def _dl_line() -> None:
             finally:
                 with _DL_LOCK:
                     _DL_LINE.update(current=None, stop=None)
+                    _DL_LINE["checking"].pop(key, None)
     finally:
         with _DL_LOCK:
             if _DL_LINE["thread"] is me:

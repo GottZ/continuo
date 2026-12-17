@@ -73548,7 +73548,9 @@ function ModelDownloadButton({ info, familyLabel, onOpen }) {
 function modelDlFileState(file) {
   const task = file.task;
   if (task && task.state === "waiting") return "Waiting";
-  if (task && task.state === "running") return modelDlOf(task.done_bytes, file.bytes);
+  if (task && task.state === "running") {
+    return task.checking_bytes != null ? `Checking what is on disk · ${modelDlOf(task.checking_bytes, file.bytes)}` : modelDlOf(task.done_bytes, file.bytes);
+  }
   if (task && task.state === "failed") return `Failed · ${task.reason || "The download failed"}`;
   if (task && task.state === "stopped") return `Stopped · ${modelDlOf(task.done_bytes, file.bytes)} on disk`;
   if (!file.can) return file.why.text;

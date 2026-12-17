@@ -287,12 +287,14 @@ def _subfolders(base: Path, folder: Path) -> None:
 
 
 def fetch(url: str, dest: Path, size: int, sha256: str, *, base: Path, stop: threading.Event | None = None,
-          progress: Callable[[int], None] | None = None, open_url: Callable | None = None) -> bool:
+          progress: Callable[[int], None] | None = None, checking: Callable[[int], None] | None = None,
+          open_url: Callable | None = None) -> bool:
     """Download ``url`` to ``dest``: resumed from its part, checked by size and sha256, put in place without replacing.
 
     ``base`` is the folder ComfyUI reads this kind of file from; it must be there, and only the subfolders between it
-    and ``dest`` are created. Returns False when the file is in place but its part's name stayed beside it. Raises
-    FetchError with the fact, or Stopped. ``open_url`` replaces the network opener (tests).
+    and ``dest`` are created. ``progress`` gets the bytes of the part, ``checking`` the bytes of a kept part read back for
+    its sha256 so far. Returns False when the file is in place but its part's name stayed beside it. Raises FetchError
+    with the fact, or Stopped. ``open_url`` replaces the network opener (tests).
     """
     if not pinned(url):
         raise FetchError("no_source", "No pinned download address is on record for this file")
@@ -302,13 +304,13 @@ def fetch(url: str, dest: Path, size: int, sha256: str, *, base: Path, stop: thr
     _subfolders(long_path(base), dest.parent)
     claim = _claim(lock_path(dest))
     try:
-        return _fetch_claimed(url, dest, size, sha256, stop, progress, open_url)
+        return _fetch_claimed(url, dest, size, sha256, stop, progress, checking, open_url)
     finally:
         _release(claim, lock_path(dest))
 
 
 def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading.Event | None,
-                   progress: Callable[[int], None] | None, open_url: Callable | None) -> bool:
+                   progress: Callable[[int], None] | None, checking: Callable[[int], None] | None, open_url: Callable | None) -> bool:
     """fetch() while it holds the destination's claim."""
     part = part_path(dest)
     if dest.exists():
@@ -322,11 +324,15 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
         raise FetchError("disk_space", f"The disk has {gb(free)} free; this file needs {gb(size - have)} more", part_kept=bool(have))
     digest = hashlib.sha256()
     if have:
+        read_back = 0
         with part.open("rb") as handle:
             for block in iter(lambda: handle.read(CHUNK_BYTES), b""):
                 if stop is not None and stop.is_set():
                     raise Stopped()  # reading back a part of many GB takes a while; Stop holds here too
                 digest.update(block)
+                read_back += len(block)
+                if checking:
+                    checking(read_back)
     if progress:
         progress(have)
     # At most two requests: a 206 whose Content-Range does not start at the part's size starts the part over cleanly

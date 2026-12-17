@@ -426,6 +426,29 @@ class ModelDownloadTests(unittest.TestCase):
         self.assertEqual(self.finish()[ANIMA[0]]["state"], "done")
         self.assertEqual(self.hub.requests[-1]["range"], f"bytes={kept}-")
 
+    def test_while_a_kept_part_is_read_back_the_bytes_read_so_far_are_reported(self) -> None:
+        data = self.hub.content[self.sources["models"][ANIMA[0]]["url"]]
+        Path(str(self.dest(ANIMA[0])) + PART).write_bytes(data[:200_000])
+        real, seen, go = self.api._dl_fetch.fetch, threading.Event(), threading.Event()
+
+        def held(*args, checking=None, **kwargs):
+            def hold(count):
+                checking(count)
+                if count == 65536:
+                    seen.set()
+                    go.wait(10)
+            return real(*args, checking=hold, **kwargs)
+
+        with mock.patch.object(self.api._dl_fetch, "fetch", held), mock.patch.object(self.api._dl_fetch, "CHUNK_BYTES", 65536):
+            self.start("anima", [ANIMA[0]])
+            self.assertTrue(seen.wait(10))
+            running = self.call("GET", "/models/download").json()["tasks"][ANIMA[0]]
+            go.set()
+            task = self.finish()[ANIMA[0]]
+        self.assertEqual((running["state"], running["checking_bytes"], running["done_bytes"]), ("running", 65536, 0), running)
+        self.assertEqual(task["state"], "done")
+        self.assertNotIn("checking_bytes", task)
+
     def test_a_waiting_file_leaves_the_line_on_stop(self) -> None:
         self.hub.hold_after = 65536
         self.start("anima", ANIMA[:2])
@@ -840,6 +863,16 @@ class ModelFetchTests(unittest.TestCase):
         self.assertTrue(clean)
         self.assertEqual(dest.read_bytes(), self.data)
         self.assertFalse(self.fetch.part_path(dest).exists())
+
+    def test_the_bytes_read_back_are_reported_while_a_part_is_checked(self) -> None:
+        dest = self.dir / "f.safetensors"
+        self.fetch.part_path(dest).write_bytes(self.data[:150_000])
+        read_back, progress = [], []
+        with mock.patch.object(self.fetch, "CHUNK_BYTES", 65536):
+            self.assertTrue(self.run_fetch(dest, checking=read_back.append, progress=progress.append))
+        self.assertEqual(read_back, [65536, 131072, 150_000])
+        self.assertEqual(progress[0], 150_000)
+        self.assertEqual(dest.read_bytes(), self.data)
 
     def test_stop_holds_while_a_part_is_read_back(self) -> None:
         dest = self.dir / "f.safetensors"
