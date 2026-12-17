@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import tempfile
 import time
 import unittest
@@ -199,6 +200,28 @@ class TakeDeleteTests(unittest.TestCase):
         self.assertEqual(plan["used"]["cuts"], [])
         self.assertEqual(sorted(os.listdir(self.output)), before)
         self.assertFalse((self.ledger.path.parent / "take-removals").exists())
+
+    def test_another_takes_recipe_and_continuation_data_under_the_companion_names_are_never_offered_or_moved(self) -> None:
+        mctx = self.api._h3_mctx_module
+        context = mctx.sidecar_path(self.take)
+
+        def write_context(self_id: str) -> None:
+            header = json.dumps({"__metadata__": {"format": mctx.FORMAT, "self_id": self_id}}).encode("utf-8")
+            context.write_bytes(struct.pack("<Q", len(header)) + header)
+
+        # The take's own companions are offered (the recipe names its job id, the context pairs with its bytes) ...
+        write_context(hashlib.sha256(self.take.read_bytes()).hexdigest())
+        self.assertEqual([f["role"] for f in self.plan()["files"]], ["take", "recipe", "context"])
+        # ... another take's are not, under the same names next to the take file.
+        recipe = self.output / "harbour_0001.flux3.json"
+        recipe.write_text(json.dumps({"schema": "studio.recipe/1", "job_id": OTHER}), encoding="utf-8")
+        write_context(hashlib.sha256(b"another take's picture bytes").hexdigest())
+        plan = self.plan()
+        self.assertIsNone(plan["blocked"])
+        self.assertEqual([(f["name"], f["role"]) for f in plan["files"]], [("harbour_0001.mp4", "take")])
+        answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertEqual((answer["ok"], answer["trashed"], self.moved), (True, ["harbour_0001.mp4"], ["harbour_0001.mp4"]), answer)
+        self.assertEqual((json.loads(recipe.read_text(encoding="utf-8"))["job_id"], context.exists()), (OTHER, True))
 
     def test_delete_moves_the_take_file_first_then_its_recipe_then_records_it(self) -> None:
         answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
