@@ -14,6 +14,13 @@ def _comfy_job_engine(studio_job_id: str) -> Any:
     return _comfy_endpoint_module.job_engine(_comfy_store().engine_of(studio_job_id))
 
 
+def _engine_gone_cause(engine: Any) -> str:
+    """Why a cancel ended a take here: the engine it was sent to is not the address in use and does not answer
+    (comfy_endpoint.engine_gone), so the take is cancelled on the ledger only and the video line goes on."""
+    return (f"The engine this take was sent to (ComfyUI at {_comfy_endpoint_module.label_of(engine)}) does not answer and"
+            " is not the address in use; the take was cancelled here, not on that engine.")
+
+
 async def _v4_deliver_ready(row: Any, operation: Any, output_identity: Any, provider: str) -> Any:
     if provider == GMI_PROVIDER_ID and not _gmi_module.is_allowed_download_url(output_identity):
         raise ValueError("generation output host is not allowed")
@@ -362,7 +369,10 @@ async def _cancel_route(request: CancelRequest) -> dict[str, Any]:
                 client=_comfy_client_module.ComfyUIClient(),
                 studio_job_id=studio_job_id,
             )
-            return _receipt_from_job(record)
+            receipt = _receipt_from_job(record)
+            if record.state == "cancelled" and record.reason_code == "unreachable":  # ended here: its engine is gone
+                receipt["reason_text"] = _engine_gone_cause(_comfy_store().engine_of(studio_job_id))
+            return receipt
         except Exception as exc:
             return _comfy_error(exc, "Comfy cancellation failed")
     if getattr(looked_up, "row_contract", None) != 4:
@@ -397,10 +407,22 @@ async def _cancel_route(request: CancelRequest) -> dict[str, Any]:
             return _receipt_from_job(row, operation=operation)
         if not row.provider_job_id:
             return _receipt_from_job(row)
-        with _comfy_job_engine(row.studio_job_id):
+        with _comfy_job_engine(row.studio_job_id) as engine:
             outcome = await _comfy_provider_module.comfy_cancel_v4(
                 client=_comfy_client_module.ComfyUIClient(), provider_job_id=row.provider_job_id
             )
+        if _v4_outcome_kind(outcome) == "transport_error" and await asyncio.to_thread(_comfy_endpoint_module.engine_gone, engine):
+            # The engine that took the take is not the address in use and does not answer: the take ends here
+            # (cancelled, unreachable) and frees the video line; that engine is not reached.
+            row = _comfy_store().transition_scoped(
+                studio_job_id=row.studio_job_id,
+                expected_project_id=row.project_id,
+                allowed_from=(row.state,),
+                new_status="cancelled",
+                reason_code="unreachable",
+            )
+            ops.release_terminal_without_output(operation, "cancelled")
+            return {**_receipt_from_job(row), "reason_text": _engine_gone_cause(engine)}
         if _v4_outcome_kind(outcome) != "accepted":
             return _v4_error(_v4_status_reason(outcome, "unreachable"), prefix="Comfy cancellation failed")
         row = _comfy_store().transition_scoped(

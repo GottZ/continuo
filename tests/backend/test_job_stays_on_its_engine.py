@@ -54,7 +54,8 @@ def _module(name: str):
 
 class _Engine:
     """A stand-in ComfyUI that keeps every request (method, path) and every prompt posted to it. Its prompts stand as
-    ``state`` says (queued, running, done); a done prompt has ``outputs``. ``on_request`` runs before each answer."""
+    ``state`` says (queued, running, done); a done prompt has ``outputs``. ``on_request`` runs before each answer; a
+    ``broken`` one answers every request with HTTP 500 (it is there, but fails)."""
 
     def __init__(self, name: str, system: str = "linux", port: int = 0) -> None:
         self.name, self.system = name, system
@@ -65,6 +66,7 @@ class _Engine:
         self.object_info: dict = {}
         self.on_request = None
         self.drop_prompt_answer = False
+        self.broken = False
         engine = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -85,6 +87,8 @@ class _Engine:
                 engine.requests.append(("GET", self.path))
                 if engine.on_request is not None:
                     engine.on_request("GET", self.path)
+                if engine.broken:
+                    return self._json({}, 500)
                 path, _, _query = self.path.partition("?")
                 if path == "/system_stats":
                     if engine.system == HTTP_500:
@@ -111,6 +115,8 @@ class _Engine:
                 engine.requests.append(("POST", self.path))
                 if engine.on_request is not None:
                     engine.on_request("POST", self.path)
+                if engine.broken:
+                    return self._json({}, 500)
                 if self.path == "/prompt":
                     pid = f"{engine.name}-{len(engine.prompts) + 1}"
                     engine.prompts[pid] = json.loads(body)
@@ -527,6 +533,120 @@ def test_a_ledger_from_before_gets_the_address_column_and_its_rows_read_none(tmp
 
 
 # ------------------------------------------------------------------------------------------------------- RIFE
+
+# ------------------------------------------------------------------------- a job whose engine is gone (review #56)
+# A job's engine that is not the address in use and does not answer at all: a cancel ends the job here. An engine that
+# answers (an HTTP error is an answer) and the engine of the address in use are not gone: the job waits as before.
+
+def test_only_an_engine_that_is_not_in_use_and_gives_no_answer_is_gone(engines, monkeypatch):
+    endpoint = _module("comfy_endpoint")
+    a, b, c, d = engines("a"), engines("b"), engines("c"), engines("d")
+    c.broken = True
+    monkeypatch.setattr(endpoint._STATE, "blocked", endpoint._STATE.blocked | {d.origin})
+    assert endpoint.engine_gone(d.origin) and d.paths() == []  # an address this process never asks: not asked
+    e = engines("e")
+    monkeypatch.setenv(endpoint.NO_PROBE_ENV, "1")
+    monkeypatch.setattr(endpoint, "LOCAL_CANDIDATES", (e.origin,))
+    assert endpoint.engine_gone(e.origin) and e.paths() == []  # a local port the test session never asks
+    assert not endpoint.engine_gone(a.origin)  # the address in use
+    assert not endpoint.engine_gone(b.origin)  # answers
+    assert not endpoint.engine_gone(c.origin)  # answers with HTTP 500
+    assert not endpoint.engine_gone(None) and not endpoint.engine_gone("not an address")
+    b.close()
+    assert endpoint.engine_gone(b.origin)
+    a.close()
+    assert not endpoint.engine_gone(a.origin)  # gone too, but it is the address in use: its jobs wait as before
+    assert c.paths() == ["/system_stats"] and b.paths() == ["/system_stats"]
+
+
+def test_an_engine_that_hangs_or_answers_without_http_is_gone(engines):
+    """No reply within the time asked (its /system_stats hangs) and a reply that is not HTTP are no answer."""
+    endpoint = _module("comfy_endpoint")
+    engines("a")
+    hanging, hang = engines("hanging"), threading.Event()
+    hanging.on_request = lambda _method, path: hang.wait(10) if path == "/system_stats" else None
+    garbage = socket.socket()
+    garbage.bind(("127.0.0.1", 0))
+    garbage.listen(1)
+
+    def reply() -> None:
+        connection, _address = garbage.accept()
+        with connection:
+            connection.recv(1024)
+            connection.sendall(b"garbage\r\n")
+    threading.Thread(target=reply, daemon=True).start()
+    answers: dict = {}
+    asks = [threading.Thread(target=lambda name=name, origin=origin: answers.update({name: endpoint.engine_gone(origin, timeout=0.5)}))
+            for name, origin in (("hanging", hanging.origin), ("garbage", f"http://127.0.0.1:{garbage.getsockname()[1]}"))]
+    try:
+        started = time.monotonic()
+        for ask in asks:
+            ask.start()
+        for ask in asks:
+            ask.join(5)
+        assert answers == {"hanging": True, "garbage": True} and time.monotonic() - started < 3
+    finally:
+        hang.set()
+        garbage.close()
+
+
+def test_a_cancel_ends_an_image_job_whose_engine_is_gone_here(engines, tmp_path):
+    a, b = engines("a"), engines("b")
+    _store, coordinator, _collector, _ingestor = _image_side(tmp_path)
+    job_id = asyncio.run(coordinator.submit("k-9", _snapshot(), client_request_id="k-9"))["image_producer_job_id"]
+    a.close()
+    _move_to(b)
+    assert asyncio.run(coordinator.status(job_id))["state"] == "queued"  # a poll alone does not end it
+    assert asyncio.run(coordinator.cancel(job_id))["state"] == "cancelled"
+    assert b.paths() == []
+    assert coordinator.retry(job_id, "k-9-again")["state"] == "accepted"
+
+
+@pytest.mark.parametrize("unchanged", [False, True])
+def test_an_image_job_whose_engine_answers_or_is_in_use_is_not_ended_here(engines, tmp_path, unchanged):
+    """An engine that answers the cancel with an error, or the engine of the address in use that does not answer:
+    the cancel leaves the job as it was, as before."""
+    a, b = engines("a"), engines("b")
+    _store, coordinator, _collector, _ingestor = _image_side(tmp_path)
+    job_id = asyncio.run(coordinator.submit("k-10", _snapshot(), client_request_id="k-10"))["image_producer_job_id"]
+    if unchanged:
+        a.close()
+    else:
+        a.broken = True
+        _move_to(b)
+    assert asyncio.run(coordinator.cancel(job_id))["state"] == "queued"
+    assert b.paths() == []
+
+
+def test_a_cancel_ends_a_contract3_take_whose_engine_is_gone_here(engines, tmp_path):
+    a, b = engines("a"), engines("b")
+    provider = _module("comfyui_provider")
+    store = _module("job_store").JobStore(tmp_path / "jobs.sqlite3")
+    record = _take(provider, store, _Recording(), "take-6")
+    asyncio.run(provider.comfy_poll(job_store=store, client=_client(), studio_job_id=record.studio_job_id))  # A lists it not
+    assert record.studio_job_id in provider._ABSENCE_TRACKER
+    a.close()
+    _move_to(b)
+    cancelled = asyncio.run(provider.comfy_cancel(job_store=store, client=_client(), studio_job_id=record.studio_job_id))
+    assert (cancelled.state, cancelled.reason_code) == ("cancelled", "unreachable")
+    assert record.studio_job_id not in provider._ABSENCE_TRACKER and b.paths() == []
+
+
+@pytest.mark.parametrize("unchanged", [False, True])
+def test_a_contract3_take_whose_engine_answers_or_is_in_use_is_not_ended_here(engines, tmp_path, unchanged):
+    a, b = engines("a"), engines("b")
+    provider = _module("comfyui_provider")
+    store = _module("job_store").JobStore(tmp_path / "jobs.sqlite3")
+    record = _take(provider, store, _Recording(), "take-7")
+    if unchanged:
+        a.close()
+    else:
+        a.broken = True
+        _move_to(b)
+    with pytest.raises(_module("comfyui_client").ComfyClientError):
+        asyncio.run(provider.comfy_cancel(job_store=store, client=_client(), studio_job_id=record.studio_job_id))
+    assert store.get_job(record.studio_job_id).state == "queued" and b.paths() == []
+
 
 def _rife():
     name = "job_engine_test_timeline_export"

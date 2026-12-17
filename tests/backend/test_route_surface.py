@@ -1134,7 +1134,8 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # An engine that does not answer: +1 image/model_files_1.py _image_engine_lists_drop. 2108 -> 2109.
     # A job stays with the engine that took it: +3, generation/lifecycle_1.py _comfy_job_engine and
     # generation/video_line_engine_1.py _vq_tomb_engine, _vq_tomb_look. 2109 -> 2112.
-    assert len(declarations) == 2112
+    # A cancel ends a take whose engine is gone (review #56): +1 generation/lifecycle_1.py _engine_gone_cause. 2112 -> 2113.
+    assert len(declarations) == 2113
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1619,8 +1620,11 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # _vq_tomb_pass, image/edit_1.py _edit_history_facts and image_edit_result, image/box_1.py _image_box_move,
     # media/control_1.py _control_service; values changed image/mask_1.py _IMAGE_MASK_JOBS, _IMAGE_GEOMETRY_JOBS and
     # image/box_1.py _IMAGE_BOX_FIND (one job's client keeps its address). 2109 -> 2112; d39bfa22.. -> 51a9f5db..
+    # A cancel ends a take whose engine is gone (review #56): +1 generation/lifecycle_1.py _engine_gone_cause; body
+    # changed _cancel_route (Contract 3 and Contract 4: cancelled here, reason unreachable, with its cause).
+    # 2112 -> 2113; 51a9f5db.. -> 0671aa39..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '51a9f5dbb62882857391240e12b8e38e67fe948d8771d0252c81e23823aee31b'
+        '0671aa396f3c09d7183ee25f20e9d7db5beba34aa1d8177216aab3eed704f7e6'
     )
 
 

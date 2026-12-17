@@ -20,7 +20,8 @@ computer the engine runs on (``engine_system``), not with this computer's.
 
 A job stays with the engine that took it (``job_engine``): its polls, results and cancel go to the address it was
 posted to, also after the address setting changed. That address is the one in use when the job was posted, so only an
-address that was configured (or found on this machine) is ever reached, and only for that job.
+address that was configured (or found on this machine) is ever reached, and only for that job. When that engine is not
+the address in use and does not answer (``engine_gone``), a cancel ends the job here.
 
 Standalone (stdlib only, no package-relative imports): modules that are loaded by path import it by path.
 """
@@ -437,6 +438,29 @@ def job_origin() -> str:
     return _STATE.job_engine.get() or comfy_origin()
 
 
+def engine_gone(origin: object, timeout: float = TEST_TIMEOUT_SECONDS) -> bool:
+    """Whether the engine a job was posted to is gone: ``origin`` is not the address in use (engine_in_use) and
+    nothing answers ``GET /system_stats`` there within ``timeout`` (no connection, no reply). Any HTTP answer, an error
+    or a redirect included, is an answer, so an engine that answers is never gone. A job without a valid address, and
+    a job on the address in use, are never gone: they wait as before. A cancel ends a job whose engine is gone here."""
+    try:
+        kept = normalize(origin) if isinstance(origin, str) and origin else None
+    except ValueError:
+        return False
+    if kept is None or kept == engine_in_use():
+        return False
+    if kept in _STATE.blocked or (os.environ.get(NO_PROBE_ENV, "") and kept in LOCAL_CANDIDATES):
+        return True  # never asked (as in reachable): nothing answers there
+    try:
+        with _opener.open(kept + "/system_stats", timeout=timeout):  # noqa: S310 - the job's own address (trust rule)
+            return False
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        return False
+    except (OSError, http.client.HTTPException, ValueError):
+        return True
+
+
 def current_label() -> str:
     """``host:port`` in use WITHOUT asking any engine (registration at import time must not reach the network)."""
     configured = configured_origin()
@@ -514,5 +538,5 @@ __all__ = [
     "plugin_setting", "reachable", "setting_text", "tried_labels", "unreachable_reason",
     "MISS_SECONDS", "MODEL_FILE_SUFFIXES", "SYSTEM_SECONDS", "engine_graph", "engine_separator", "engine_spelling", "engine_system",
     "model_file", "model_file_input", "model_listed", "model_path", "names_model_folders", "same_graph",
-    "engine_answered", "engine_in_use", "job_engine", "job_origin",
+    "engine_answered", "engine_gone", "engine_in_use", "job_engine", "job_origin",
 ]

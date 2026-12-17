@@ -1213,7 +1213,8 @@ async def comfy_cancel(
     studio_job_id: str,
     now: float | None = None,
 ):
-    """Cancel exactly one owned queued or running Comfy prompt."""
+    """Cancel exactly one owned queued or running Comfy prompt. When the engine it was posted to is not the address
+    in use and does not answer (comfy_endpoint.engine_gone), it is cancelled here only (reason ``unreachable``)."""
     lock = _cancel_lock(studio_job_id)
     try:
         async with lock:
@@ -1224,8 +1225,16 @@ async def comfy_cancel(
                 or not record.provider_job_id
             ):
                 raise InvalidRequestError()
-            with comfy_endpoint.job_engine(job_store.engine_of(studio_job_id)):
-                response = await client.cancel_prompt(record.provider_job_id)
+            engine = job_store.engine_of(studio_job_id)
+            try:
+                with comfy_endpoint.job_engine(engine):
+                    response = await client.cancel_prompt(record.provider_job_id)
+            except ComfyClientError:
+                # The engine that took it is not the address in use and does not answer: it ends here.
+                if not await asyncio.to_thread(comfy_endpoint.engine_gone, engine):
+                    raise
+                _clear_absence(studio_job_id)
+                return job_store.transition(studio_job_id, "cancelled", reason_code="unreachable", now=now)
             if not isinstance(response, Mapping) or response.get("cancelled") is not True:
                 raise InvalidRequestError()
             _clear_absence(studio_job_id)

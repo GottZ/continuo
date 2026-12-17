@@ -10,6 +10,8 @@ that does not talk to ComfyUI never reads it).  The job's submit, recovery,
 polls and cancel run inside ``comfy_endpoint.job_engine`` of that address, so
 they reach the engine that took the job also after the address setting changed
 (a job noted before this has no address and keeps using the address in use).
+When that engine is not the address in use and does not answer
+(``comfy_endpoint.engine_gone``), a cancel ends the job here (cancelled).
 """
 from __future__ import annotations
 
@@ -338,14 +340,18 @@ class ImageProducerCoordinator:
                 return self._public(job)
             operation = self.store.cancel_operation(job["image_producer_job_id"], provider_prompt_id or owned_prompt)
             exact_prompt = operation["provider_prompt_id"]
+            engine = self.store.engine_of(job["image_producer_job_id"])
             try:
-                with comfy_endpoint.job_engine(self.store.engine_of(job["image_producer_job_id"])):
+                with comfy_endpoint.job_engine(engine):
                     outcome = await self.adapter.cancel(exact_prompt)
             except Exception:
                 outcome = None
             if _outcome_kind(outcome) == "accepted":
                 return self._public(self.store.cancel(job["image_producer_job_id"], exact_prompt))
             if _outcome_kind(outcome) == "transport_error" or outcome is None:
+                if await asyncio.to_thread(comfy_endpoint.engine_gone, engine):
+                    # The engine that took it is not the address in use and does not answer: it ends here.
+                    return self._public(self.store.cancel(job["image_producer_job_id"], exact_prompt))
                 return self._public(self.store.get_job(job["image_producer_job_id"]))
             return self._public(self.store.quarantine(job["image_producer_job_id"], "cancel_unknown"))
 

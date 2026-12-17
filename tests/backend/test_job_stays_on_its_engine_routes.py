@@ -3,9 +3,10 @@
 A video take posted to engine A and followed by a saved address change is polled, cancelled, looked up after a lost
 answer, searched for a late copy, read for its sidecar and has its staged copies released at A. The image edit's
 history facts come from the engine that made the variant. A mask, geometry, find, Move or control job runs on one
-engine from its upload to its result. The ComfyUI clients here are fakes that note the address a real client would
-ask at each call (``comfy_endpoint.job_origin``); test_job_stays_on_its_engine.py runs the real client against
-stand-in engines.
+engine from its upload to its result. A take whose engine is gone (not the address in use, no answer at all) is
+ended by a cancel through the cancel route, and the video line goes on with its next take. The ComfyUI clients here
+are fakes that note the address a real client would ask at each call (``comfy_endpoint.job_origin``);
+test_job_stays_on_its_engine.py runs the real client against stand-in engines.
 """
 from __future__ import annotations
 
@@ -20,7 +21,9 @@ from types import SimpleNamespace
 from unittest import mock
 
 import tests.backend.test_routes as _routes_tests
+import tests.backend.test_w46_queue_video_line as _line
 from tests.backend import test_image_edit as support
+from tests.backend.test_job_stays_on_its_engine import _Engine
 from tests.backend.helpers import load_repository_plugin_api
 
 run_async = _routes_tests.run_async
@@ -324,6 +327,130 @@ class OneJobClientTests(unittest.TestCase):
             with self.assertRaises(Stop):
                 run_async(self.api._image_box_move(SimpleNamespace(base=None), intent, object(), b"", "0" * 64, (64, 64)))
         self.assertEqual(seen, [A])
+
+
+class EngineGoneTests(_line.LineRouteFixture):
+    """A take of the video line posted to engine A; A is gone (closed: no answer at all), or broken (it answers every
+    request with HTTP 500), and B is saved as the address. Stand-in engines on 127.0.0.1 answer the check whether an
+    engine is gone; the fake client answers as a real one would at the address it asks: the client error of a refused
+    connection at a gone A, the HTTP 500 of a broken A, its fixtures elsewhere."""
+
+    _comfy_submit = _routes_tests.ComfyLifecycleRouteTests._comfy_submit  # a Contract-3 take
+
+    def setUp(self) -> None:
+        self.a, self.b = _Engine("a"), _Engine("b")
+        self.addCleanup(self.a.close)
+        self.addCleanup(self.b.close)
+        env = mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": self.a.origin})
+        env.start()
+        self.addCleanup(env.stop)
+        super().setUp()
+        endpoint = self.api._comfy_endpoint_module
+        endpoint.forget()
+        self.addCleanup(endpoint.forget)
+        error = self.api._comfy_client_module.ComfyClientError
+        self.a_is, self.asked = "up", []
+        for name in ("submit", "history", "queue", "recent_history", "cancel_prompt"):
+            original = getattr(self.fake_client, name)
+
+            async def call(*args, _name=name, _original=original, **kwargs):
+                origin = endpoint.job_origin()
+                self.asked.append((_name, origin))
+                if origin == self.a.origin and self.a_is == "gone":
+                    raise error("ComfyUI unreachable: [Errno 111] Connection refused", reason_code="unreachable")
+                if origin == self.a.origin and self.a_is == "broken":
+                    raise error("ComfyUI HTTP 500", reason_code="unreachable", http_status=500)
+                return await _original(*args, **kwargs)
+            setattr(self.fake_client, name, call)
+
+    def _first_sent_second_waiting(self) -> tuple[str, str]:
+        first = self.submit("engine-gone-a")["details"]["id"]
+        self.step()
+        second = self.submit("engine-gone-b", seed=2)["details"]["id"]
+        self.assertEqual((self.ledger(first).state, self.api._vq_get(second)["state"]), ("queued", "waiting"))
+        self.assertEqual((self.asked[0], {origin for _name, origin in self.asked}), (("submit", self.a.origin), {self.a.origin}))
+        self.asked.clear()
+        return first, second
+
+    def _a_is(self, state: str, *, saved_b: bool = True) -> None:
+        self.a_is = state
+        if state == "gone":
+            self.a.close()
+        else:
+            self.a.broken = True
+        if saved_b:
+            _move_to(self.api, self.b.origin)
+
+    def _cancel(self, studio_id: str) -> dict:
+        return run_async(self.api.cancel(self.api.CancelRequest(id=studio_id, expected_project_id=None)))
+
+    def test_a_cancel_ends_a_take_whose_engine_is_gone_here(self) -> None:
+        first, _second = self._first_sent_second_waiting()
+        self._a_is("gone")
+        polled = run_async(self.api.poll(self.api.PollRequest(id=first, expected_project_id=None)))
+        self.assertEqual(polled["details"]["status"], "queued", polled)  # a poll alone does not end it
+        ops = type(self.api._private_ops())
+        with mock.patch.object(ops, "release_terminal_without_output", autospec=True,
+                               side_effect=ops.release_terminal_without_output) as released:
+            cancelled = self._cancel(first)
+        self.assertEqual((cancelled["details"]["status"], cancelled["reason_code"]), ("cancelled", "unreachable"), cancelled)
+        self.assertEqual(cancelled["reason_text"], self._cause())
+        self.assertEqual((self.ledger(first).state, self.ledger(first).reason_code), ("cancelled", "unreachable"))
+        self.assertEqual([call.args[-1] for call in released.call_args_list], ["cancelled"])  # its delivery is released
+        self.assertEqual(self.asked, [("history", self.a.origin), ("cancel_prompt", self.a.origin)])
+        self.assertEqual(self.b.requests, [])
+
+    def _cause(self) -> str:
+        return (f"The engine this take was sent to (ComfyUI at {self.a.origin[7:]}) does not answer and is not the address"
+                " in use; the take was cancelled here, not on that engine.")
+
+    def test_a_cancel_ends_a_contract3_take_whose_engine_is_gone_here(self) -> None:
+        studio_id = self._comfy_submit(client_request_id="engine-gone-c3")["details"]["id"]
+        self.assertEqual(self.api._comfy_store().engine_of(studio_id), self.a.origin)
+        self._a_is("gone")
+        cancelled = self._cancel(studio_id)
+        self.assertEqual((cancelled["details"]["status"], cancelled["reason_code"], cancelled["reason_text"]),
+                         ("cancelled", "unreachable", self._cause()), cancelled)
+        self.assertEqual(self.b.requests, [])
+
+    def test_the_video_line_goes_on_after_that_cancel(self) -> None:
+        first, second = self._first_sent_second_waiting()
+        self._a_is("gone")
+        self.step()  # the line polls its take at A and waits for it
+        self.assertEqual((self.api._vq_get(second)["state"], self.prompts()), ("waiting", 1))
+        self._cancel(first)
+        self.asked.clear()
+        self.step()
+        self.assertEqual((self.api._vq_get(second)["state"], self.prompts()), ("started", 2))
+        self.assertIn(("submit", self.b.origin), self.asked)
+        self.assertNotIn(self.a.origin, {origin for _name, origin in self.asked})
+        self.assertEqual(self.api._comfy_store().engine_of(second), self.b.origin)
+
+    def test_a_contract3_take_cancelled_on_its_engine_has_no_such_cause(self) -> None:
+        studio_id = self._comfy_submit(client_request_id="engine-gone-c3-up")["details"]["id"]
+        _move_to(self.api, self.b.origin)
+        cancelled = self._cancel(studio_id)
+        self.assertEqual((cancelled["details"]["status"], cancelled["reason_code"]), ("cancelled", "cancelled"), cancelled)
+        self.assertNotIn("reason_text", cancelled)
+        self.assertEqual(self.asked[-1], ("cancel_prompt", self.a.origin))
+
+    def test_a_take_whose_engine_answers_with_an_error_is_not_ended_here(self) -> None:
+        first, second = self._first_sent_second_waiting()
+        self._a_is("broken")
+        cancelled = self._cancel(first)
+        self.assertEqual(cancelled.get("error"), "Comfy cancellation failed: Provider unavailable", cancelled)
+        self.step()
+        self.assertEqual((self.ledger(first).state, self.api._vq_get(second)["state"], self.prompts()), ("queued", "waiting", 1))
+        self.assertEqual(set(self.a.paths()), {"/system_stats"})  # asked whether it is gone: it answers HTTP 500
+        self.assertEqual(self.b.requests, [])
+
+    def test_a_take_on_the_address_in_use_waits_as_before_when_its_engine_is_gone(self) -> None:
+        first, second = self._first_sent_second_waiting()
+        self._a_is("gone", saved_b=False)
+        cancelled = self._cancel(first)
+        self.assertEqual(cancelled.get("error"), "Comfy cancellation failed: Provider unavailable", cancelled)
+        self.step()
+        self.assertEqual((self.ledger(first).state, self.api._vq_get(second)["state"], self.prompts()), ("queued", "waiting", 1))
 
 
 if __name__ == "__main__":
