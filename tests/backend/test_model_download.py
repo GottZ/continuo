@@ -497,11 +497,33 @@ class ModelDownloadTests(unittest.TestCase):
 
     def test_too_little_disk_space_is_said_before_any_byte(self) -> None:
         usage = namedtuple("usage", "total used free")
-        with mock.patch.object(self.api._dl_fetch.shutil, "disk_usage", return_value=usage(10**12, 10**12, 1000)):
-            self.start("anima", [ANIMA[0]])
+
+        def filled_meanwhile(_path):  # room when the file was started, none when its turn came on the line
+            line = threading.current_thread().name == "film-suite-model-download"
+            return usage(10**12, 10**12, 1000 if line else 10**12)
+
+        with mock.patch.object(self.api._dl_fetch.shutil, "disk_usage", filled_meanwhile):
+            self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [ANIMA[0]])
             task = self.finish()[ANIMA[0]]
         self.assertEqual((task["state"], task["code"]), ("failed", "disk_space"), task)
         self.assertEqual(self.hub.requests, [])
+
+    def test_download_all_needs_free_space_for_the_whole_set_before_any_byte(self) -> None:
+        usage = namedtuple("usage", "total used free")
+        free = self.api._dl_fetch.SPARE_BYTES + 450_000  # room for one file of 300 000 bytes, not for two
+        with mock.patch.object(self.api._dl_fetch.shutil, "disk_usage", return_value=usage(10**12, 10**12, free)):
+            response = self.start("anima", ANIMA[:2])
+            self.assertEqual((response.status_code, response.json()["error"]["code"]), (507, "disk_space"), response.text)
+            self.assertEqual(response.json()["error"]["message"],
+                             f"The disk of {self.models / 'diffusion_models'} has {self.api._dl_fetch.gb(free)} free; these files need 0.0 GB")
+            self.assertEqual(self.call("GET", "/models/download").json()["tasks"], {})
+            self.assertEqual(self.hub.requests, [])
+            # What a part on disk holds counts as there: with 200 000 bytes of the first file kept, both fit.
+            data = self.hub.content[self.sources["models"][ANIMA[0]]["url"]]
+            Path(str(self.dest(ANIMA[0])) + PART).write_bytes(data[:200_000])
+            self.assertEqual(self.start("anima", ANIMA[:2]).json()["started"], ANIMA[:2])
+            tasks = self.finish()
+        self.assertEqual((tasks[ANIMA[0]]["state"], tasks[ANIMA[1]]["state"]), ("done", "done"), tasks)
 
     def test_a_download_that_hermes_dropped_reads_as_stopped_with_what_is_on_disk(self) -> None:
         part = Path(str(self.dest(ANIMA[0])) + PART)

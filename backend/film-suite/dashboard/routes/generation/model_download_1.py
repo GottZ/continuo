@@ -27,7 +27,8 @@ _DL_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,159}")
 _DL_DEVICES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{n}" for n in range(10)), *(f"LPT{n}" for n in range(10))})
 _dl_fetch = _load_h3_conditioning_module("model_fetch.py", "film_suite_model_fetch")
 import threading as _dl_threading  # noqa: E402 - the download line's thread and stop flag
-_DL_LINE: dict[str, Any] = {"thread": None, "waiting": [], "current": None, "stop": None, "done": {}, "checking": {}, "unsaved": {}}
+_DL_LINE: dict[str, Any] = {"thread": None, "waiting": [], "current": None, "job": None, "stop": None, "done": {}, "checking": {},
+                            "unsaved": {}}
 
 
 def _model_download_state_path() -> Path:
@@ -315,12 +316,12 @@ def _dl_line() -> None:
         while True:
             with _DL_LOCK:
                 if not _DL_LINE["waiting"]:
-                    _DL_LINE.update(thread=None, current=None, stop=None)
+                    _DL_LINE.update(thread=None, current=None, job=None, stop=None)
                     _DL_LINE["done"].clear()
                     return
                 engine_key, key, job = _DL_LINE["waiting"].pop(0)
                 stop = _dl_threading.Event()
-                _DL_LINE.update(current=(engine_key, key), stop=stop)
+                _DL_LINE.update(current=(engine_key, key), job=job, stop=stop)
                 _DL_LINE["done"][key] = 0
             try:
                 _dl_one(engine_key, key, job, stop)
@@ -328,12 +329,29 @@ def _dl_line() -> None:
                 pass
             finally:
                 with _DL_LOCK:
-                    _DL_LINE.update(current=None, stop=None)
+                    _DL_LINE.update(current=None, job=None, stop=None)
                     _DL_LINE["checking"].pop(key, None)
     finally:
         with _DL_LOCK:
             if _DL_LINE["thread"] is me:
-                _DL_LINE.update(thread=None, current=None, stop=None)
+                _DL_LINE.update(thread=None, current=None, job=None, stop=None)
+
+
+def _dl_space_short(jobs: list[dict[str, Any]]) -> str | None:
+    """The fact when files to load need more than their disk has free: per disk, what is still to come of each file
+    (its size on record less its part on disk) together, beside the space a download keeps free; or None."""
+    need: dict[int, list[Any]] = {}
+    for job in jobs:
+        base = _dl_fetch.long_path(job["base"])
+        part = _dl_fetch.part_path(_dl_fetch.long_path(job["dest"]))
+        have = part.stat().st_size if part.is_file() else 0
+        slot = need.setdefault(os.stat(base).st_dev, [job["base"], 0])
+        slot[1] += max(int(job["bytes"]) - have, 0)
+    for folder, count in need.values():
+        free = _dl_fetch.shutil.disk_usage(_dl_fetch.long_path(folder)).free
+        if free < count + _dl_fetch.SPARE_BYTES:
+            return f"The disk of {folder} has {_dl_fetch.gb(free)} free; these files need {_dl_fetch.gb(count)}"
+    return None
 
 
 async def _dl_nodes_missing(client: Any, plan: dict[str, list[dict[str, Any]]]) -> dict[str, list[str] | None]:
@@ -538,6 +556,7 @@ async def models_download_start(request: ModelDownloadStartRequest) -> Any:
         return _dl_error(503, "engine_unreachable", _comfy_endpoint_module.engine_state(answered=False).get("reason") or "The engine does not answer")
     engine_folders = await _dl_engine_folders(client)
     started: list[str] = []
+    jobs: list[tuple[str, dict[str, Any]]] = []
     with _DL_LOCK:
         carried = {key for eng, key, _job in _DL_LINE["waiting"] if eng == engine_key}
         if _DL_LINE["current"] and _DL_LINE["current"][0] == engine_key:
@@ -553,9 +572,19 @@ async def models_download_start(request: ModelDownloadStartRequest) -> Any:
             base, dest = _dl_target(entry, engine_folders, engine_key)
             task = {"state": "waiting", "bytes": entry["bytes"], "done_bytes": 0, "family": request.family, "how": "here",
                     "started": time.time(), "updated": time.time(), "dest": str(dest)}
-            _dl_put(engine_key, key, task)
-            _DL_LINE["waiting"].append((engine_key, key, {"task": task, "url": entry["url"], "dest": task["dest"], "base": str(base),
-                                                          "bytes": entry["bytes"], "sha256": entry["sha256"], "origin": origin}))
+            jobs.append((key, {"task": task, "url": entry["url"], "dest": task["dest"], "base": str(base), "bytes": entry["bytes"],
+                               "sha256": entry["sha256"], "origin": origin}))
+        # The whole set must fit, with the files already on the line: a disk too small loads none of them.
+        try:
+            short = _dl_space_short([job for _key, job in jobs] + [job for _eng, _key, job in _DL_LINE["waiting"]]
+                                    + ([_DL_LINE["job"]] if _DL_LINE["job"] else []))
+        except OSError:
+            short = None  # unread here; each file's own check before its first byte still holds
+        if short:
+            return _dl_error(507, "disk_space", short)
+        for key, job in jobs:
+            _dl_put(engine_key, key, job["task"])
+            _DL_LINE["waiting"].append((engine_key, key, job))
             started.append(key)
         if started and _DL_LINE["thread"] is None:
             thread = _dl_threading.Thread(target=_dl_line, name="film-suite-model-download", daemon=True)
