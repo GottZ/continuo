@@ -1034,6 +1034,16 @@ class ModelFetchTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "no_folder")
         self.assertFalse((self.dir / "elsewhere").exists())
 
+    def test_the_disclosures_name_every_host_a_download_may_follow_and_the_files_it_leaves(self) -> None:
+        data = json.loads((Path(__file__).resolve().parents[2] / "scripts" / "catalog-disclosures.json").read_text(encoding="utf-8"))
+        for host in ("cdn-lfs.hf.co", "cas-bridge.xethub.hf.co", "cdn.huggingface.co"):
+            self.assertTrue(self.fetch.file_host_allowed(f"https://{host}/x"), host)
+        self.assertIn("*.hf.co and *.huggingface.co", data["network_hosts"]["huggingface.co"])
+        models = [line for line in data["state_locations"] if line.startswith("ComfyUI's models folder")]
+        self.assertEqual(len(models), 1, data["state_locations"])
+        for name in (PART, self.fetch.LOCK_SUFFIX, "Download in the Image model picker"):
+            self.assertIn(name, models[0])
+
     def test_only_a_pinned_hugging_face_address_is_fetched(self) -> None:
         pin = "/resolve/" + "c" * 40 + "/"
         for url in ("https://huggingface.co/o/r/resolve/main/f.safetensors", "http://huggingface.co/o/r" + pin + "f.safetensors",
