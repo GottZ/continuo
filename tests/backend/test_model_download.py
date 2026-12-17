@@ -1076,6 +1076,33 @@ class ModelFetchNetworkTests(unittest.TestCase):
         self.assertEqual([r["headers"].get("range") for r in self.net.requests], ["bytes=100000-", None])
         self.assertEqual(self.dest.read_bytes(), self.data)
 
+    def test_a_line_that_breaks_off_or_a_short_body_keeps_the_part_and_resume_finishes_it(self) -> None:
+        # A line cut after 120 000 of 300 000 announced bytes reads as the end of the body (http.client's read1) or, where
+        # the system resets it, as an error; a server that sends a short file ends cleanly. Both keep what arrived.
+        for answer, codes in ((self.net.file(self.data, cut_after=120_000), ("short", "connection")), (self.net.file(self.data[:120_000]), ("short",))):
+            with self.subTest(codes=codes):
+                self.net.requests.clear()
+                self.net.answers[("huggingface.co", self.path)] = answer
+                with self.assertRaises(self.fetch.FetchError) as caught:
+                    self.run_fetch()
+                error = caught.exception
+                self.assertIn(error.code, codes, error.text)
+                self.assertTrue(error.part_kept)
+                self.assertEqual(self.fetch.part_path(self.dest).stat().st_size, 120_000)
+                self.assertFalse(self.dest.exists())
+                self.net.answers[("huggingface.co", self.path)] = self.net.file(self.data)
+                self.assertTrue(self.run_fetch())
+                self.assertEqual(self.net.requests[-1]["headers"]["range"], "bytes=120000-")
+                self.assertEqual(self.dest.read_bytes(), self.data)
+                self.dest.unlink()
+
+    def test_a_body_longer_than_the_record_is_refused_and_removed(self) -> None:
+        self.net.answers[("huggingface.co", self.path)] = self.net.file(self.data + b"more than on record")
+        error = self.refused("size")
+        self.assertIn(f"more than the {len(self.data)} bytes on record", error.text)
+        self.assertFalse(self.dest.exists())
+        self.assertFalse(self.fetch.part_path(self.dest).exists())
+
     def test_a_certificate_this_computer_does_not_trust_is_refused(self) -> None:
         self.net.route = "untrusted"
         self.net.answers[("huggingface.co", self.path)] = self.net.file(self.data)
