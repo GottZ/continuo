@@ -749,6 +749,7 @@ def test_an_answer_while_the_failed_system_read_hangs_ends_it(engines):
     slow.start()
     assert hung.wait(5)
     asyncio.run(_client().object_info("LoraLoaderModelOnly"))  # answered while the system read still hangs
+    time.sleep(0.05)  # the read ends later than the answer also where time.monotonic() ticks at 15.6 ms (Windows)
     hang.set()
     slow.join(5)
     asyncio.run(_client().submit(_graph(KREA2_LORA)))
