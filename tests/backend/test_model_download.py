@@ -147,6 +147,8 @@ class FakeEngine:
 
         def listed(folder):
             root = engine.models / folder
+            if root.resolve().parent != engine.models.resolve():  # a folder kind is a folder of models, never C:/Windows
+                return []
             return [{"name": p.relative_to(root).as_posix(), "pathIndex": 0, "size": p.stat().st_size}
                     for p in sorted(root.rglob("*")) if p.is_file() and p.suffix in (".safetensors", ".sft", ".gguf", ".pth", ".bin")]
 
