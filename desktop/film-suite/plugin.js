@@ -101330,7 +101330,8 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
           ...file.role === "take" ? { "data-user-text": "1", title: file.path } : {},
           children: `${FILE_ROLE[file.role] || file.name} · ${file.present ? formatBytes(file.bytes) || "1 KB" : "already gone"}`
         }, file.role + ":" + file.name)) : plan.path_reused ? [jsx109("p", { className: "ftd-row ftd-m", "data-testid": "take-delete-reused", children: "The file under its name belongs to a newer take and stays" }, "reused")] : [jsx109("p", { className: "ftd-row ftd-m", children: "No files" }, "none")],
-        jsx109("p", { className: "ftd-row ftd-m", "data-testid": "take-delete-stays", children: "The take stays deleted in Continuo even if its files are put back from the trash" }, "stays")
+        // True of every delete, so said with every one Delete can do (not when something stops it).
+        blocked ? null : jsx109("p", { className: "ftd-row ftd-m", "data-testid": "take-delete-stays", children: "The take stays deleted in Continuo even if its files are put back from the trash" }, "stays")
       ] }, "files") : null,
       !left && lines.length ? jsxs90("div", { className: "ftd-sec", "data-testid": "take-delete-used", children: [
         jsx109("p", { className: "ftd-h", children: "Used" }, "h"),

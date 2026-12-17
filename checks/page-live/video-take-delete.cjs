@@ -137,8 +137,8 @@ module.exports = PL => async () => {
   await page.waitForSelector('[data-testid="take-delete"]', { timeout: 5000 }).catch(() => {})
   await settled()
   const b = await dialog()
-  PL.step(Boolean(b && b.title === 'Delete Take 2?' && b.used.some(u => u === 'In the cut “Main cut” · 1 clip') && b.code === 'take_in_cut' && b.yesOff && b.yesTip === 'Delete · The take is used in a cut.' && b.yesDanger && b.focus === 'take-delete-cancel'),
-    `${at} b: a take used in a cut names the cut; Delete is disabled with the reason; Cancel has focus ${JSON.stringify(b)}`)
+  PL.step(Boolean(b && b.title === 'Delete Take 2?' && b.used.some(u => u === 'In the cut “Main cut” · 1 clip') && b.code === 'take_in_cut' && b.yesOff && b.yesTip === 'Delete · The take is used in a cut.' && b.yesDanger && b.focus === 'take-delete-cancel' && !b.stays),
+    `${at} b: a take used in a cut names the cut; Delete is disabled with the reason; Cancel has focus; no line about a delete that cannot happen ${JSON.stringify(b)}`)
   await PL.shot('video-take-delete-in-cut-1600-dark')
   await page.click('[data-testid="take-delete-cancel"]')
   await page.waitForSelector('[data-testid="take-delete"]', { state: 'detached', timeout: 3000 }).catch(() => {})
