@@ -1285,20 +1285,34 @@ class ModelFetchTests(unittest.TestCase):
 
     def test_stop_and_a_deadline_hold_while_the_answer_is_still_on_its_way(self) -> None:
         # TIMEOUT_S holds per receive: a server that sends its headers a byte at a time held the line after Stop. Here an
-        # answer comes only when the test lets it; one that comes after Stop or the deadline is closed unread.
+        # answer (or an HTTP error, which holds the connection too) comes only when the test lets it; one that comes after
+        # Stop or the deadline is closed unread.
         closed: list[str] = []
 
         class Late:
             def close(self) -> None:
-                closed.append("closed")
+                closed.append("answer")
 
-        def on_its_way(release: threading.Event):
+        class Connection(io.BytesIO):
+            def close(self) -> None:
+                closed.append("error")
+                super().close()
+
+        def on_its_way(release: threading.Event, refused: bool = False):
             self.addCleanup(release.set)
 
             def open_url(request, timeout=None):
                 release.wait(30)
+                if refused:
+                    raise urllib.error.HTTPError(request.full_url, 503, "busy", {}, Connection(b""))
                 return Late()
             return open_url
+
+        def closed_soon(count: int) -> list[str]:
+            deadline = time.monotonic() + 5
+            while len(closed) < count and time.monotonic() < deadline:
+                time.sleep(0.02)
+            return closed
 
         dest = self.dir / "f.safetensors"
         digest = hashlib.sha256(self.data).hexdigest()
@@ -1319,15 +1333,15 @@ class ModelFetchTests(unittest.TestCase):
         self.assertFalse(thread.is_alive(), "Stop did not end a download whose answer was still on its way")
         self.assertIsInstance(ended.get("error"), self.fetch.Stopped)
         first.set()  # the answer comes after Stop
-        deadline = time.monotonic() + 5
-        while not closed and time.monotonic() < deadline:
-            time.sleep(0.02)
-        self.assertEqual(closed, ["closed"])
+        self.assertEqual(closed_soon(1), ["answer"])
+        second = threading.Event()
         with mock.patch.object(self.fetch, "ANSWER_S", 0.5), self.assertRaises(self.fetch.FetchError) as caught:
             began = time.monotonic()
-            self.fetch.fetch(self.url, dest, len(self.data), digest, base=self.dir, open_url=on_its_way(threading.Event()))
+            self.fetch.fetch(self.url, dest, len(self.data), digest, base=self.dir, open_url=on_its_way(second, refused=True))
         self.assertLess(time.monotonic() - began, 5)
         self.assertEqual((caught.exception.code, caught.exception.text), ("connection", "Hugging Face did not answer within 0.5 s"))
+        second.set()  # an HTTP error comes after the deadline
+        self.assertEqual(closed_soon(2), ["answer", "error"])
         self.assertTrue(self.run_fetch(dest))  # neither left a claim behind
         self.assertEqual(dest.read_bytes(), self.data)
 

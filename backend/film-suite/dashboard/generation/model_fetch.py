@@ -236,8 +236,8 @@ def _when_free(action: Callable[[], None]) -> None:
 def _answer(open_url: Callable, request: urllib.request.Request, stop: threading.Event | None):  # noqa: ANN202
     """``open_url(request)`` on a thread of its own, so Stop and ANSWER_S hold while the server is still connecting, in
     the TLS handshake or sending its headers (TIMEOUT_S holds only per receive: a server that sends a byte now and then
-    would hold the line). An answer that comes after Stop or ANSWER_S is closed unread; that thread ends with its own
-    timeout. Raises what open_url raised, Stopped, or FetchError("connection")."""
+    would hold the line). An answer, or an HTTP error, that comes after Stop or ANSWER_S is closed unread; that thread
+    ends with its own timeout. Raises what open_url raised, Stopped, or FetchError("connection")."""
     box: dict = {}
     done = threading.Event()
     guard = threading.Lock()
@@ -253,11 +253,14 @@ def _answer(open_url: Callable, request: urllib.request.Request, stop: threading
             late = box.get("gone", False)
             box.update(answer=answer, error=error)
             done.set()
-        if late and answer is not None:
-            try:
-                answer.close()
-            except Exception:  # noqa: BLE001 - nothing more to do with it
-                pass
+        if late:  # an answer, or an HTTP error that holds the connection (urllib's HTTPError), closed unread
+            for thing in (answer, error):
+                close = getattr(thing, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception:  # noqa: BLE001 - nothing more to do with it
+                        pass
 
     threading.Thread(target=run, name="film-suite-model-request", daemon=True).start()
     deadline = time.monotonic() + ANSWER_S
