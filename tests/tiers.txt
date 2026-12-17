@@ -200,6 +200,7 @@ tests/backend/test_media_marks.py::ProjectStoreMediaMarksTests::test_write_creat
 tests/backend/test_media_shot_assign.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_media_sound.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_media_sound_ui.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_missing_node_package.py::ImageNodeTests | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_model_catalog_evidence_history_echo.py::test_catalog_job_publishes_when_the_engine_echoes_like_comfyui | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_model_catalog_evidence_history_echo.py::test_runtime_owns_a_server_echoed_queue_or_history_item | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_model_download.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages

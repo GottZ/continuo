@@ -76,6 +76,7 @@ module.exports = PL => async ({ IM }) => {
           && b.model && ['qwen-image-2.1', 'flux3-klein'].includes(b.model.family)
         if (!ok) { E.bad.push(b); const e = new Error('422: {"error":{"code":"invalid_edit_request","message":"Edit request is invalid"}}'); e.statusCode = 422; throw e }
         if (E.mode === 'down') { const e = new Error('503: {"error":{"code":"comfyui_unreachable","message":"The image engine is unreachable"}}'); e.statusCode = 503; throw e }
+        if (E.mode === 'missing') { const e = new Error('503: ' + JSON.stringify({ error: { code: 'edit_node_missing', message: E.missing } })); e.statusCode = 503; throw e }
         const rec = { id: 'imgedit_' + hex(16), op_id: b.operation_id, scope: b.owner_scope, operation: b.operation, n: b.variants, seed: b.seed, polls: 0 }
         E.records[rec.id] = rec
         return view(rec, 'running')
@@ -257,6 +258,22 @@ module.exports = PL => async ({ IM }) => {
   await PL.page.evaluate(() => { window.__fake.edit.mode = 'ok' })
   await PL.page.click(q('[data-testid="fw-gen-job-close"]')).catch(() => {})
   PL.step(fail.text === 'Image engine off' && fail.role === 'alert' && fail.n === 1, 'GEN the engine off: an alert in words, no layer added ' + JSON.stringify(fail))
+
+  // A missing node: the reason names its package and runs past 300 characters (the box edit 303). The job line shows it
+  // whole; the agent's copy in the bridge snapshot is cut at the bridge's 240, never the whole snapshot refused.
+  const missing = 'ComfyUI 0.48.0 has no node NKDKleinPostsampling, NKDKleinPresampling: the node package ComfyUI-NKD-Klein-Tools '
+    + '(https://github.com/Nekodificador/ComfyUI-NKD-Klein-Tools, commit a9cc507) brings them; ComfyUI loads node packages from '
+    + 'the custom_nodes folder on the computer it runs on, only when it starts'
+  await PL.page.evaluate(m => { window.__fake.edit.mode = 'missing'; window.__fake.edit.missing = m }, missing)
+  await PL.page.click(q('[data-testid="fw-gen-run"]'))
+  await settle(s => { const j = document.querySelector(s + '[data-testid="fw-gen-job"]'); return j && j.dataset.state === 'failed' }, IM)
+  await settle(() => { const g = (window.__fake.bridge.state.develop || {}).generative; return Boolean(g && g.job && g.job.state === 'failed' && /NKDKleinPostsampling/.test(g.job.text)) }, null, 9000)
+  const miss = await PL.page.evaluate(s => { const j = document.querySelector(s + '[data-testid="fw-gen-job"]'), t = j && j.querySelector('[data-testid="fw-gen-job-text"]'), g = (window.__fake.bridge.state.develop || {}).generative
+    return { text: t ? t.textContent : '', role: j ? j.getAttribute('role') : '', n: document.querySelectorAll(s + '[data-testid="fw-gen-layer"]').length, bridged: g && g.job ? g.job.text : null } }, IM)
+  await PL.page.evaluate(() => { window.__fake.edit.mode = 'ok' })
+  await PL.page.click(q('[data-testid="fw-gen-job-close"]')).catch(() => {})
+  PL.step(miss.text === missing && miss.role === 'alert' && miss.n === 1 && miss.bridged === missing.slice(0, 240),
+    'GEN a missing node: the job line shows the whole reason (303 characters), the bridge carries its first 240 ' + JSON.stringify({ ...miss, text: miss.text.length, bridged: miss.bridged && miss.bridged.length }))
 
   // w29-fix2 (P1 IMG-221; the owner 3/3 on Install 133: a 2912 px Sky restyle whose result fetch timed out left the job a
   // dead "failed" and the layer never ready). A result still building (202 result_building) is asked for again without
