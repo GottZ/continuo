@@ -1629,8 +1629,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Pinned addresses without a ".", ".." or empty part: body changed _dl_why. 2153 -> 2153; 1564b70f.. -> fcc77b6c..
     # The bytes of a kept part read back for its sha256: bodies changed _DL_LINE, _dl_tasks, _dl_one, _dl_line. 2153 -> 2153; fcc77b6c.. -> 879f1636..
     # Free space for the whole set: +1 _dl_space_short; bodies changed _DL_LINE, _dl_line, models_download_start. 2153 -> 2154; 879f1636.. -> f7223c87..
+    # The engine's folder that is there named: body changed _dl_target. 2154 -> 2154; f7223c87.. -> 7f1f5d71..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'f7223c873ddcb45aec2a3f8dff37d027722b1d5592077b8b06082145542d86ec'
+        '7f1f5d718ad7ab7ebf613d6241a3d32eff2d7ccac4dac9016e8f4daea175e495'
     )
 
 

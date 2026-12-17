@@ -723,6 +723,14 @@ class ModelDownloadTests(unittest.TestCase):
         self.assert_by_hand_and_nothing_made(ANIMA[:2], "not_read", f"from {other}",
                                              [Path(str(self.dest(k)) + PART) for k in ANIMA[:2]] + [self.dest(k) for k in ANIMA[:2]])
 
+    def test_the_fact_names_a_folder_of_the_engine_that_is_there(self) -> None:
+        # ComfyUI names models/unet first for diffusion models; when only its diffusion_models folder is there, that one.
+        other = self.tmp / "ComfyUI" / "models"
+        (other / "diffusion_models").mkdir(parents=True)
+        self.engine.folders = comfy_folder_paths(other)
+        self.assertEqual(self.plan()["files"][ANIMA[0]]["why"]["text"],
+                         f"ComfyUI at 127.0.0.1:8188 reads diffusion_models from {other / 'diffusion_models'}, not from {self.models / 'diffusion_models'}")
+
     def test_a_comfyui_that_does_not_name_its_folders_gets_no_file(self) -> None:
         self.engine.folders = None  # an older ComfyUI: no GET /internal/folder_paths
         self.assert_by_hand_and_nothing_made(ANIMA[:2], "folders_unknown", "does not name the folders it reads",

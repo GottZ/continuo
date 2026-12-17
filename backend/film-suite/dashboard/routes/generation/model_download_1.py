@@ -230,7 +230,8 @@ def _dl_target(entry: dict[str, Any], engine_folders: dict[str, list[str]] | Non
         raise _DlRefused("not_read", f"There is no {main.name} folder in {main.parent}")
     if not theirs:
         raise _DlRefused("not_read", f"ComfyUI at {address} names no folder for {folder}")
-    raise _DlRefused("not_read", f"ComfyUI at {address} reads {folder} from {theirs[0]}, not from {main}")
+    named = next((path for path in theirs if os.path.isabs(path) and os.path.isdir(path)), theirs[0])  # one that is there, if any
+    raise _DlRefused("not_read", f"ComfyUI at {address} reads {folder} from {named}, not from {main}")
 
 
 def _dl_why(entry: dict[str, Any], on: str | None, engine_folders: dict[str, list[str]] | None, address: str) -> tuple[str, str] | None:
