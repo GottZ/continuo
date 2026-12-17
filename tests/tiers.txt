@@ -225,6 +225,7 @@ tests/backend/test_music_missing_engine.py | hermes | needs the Hermes Agent che
 tests/backend/test_music_routes.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_named_refusals.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_no_instruction_texts.py::test_missing_dependency_is_a_fact | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_os_trash.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_p10_img_strength.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_p10_imgb_seam.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_p10_imgb_strength_latent.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
