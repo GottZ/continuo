@@ -1,6 +1,6 @@
 {
   "schema": "studio.source-baseline/1",
-  "captured_at": "2026-12-17",
+  "captured_at": "2026-12-18",
   "installed_plugin_id": "film-suite",
   "sources": {
     "desktop": {
@@ -547,7 +547,7 @@
         "comfy_endpoint.py": "557da36229a60aa4784326fb42bd8a8c862a683f670b2b0dbde783281f60a95f",
         "comfy_failure.py": "e624c08dcace7920839bc89a2f136f69c5535273798a4ed9859bd9d633bc70e8",
         "comfy_root.py": "9dc7dbae64023fe35443ea9e6d7ab056db036a9e053db750a9ba5489a83282a1",
-        "comfyui_client.py": "cd0a1ee1015940b35994846e20585a66e6d0dc836f71d3caaba44abdf7d8cf06",
+        "comfyui_client.py": "719fc280b4afe46115ddb2749f75e6b543f93ffec1326f41c75a5c35e934e50b",
         "comfyui_preview.py": "ccc472bfca599df7f08737f853a979c8577ffae75fc1ca5de5b1c5f75ad41b09",
         "comfyui_provider.py": "5389f2898325e7ce4a62ad3a70137fb0bae37c1a92c2f86dfec0ecbd46ae3ce9",
         "contract.py": "e8de15e11c128e7c664751be14aed4775eb29542aed160b475bf9add77e03fec",
