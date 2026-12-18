@@ -1676,8 +1676,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Space sentences with amount() (KB, MB, GB): body changed _dl_space_short. 2157 -> 2157; 37ba87e6.. -> 3f30707e..
     # The folder comparison without checks that change nothing (a string from _dl_engine_folders; NUL and empty never equal ours): body changed _dl_same_folder. 2157 -> 2157; 3f30707e.. -> ad97385d..
     # Delete a take and the model downloads on one head: 46840b15.. / ad97385d.. -> ea25e49c..
+    # Follow-ups of #54: bodies changed _dl_target (the engine's local folder quoted as normpath reads it), _dl_answer (the
+    # other file's sizes with amount(), in bytes when both read the same or lie within a thousandth). 2232 -> 2232; ea25e49c.. -> 445c1daa..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'ea25e49cfe298fbe2363e466140848db1240f627f49512a1a0958dfd8a3d211a'
+        '445c1daa54940ea78f2dbfc7e24e8004de5eed53f316b4ce1862ecd72862f1cc'
     )
 
 
