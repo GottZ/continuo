@@ -189,6 +189,9 @@ def test_route_surface_matches_c599f7f():
         # Delete a take (the Video take strip, Media): what it would do, the artist's delete once the page moved the
         # take's files to the OS trash, and the removed ids of a scope. No agent tool: the artist's decision.
         ['POST', '/takes/delete/plan'], ['POST', '/takes/delete'], ['POST', '/takes/removed'],
+        # Model downloads from the Image picker: what a family lacks and the downloads (read), start (a click on the page
+        # only, never an agent call) and stop; ComfyUI on this computer gets the files from Continuo itself.
+        ['GET', '/models/download'], ['POST', '/models/download/start'], ['POST', '/models/download/stop'],
     ]
     assert all(pair not in expected for pair in additions)
     assert actual == sorted(expected + additions)
@@ -1153,11 +1156,19 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Then +6 there (_take_delete_base_vsr_source, _vsr_source, _take_delete_base_h3f_source, _h3f_source,
     # _take_delete_base_scene_file, _scene_file: a removed take is no source of an upscale, a finish or a scene analysis).
     # 2178 -> 2184.
+    # Model downloads: new generation/model_download_1.py (+37: the state file and the download line, the plan per family,
+    # the engine's lists, the three routes with their request models). 2109 -> 2146.
+    # Only into a folder the engine reads: -1 _dl_dest; +4 _dl_engine_folders, _DlRefused, _dl_same_folder, _dl_target.
+    # 2146 -> 2149.
+    # Plain model files only: +4 _DL_FOLDERS, _DL_SEGMENT, _DL_DEVICES, _dl_plain. 2149 -> 2153.
+    # Free space for the whole set: +1 _dl_space_short. 2153 -> 2154.
+    # A folder the engine names is compared by its text: +3 _dl_key, _dl_local, _dl_our_names. 2154 -> 2157.
+    # Delete a take (2109 -> 2184) and the model downloads (2109 -> 2157) on one head: 2109 + 75 + 48 = 2232.
     # A job stays with the engine that took it: +3, generation/lifecycle_1.py _comfy_job_engine and
     # generation/video_line_engine_1.py _vq_tomb_engine, _vq_tomb_look. 2109 -> 2112.
     # A cancel ends a take whose engine is gone (review #56): +1 generation/lifecycle_1.py _engine_gone_cause. 2112 -> 2113.
-    # Delete a take (2109 -> 2184) and a job stays with its engine (2109 -> 2113) on one head: 2109 + 75 + 4 = 2188.
-    assert len(declarations) == 2188
+    # dev (2232, with delete a take and the model downloads) and a job stays with its engine (+4) on one head: 2236.
+    assert len(declarations) == 2236
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1652,6 +1663,25 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Then body changed _take_delete_usage (what the check never reads is said). 2184 unchanged; 35252f10.. -> 75981bf4..
     # Then body changed _take_delete_plan (no engine_copy: the confirmation no longer speaks of the engine's copy).
     # 2184 unchanged; 75981bf4.. -> 46840b15..
+    # Model downloads: new generation/model_download_1.py (GET /models/download, POST /models/download/start and
+    # /stop); no existing body changed. 2109 -> 2146; d39bfa22.. -> 8411c0c5..
+    # Only into a folder the engine reads (GET /internal/folder_paths): -1 _dl_dest, +4 _dl_engine_folders, _DlRefused,
+    # _dl_same_folder, _dl_target; bodies changed _dl_why, _dl_one, _dl_answer, models_download_start. 2146 -> 2149;
+    # 8411c0c5.. -> a582ed1c..
+    # Plain model files only: +4 _DL_FOLDERS, _DL_SEGMENT, _DL_DEVICES, _dl_plain; body changed _dl_target, _dl_why.
+    # 2149 -> 2153; a582ed1c.. -> 1564b70f..
+    # Pinned addresses without a ".", ".." or empty part: body changed _dl_why. 2153 -> 2153; 1564b70f.. -> fcc77b6c..
+    # The bytes of a kept part read back for its sha256: bodies changed _DL_LINE, _dl_tasks, _dl_one, _dl_line. 2153 -> 2153; fcc77b6c.. -> 879f1636..
+    # Free space for the whole set: +1 _dl_space_short; bodies changed _DL_LINE, _dl_line, models_download_start. 2153 -> 2154; 879f1636.. -> f7223c87..
+    # The engine's folder that is there named: body changed _dl_target. 2154 -> 2154; f7223c87.. -> 7f1f5d71..
+    # The same-folder check alone (it holds that the folder is there): bodies changed _dl_same_folder, _dl_target. 2154 -> 2154; 7f1f5d71.. -> 0454c0cb..
+    # The free space reserve named in the refusal: body changed _dl_space_short. 2154 -> 2154; 0454c0cb.. -> 5db79109..
+    # A folder the engine names is compared by its text, never read unless local: +3 _dl_key, _dl_local, _dl_our_names; bodies changed _dl_same_folder, _dl_target. 2154 -> 2157; 5db79109.. -> 37ba87e6..
+    # Space sentences with amount() (KB, MB, GB): body changed _dl_space_short. 2157 -> 2157; 37ba87e6.. -> 3f30707e..
+    # The folder comparison without checks that change nothing (a string from _dl_engine_folders; NUL and empty never equal ours): body changed _dl_same_folder. 2157 -> 2157; 3f30707e.. -> ad97385d..
+    # Delete a take and the model downloads on one head: 46840b15.. / ad97385d.. -> ea25e49c..
+    # Follow-ups of #54: bodies changed _dl_target (the engine's local folder quoted as normpath reads it), _dl_answer (the
+    # other file's sizes with amount(), in bytes when both read the same or lie within a thousandth). 2232 -> 2232; ea25e49c.. -> 445c1daa..
     # A job stays with the engine that took it (comfy_endpoint.job_engine): +3 generation/lifecycle_1.py _comfy_job_engine,
     # generation/video_line_engine_1.py _vq_tomb_engine, _vq_tomb_look (the late-copy pass looks on each take's own
     # engine); bodies changed _v4_deliver_ready, _v4_poll_route, _cancel_route, _v4_recover_lost_submit, the first
@@ -1662,9 +1692,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # A cancel ends a take whose engine is gone (review #56): +1 generation/lifecycle_1.py _engine_gone_cause; body
     # changed _cancel_route (Contract 3 and Contract 4: cancelled here, reason unreachable, with its cause).
     # 2112 -> 2113; 51a9f5db.. -> 0671aa39..
-    # Delete a take and a job stays with its engine on one head: 46840b15.. / 0671aa39.. -> 187fa525..
+    # dev (445c1daa..) and a job stays with its engine (0671aa39..) on one head: -> 188491a3..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '187fa525954a73e165902c561a095d498cec1bc6b3b11b43ccfbc2f2ea2c3791'
+        '188491a315e8d8c7d4b4e674352eed9ae564ea21b754e0c17eee051a70fa60e8'
     )
 
 
