@@ -1683,8 +1683,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Follow-ups of #54: bodies changed _dl_target (the engine's local folder quoted as normpath reads it), _dl_answer (the
     # other file's sizes with amount(), in bytes when both read the same or lie within a thousandth). 2232 -> 2232; ea25e49c.. -> 445c1daa..
     # dev (445c1daa..) and /recipe/stamp refusing a removed take (9af39df2..) on one head: -> 1b94de9d..
+    # Then body changed _take_removed_job (its docstring: a job without a row was never deleted here and goes on to the stamp;
+    # only a ledger that cannot be read is refused by the stamp's own reads). 2233 unchanged; 1b94de9d.. -> fd801614..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '1b94de9d573811afc16a34c0513605427e6844278cced5df40ccea0d7fff1dfc'
+        'fd8016141054bf13a0ea9f271b990919b90c67aa5a7dbb630c500d53b99d487f'
     )
 
 

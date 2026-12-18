@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
 import struct
 import tempfile
 import threading
@@ -339,6 +340,20 @@ class TakeDeleteTests(unittest.TestCase):
         with mock.patch.object(self.api, "_v4_take_file", side_effect=self.api.RecipeError("the stamp was reached")) as stamp:
             self.assertEqual((self.post("/recipe/stamp", self.stamp_body(TAKE)), stamp.call_count),
                              ({"error": "That take was deleted", "reason_code": "take_removed"}, 0))
+
+    def test_recipe_stamp_takes_a_studio_job_without_a_row_for_no_removed_take(self) -> None:
+        # Without a row a studio job was never deleted here (a delete refuses it): it reaches the stamp, which goes on
+        # as for any job it finds no row for.
+        never = "studio:" + "3" * 32
+        with mock.patch.object(self.api, "_v4_take_file", side_effect=self.api.RecipeError("the stamp was reached")) as stamp:
+            self.assertEqual((self.post("/recipe/stamp", self.stamp_body(never)), stamp.call_count),
+                             ({"error": "Recipe stamping failed: the stamp was reached"}, 1))
+
+    def test_recipe_stamp_with_a_ledger_that_cannot_be_read_refuses_without_calling_a_take_deleted(self) -> None:
+        # Whether the take was deleted cannot be read there: the stamp's own read of the ledger refuses with its sentence.
+        with mock.patch.object(self.ledger, "get_record", side_effect=sqlite3.DatabaseError("database disk image is malformed")):
+            self.assertEqual(self.post("/recipe/stamp", self.stamp_body(TAKE)),
+                             {"error": "Recipe stamping failed: local media or generation ledger is unavailable."})
 
     def test_an_interrupted_delete_finishes_with_the_files_left(self) -> None:
         self.to_trash("harbour_0001.mp4")

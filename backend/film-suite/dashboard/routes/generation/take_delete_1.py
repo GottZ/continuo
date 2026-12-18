@@ -750,8 +750,9 @@ def _scene_file(project_ref: Any, take_id: str | None, media_id: str | None, pat
 
 
 def _take_removed_job(job_id: Any) -> bool:
-    """/recipe/stamp: whether a studio job is a removed take, in the scope of its ledger row. A row that cannot be read
-    answers False here; the stamp's own reads of the ledger then refuse."""
+    """/recipe/stamp: whether a studio job is a removed take, in the scope of its ledger row. A job without a row was
+    never deleted here (a delete refuses it): False, and the stamp goes on as for any job it finds no row for. A ledger
+    that cannot be read answers False as well; the stamp's own reads of it then refuse."""
     if not isinstance(job_id, str) or not job_id.startswith("studio:"):
         return False
     try:
