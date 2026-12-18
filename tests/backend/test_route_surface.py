@@ -1156,6 +1156,7 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Then +6 there (_take_delete_base_vsr_source, _vsr_source, _take_delete_base_h3f_source, _h3f_source,
     # _take_delete_base_scene_file, _scene_file: a removed take is no source of an upscale, a finish or a scene analysis).
     # 2178 -> 2184.
+    # Then +1 there (_take_removed_job: /recipe/stamp writes no settings file of a removed take). 2184 -> 2185.
     # Model downloads: new generation/model_download_1.py (+37: the state file and the download line, the plan per family,
     # the engine's lists, the three routes with their request models). 2109 -> 2146.
     # Only into a folder the engine reads: -1 _dl_dest; +4 _dl_engine_folders, _DlRefused, _dl_same_folder, _dl_target.
@@ -1164,7 +1165,8 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Free space for the whole set: +1 _dl_space_short. 2153 -> 2154.
     # A folder the engine names is compared by its text: +3 _dl_key, _dl_local, _dl_our_names. 2154 -> 2157.
     # Delete a take (2109 -> 2184) and the model downloads (2109 -> 2157) on one head: 2109 + 75 + 48 = 2232.
-    assert len(declarations) == 2232
+    # dev (2232, with the model downloads) and /recipe/stamp refusing a removed take (+1) on one head: 2233.
+    assert len(declarations) == 2233
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1659,6 +1661,8 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Then body changed _take_delete_usage (what the check never reads is said). 2184 unchanged; 35252f10.. -> 75981bf4..
     # Then body changed _take_delete_plan (no engine_copy: the confirmation no longer speaks of the engine's copy).
     # 2184 unchanged; 75981bf4.. -> 46840b15..
+    # Then +1 there (_take_removed_job); body changed recipe_stamp (a removed take is refused with take_removed before
+    # the take or its folder is read). 2184 -> 2185; 46840b15.. -> 9af39df2..
     # Model downloads: new generation/model_download_1.py (GET /models/download, POST /models/download/start and
     # /stop); no existing body changed. 2109 -> 2146; d39bfa22.. -> 8411c0c5..
     # Only into a folder the engine reads (GET /internal/folder_paths): -1 _dl_dest, +4 _dl_engine_folders, _DlRefused,
@@ -1678,8 +1682,11 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Delete a take and the model downloads on one head: 46840b15.. / ad97385d.. -> ea25e49c..
     # Follow-ups of #54: bodies changed _dl_target (the engine's local folder quoted as normpath reads it), _dl_answer (the
     # other file's sizes with amount(), in bytes when both read the same or lie within a thousandth). 2232 -> 2232; ea25e49c.. -> 445c1daa..
+    # dev (445c1daa..) and /recipe/stamp refusing a removed take (9af39df2..) on one head: -> 1b94de9d..
+    # Then body changed _take_removed_job (its docstring: a job without a row was never deleted here and goes on to the stamp;
+    # only a ledger that cannot be read is refused by the stamp's own reads). 2233 unchanged; 1b94de9d.. -> fd801614..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '445c1daa54940ea78f2dbfc7e24e8004de5eed53f316b4ce1862ecd72862f1cc'
+        'fd8016141054bf13a0ea9f271b990919b90c67aa5a7dbb630c500d53b99d487f'
     )
 
 

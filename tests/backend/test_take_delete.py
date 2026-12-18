@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
 import struct
 import tempfile
 import threading
@@ -311,6 +312,49 @@ class TakeDeleteTests(unittest.TestCase):
                 self.assertEqual((getattr(caught.exception, "reason_code", None) or caught.exception.code, base.call_count), ("take_removed", 0))
                 self.assertIs(read(OTHER), found)  # a take that is not removed reaches the reader
 
+    def test_a_removed_take_gets_no_settings_file_from_recipe_stamp(self) -> None:
+        # Its file may be back from the trash: /recipe/stamp refuses before it reads the take or its folder, as the
+        # upscale, finish and scene sources do. A take that is not removed reaches the stamp.
+        self.assertTrue(self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})["ok"])
+        shutil.copy(self.trash / "harbour_0001.mp4", self.take)
+        self.ledger.rows[OTHER] = _row(OTHER, None)
+        reached = self.api.RecipeError("the stamp was reached")
+        with mock.patch.object(self.api, "_v4_take_file", side_effect=reached) as stamp:
+            for take_id, answer, calls in ((TAKE, {"error": "That take was deleted", "reason_code": "take_removed"}, 0),
+                                           (OTHER, {"error": "Recipe stamping failed: the stamp was reached"}, 1)):
+                with self.subTest(take_id):
+                    stamp.reset_mock()
+                    body = {"path": str(self.take), "recipe": {"prompt": "Harbour crane at dusk"}, "approved_roots": [str(self.project)],
+                            "job_id": take_id}
+                    self.assertEqual((self.post("/recipe/stamp", body), stamp.call_count), (answer, calls))
+
+    def stamp_body(self, take_id: str) -> dict:
+        return {"path": str(self.take), "recipe": {"prompt": "Harbour crane at dusk"}, "approved_roots": [str(self.project)],
+                "job_id": take_id}
+
+    def test_recipe_stamp_finds_a_removed_contract3_take_by_the_project_in_its_request(self) -> None:
+        # A Contract-3 row keeps project_id empty (the ledger refuses one there); its project is in the frozen request.
+        self.ledger.rows[TAKE].project_id = None
+        self.assertTrue(self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})["ok"])
+        shutil.copy(self.trash / "harbour_0001.mp4", self.take)
+        with mock.patch.object(self.api, "_v4_take_file", side_effect=self.api.RecipeError("the stamp was reached")) as stamp:
+            self.assertEqual((self.post("/recipe/stamp", self.stamp_body(TAKE)), stamp.call_count),
+                             ({"error": "That take was deleted", "reason_code": "take_removed"}, 0))
+
+    def test_recipe_stamp_takes_a_studio_job_without_a_row_for_no_removed_take(self) -> None:
+        # Without a row a studio job was never deleted here (a delete refuses it): it reaches the stamp, which goes on
+        # as for any job it finds no row for.
+        never = "studio:" + "3" * 32
+        with mock.patch.object(self.api, "_v4_take_file", side_effect=self.api.RecipeError("the stamp was reached")) as stamp:
+            self.assertEqual((self.post("/recipe/stamp", self.stamp_body(never)), stamp.call_count),
+                             ({"error": "Recipe stamping failed: the stamp was reached"}, 1))
+
+    def test_recipe_stamp_with_a_ledger_that_cannot_be_read_refuses_without_calling_a_take_deleted(self) -> None:
+        # Whether the take was deleted cannot be read there: the stamp's own read of the ledger refuses with its sentence.
+        with mock.patch.object(self.ledger, "get_record", side_effect=sqlite3.DatabaseError("database disk image is malformed")):
+            self.assertEqual(self.post("/recipe/stamp", self.stamp_body(TAKE)),
+                             {"error": "Recipe stamping failed: local media or generation ledger is unavailable."})
+
     def test_an_interrupted_delete_finishes_with_the_files_left(self) -> None:
         self.to_trash("harbour_0001.mp4")
         plan = self.plan()
@@ -590,6 +634,30 @@ class TakeDeleteTests(unittest.TestCase):
             fresh = self.output / "replacement.tmp"
             fresh.write_bytes(b"other picture bytes!!!")
             os.replace(fresh, self.take)
+            return answer
+
+        with mock.patch.object(self.api, "_take_delete_plan", side_effect=plan_then_replace):
+            answer = self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})
+        self.assertEqual((answer["ok"], answer["reason_code"]), (False, "file_changed"), answer)
+        self.assertEqual((self.moved, self.take.read_bytes()), ([], b"other picture bytes!!!"))
+        self.assertTrue((self.output / "harbour_0001.flux3.json").exists())
+        self.assertEqual(self.post("/takes/removed", {"owner_scope": SCOPE})["take_ids"], [])
+
+    def test_a_take_file_replaced_with_the_same_size_and_time_is_never_moved(self) -> None:
+        # As shutil.copy2 or robocopy leave a copy: another file of the same size with the old modification time. Only
+        # the file id (device and number) tells it from the one the plan measured.
+        real_plan = self.api._take_delete_plan
+
+        def plan_then_replace(request):
+            answer = real_plan(request)
+            before = os.stat(self.take)
+            fresh = self.output / "replacement.tmp"
+            fresh.write_bytes(b"other picture bytes!!!")
+            os.replace(fresh, self.take)
+            os.utime(self.take, ns=(before.st_atime_ns, before.st_mtime_ns))
+            after = os.stat(self.take)
+            self.assertEqual((after.st_size, after.st_mtime_ns), (before.st_size, before.st_mtime_ns))
+            self.assertNotEqual((after.st_dev, after.st_ino), (before.st_dev, before.st_ino))
             return answer
 
         with mock.patch.object(self.api, "_take_delete_plan", side_effect=plan_then_replace):
