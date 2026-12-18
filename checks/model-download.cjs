@@ -5,8 +5,9 @@
 // file with size, licence and the folder it goes into, the files to put in place by hand and the nodes still missing; Download
 // sends the family and the file keys only (never an address), all files or one; progress per file, Stop with what is
 // kept and Resume, a failure with its reason and Retry; when a file arrives the model list is read again and the
-// model can be picked; a reload finds a running download; an engine on another computer shows the button off with
-// the reason.
+// model can be picked; a reload finds a running download. ComfyUI on another computer: its ComfyUI-Manager loads the
+// files, the dialog says only the size is compared and that a started file loads to its end; without a Manager the
+// button is off with the reason.
 
 const assert = require('assert')
 const { mount, runSuite, decideNoProject } = require('./lib/mount.cjs')
@@ -42,17 +43,18 @@ const FILES = {
   [GATED]: { name: 'first_upsampler.safetensors', folder: 'text_encoders', bytes: 9_000_000_000, license: 'other', gated: true, state: 'missing', can: false,
     why: { code: 'gated', text: 'Gated at Hugging Face: the file needs a sign-in and an accepted licence there' }, url: 'https://huggingface.co/x/y/resolve/' + 'a'.repeat(40) + '/first_upsampler.safetensors' }
 }
-const ELSEWHERE_WHY = { code: 'elsewhere', text: 'ComfyUI runs on 192.0.2.10; Continuo loads model files only for a ComfyUI on this computer' }
+const ELSEWHERE_WHY = { code: 'no_manager', text: 'ComfyUI on 192.0.2.10 answers no ComfyUI-Manager route; the Manager is there when ComfyUI starts with --enable-manager' }
 
 // The backend as the page sees it, all of its state in the page (it survives a remount, as the backend's file does).
-const backend = ({ elsewhere = false, tasks = {}, gone = [], nodes = ['FirstPictureNode'] } = {}) => new Function('url', 'opts', `
-  const d = window.__dl || (window.__dl = { elsewhere: ${elsewhere}, tasks: ${JSON.stringify(tasks)}, gone: ${JSON.stringify(gone)}, files: ${JSON.stringify(FILES)}, nodes: ${JSON.stringify(nodes)}, arrived: false, n: 0 })
-  if (d.elsewhere) for (const f of Object.values(d.files)) if (f.can) { Object.assign(f, { can: false, why: ${JSON.stringify(ELSEWHERE_WHY)} }); delete f.into }
+// Answers are copies, as over HTTP: a change to the stand-in's state reaches the page only through a read.
+const backend = ({ elsewhere = false, manager = false, tasks = {}, gone = [], nodes = ['FirstPictureNode'] } = {}) => new Function('url', 'opts', `
+  const d = window.__dl || (window.__dl = { elsewhere: ${elsewhere}, manager: ${manager}, tasks: ${JSON.stringify(tasks)}, gone: ${JSON.stringify(gone)}, files: ${JSON.stringify(FILES)}, nodes: ${JSON.stringify(nodes)}, arrived: false, n: 0 })
+  if (d.elsewhere) for (const f of Object.values(d.files)) if (f.can) { if (!d.manager) Object.assign(f, { can: false, why: ${JSON.stringify(ELSEWHERE_WHY)} }); delete f.into }
   const answer = plan => {
     const missing = Object.keys(d.files).filter(key => !(d.tasks[key] && d.tasks[key].state === 'done') || d.gone.includes(key))
     const out = { schema: 'studio.model-download/1', engine: d.elsewhere ? { reachable: true, address: '192.0.2.10:8188', on: '192.0.2.10' } : { reachable: true, address: '127.0.0.1:8188', on: 'this computer' },
-      check: d.elsewhere ? null : 'sha256', tasks: JSON.parse(JSON.stringify(d.tasks)) }
-    if (plan) Object.assign(out, { families: missing.length ? { 'first-picture': { missing, nodes_missing: d.nodes } } : {}, files: Object.fromEntries(missing.map(k => [k, d.files[k]])) })
+      check: d.elsewhere ? 'size' : 'sha256', tasks: JSON.parse(JSON.stringify(d.tasks)) }
+    if (plan) Object.assign(out, { families: missing.length ? { 'first-picture': { missing, nodes_missing: d.nodes } } : {}, files: JSON.parse(JSON.stringify(Object.fromEntries(missing.map(k => [k, d.files[k]])))) })
     return out
   }
   if (url === '/models/catalog') return d.arrived ? ${JSON.stringify(catalog(true))} : ${JSON.stringify(catalog(false))}
@@ -63,7 +65,7 @@ const backend = ({ elsewhere = false, tasks = {}, gone = [], nodes = ['FirstPict
     return answer(url.endsWith('plan=1'))
   }
   if (url === '/models/download/start') {
-    opts.body.files.forEach((key, i) => { d.tasks[key] = { state: i ? 'waiting' : 'running', bytes: d.files[key].bytes, done_bytes: 0, family: opts.body.family, how: 'here' } })
+    opts.body.files.forEach((key, i) => { d.tasks[key] = { state: i ? 'waiting' : 'running', bytes: d.files[key].bytes, done_bytes: 0, family: opts.body.family, how: d.elsewhere ? 'manager' : 'here' } })
     return { ...answer(true), started: opts.body.files }
   }
   if (url === '/models/download/stop') {
@@ -168,6 +170,34 @@ void runSuite('model-download', async check => {
       assert.deepEqual(m.errors, [])
     } finally { await m.close() }
   })
+  await check('an engine on this computer reads as before the ComfyUI-Manager route: no Manager note while a file loads, Download after a stop before any byte, no size note on a finished file', async () => {
+    const m = await opened({ tasks: {
+      [MAIN]: { state: 'running', bytes: FILES[MAIN].bytes, done_bytes: 1_050_000_000, family: 'first-picture', how: 'here' },
+      [ENC]: { state: 'stopped', bytes: FILES[ENC].bytes, done_bytes: 0, family: 'first-picture', how: 'here' } } })
+    try {
+      await (await unavailableRow(m)).click()
+      const enc = m.page.locator(`[data-testid="fim-dl-file"][data-key="${ENC}"]`)
+      await enc.waitFor()
+      assert.equal((await enc.getByTestId('fim-dl-one').innerText()).trim(), 'Download')
+      assert.equal(await m.page.getByTestId('fim-dl-manager').count(), 0)
+      await m.page.evaluate(k => { Object.assign(window.__dl.tasks[k], { state: 'done', done_bytes: window.__dl.tasks[k].bytes, checked: 'sha256' }) }, MAIN)
+      await m.page.waitForFunction(() => ((document.querySelector('[data-testid="fim-dl-done"]') || {}).textContent || '') === '1 file loaded', null, { timeout: 8000 })
+      assert.deepEqual(m.errors, [])
+    } finally { await m.close() }
+  })
+  await check('a download the Manager on another computer may have gone on with says so, not bytes on this disk', async () => {
+    const reason = 'Hermes stopped while the file was loading; the Manager on 192.0.2.10 may have loaded it on'
+    const m = await opened({ elsewhere: true, manager: true, tasks: {
+      [ENC]: { state: 'stopped', code: 'interrupted', reason, bytes: FILES[ENC].bytes, done_bytes: 0, family: 'first-picture', how: 'manager' } } })
+    try {
+      await (await unavailableRow(m)).click()
+      const enc = m.page.locator(`[data-testid="fim-dl-file"][data-key="${ENC}"]`)
+      await enc.waitFor()
+      assert.equal((await enc.getByTestId('fim-dl-file-state').innerText()).trim(), `Stopped · ${reason}`)
+      assert.equal((await enc.getByTestId('fim-dl-one').innerText()).trim(), 'Retry')
+      assert.deepEqual(m.errors, [])
+    } finally { await m.close() }
+  })
   await check('while a kept part is read back for its sha256 the row says so, with the bytes read', async () => {
     const m = await opened({ tasks: { [MAIN]: { state: 'running', bytes: FILES[MAIN].bytes, done_bytes: 0, checking_bytes: 1_050_000_000, family: 'first-picture', how: 'here' } } })
     try {
@@ -192,7 +222,7 @@ void runSuite('model-download', async check => {
       assert.deepEqual(m.errors, [])
     } finally { await m.close() }
   })
-  await check('an engine on another computer: the button is there, off, and says why', async () => {
+  await check('an engine on another computer without a ComfyUI-Manager: the button is there, off, and says why', async () => {
     const m = await opened({ elsewhere: true })
     try {
       const button = await unavailableRow(m)
@@ -202,7 +232,41 @@ void runSuite('model-download', async check => {
       assert.equal(await m.page.getByTestId('fim-dl-dialog').count(), 0, 'an off button opens nothing')
       assert.deepEqual(await posts(m, '/models/download/start'), [])
       const why = await button.getAttribute('title')
-      assert.ok(why.startsWith('Download · ') && why.includes('192.0.2.10'), why)
+      assert.ok(why.startsWith('Download · ') && why.includes('192.0.2.10') && why.includes('--enable-manager'), why)
+      assert.deepEqual(m.errors, [])
+    } finally { await m.close() }
+  })
+  await check('an engine on another computer with its ComfyUI-Manager: the files load there, only the size is claimed', async () => {
+    const refused = 'The Manager on 192.0.2.10 ended the download as failed without a reason. It loads model files only when ComfyUI listens on loopback or network_mode is personal_cloud, and security_level is normal or below, in user/__manager/config.ini on that computer (read when ComfyUI starts); one of these may be set otherwise'
+    const m = await opened({ elsewhere: true, manager: true, tasks: {
+      [LORA]: { state: 'failed', code: 'manager_refused', reason: refused, bytes: FILES[LORA].bytes, done_bytes: 98_000, family: 'first-picture', how: 'manager' } } })
+    try {
+      const button = await unavailableRow(m)
+      assert.equal(await button.getAttribute('data-state'), 'ready')
+      await button.click()
+      const dialog = m.page.getByTestId('fim-dl-dialog')
+      await dialog.waitFor()
+      assert.equal((await m.page.getByTestId('fim-dl-where').innerText()).trim(), '3 files · 5.7 GB · on 192.0.2.10')
+      assert.equal((await m.page.getByTestId('fim-dl-check').innerText()).trim(), 'Continuo compares each file’s size on 192.0.2.10; the sha256 cannot be read there')
+      assert.ok(!(await dialog.innerText()).includes('sha256 checked'))
+      const lora = m.page.locator(`[data-testid="fim-dl-file"][data-key="${LORA}"]`)
+      assert.equal((await lora.getByTestId('fim-dl-file-state').innerText()).trim(), `Failed · ${refused}`)
+      assert.equal((await lora.getByTestId('fim-dl-one').innerText()).trim(), 'Retry')
+      await m.page.getByTestId('fim-dl-start').click()
+      await m.page.locator(`[data-testid="fim-dl-file"][data-key="${MAIN}"][data-state="running"]`).waitFor()
+      assert.equal((await m.page.getByTestId('fim-dl-manager').innerText()).trim(), 'A file the Manager has started loads to its end there; Stop keeps the next files from being sent')
+      // An engine that stops answering while the Manager loads is said on the row.
+      await m.page.evaluate(k => { window.__dl.tasks[k].engine_answers = false; window.__dl.tasks[k].done_bytes = 1_050_000_000 }, MAIN)
+      await m.page.waitForFunction(k => ((document.querySelector(`[data-testid="fim-dl-file"][data-key="${k}"] [data-testid="fim-dl-file-state"]`) || {}).textContent || '') === 'Engine not answering · 1.1 of 4.2 GB', MAIN, { timeout: 8000 })
+      assert.deepEqual(await posts(m, '/models/download/start'), [{ family: 'first-picture', files: [MAIN, ENC, LORA] }])
+      // A restart of ComfyUI there leaves a part under the name: the task fails with the fact, and the next look at the
+      // engine moves the file to By hand (no Retry: another request would only be answered with the part).
+      const left = 'ComfyUI restarted while the file was loading. A part of first_style.safetensors (98 KB of 300 MB) is in loras/first on 192.0.2.10; a download through the Manager can only work once it is removed there. Continuo does not delete on that computer'
+      await m.page.evaluate(([k, text]) => { Object.assign(window.__dl.tasks[k], { state: 'failed', code: 'left', reason: text }); Object.assign(window.__dl.files[k], { state: 'different', can: false, why: { code: 'different', text } }) }, [ENC, left])
+      await m.page.locator(`[data-testid="fim-dl-hand"] [data-testid="fim-dl-file"][data-key="${ENC}"]`).waitFor({ timeout: 8000 })
+      assert.equal(await m.page.locator(`[data-testid="fim-dl-file"][data-key="${ENC}"] [data-testid="fim-dl-one"]`).count(), 0)
+      await m.page.evaluate(keys => { for (const k of keys) { const t = window.__dl.tasks[k]; Object.assign(t, { state: 'done', done_bytes: t.bytes, checked: 'size' }) } }, [MAIN, LORA])
+      await m.page.waitForFunction(() => ((document.querySelector('[data-testid="fim-dl-done"]') || {}).textContent || '') === '2 files loaded · size matches', null, { timeout: 8000 })
       assert.deepEqual(m.errors, [])
     } finally { await m.close() }
   })

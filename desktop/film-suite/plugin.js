@@ -73441,6 +73441,7 @@ function useModelDownloads(onArrived) {
   const [issue, setIssue2] = useState("");
   const [busy2, setBusy] = useState(false);
   const doneRef = useRef(null);
+  const activeRef = useRef(/* @__PURE__ */ new Set());
   const arrivedRef = useRef(onArrived);
   arrivedRef.current = onArrived;
   const take = useCallback((answer, withPlan) => {
@@ -73449,11 +73450,14 @@ function useModelDownloads(onArrived) {
     const done = Object.keys(next).filter((key) => next[key].state === "done");
     const fresh = doneRef.current && done.some((key) => !doneRef.current.has(key));
     doneRef.current = new Set(done);
+    const active2 = Object.keys(next).filter((key) => modelDlActive(next[key]));
+    const ended = [...activeRef.current].some((key) => !active2.includes(key) && next[key] && next[key].how === "manager");
+    activeRef.current = new Set(active2);
     setTasks(next);
     if (withPlan) setPlan(answer);
     else setPlan((current2) => current2 ? { ...current2, engine: answer.engine || current2.engine } : current2);
     if (fresh && arrivedRef.current) arrivedRef.current();
-    return fresh;
+    return fresh || ended;
   }, []);
   const read2 = useCallback(async (withPlan) => {
     try {
@@ -73549,14 +73553,15 @@ function modelDlFileState(file) {
   const task = file.task;
   if (task && task.state === "waiting") return "Waiting";
   if (task && task.state === "running") {
-    return task.checking_bytes != null ? `Checking what is on disk · ${modelDlOf(task.checking_bytes, file.bytes)}` : modelDlOf(task.done_bytes, file.bytes);
+    const shown = task.checking_bytes != null ? `Checking what is on disk · ${modelDlOf(task.checking_bytes, file.bytes)}` : modelDlOf(task.done_bytes, file.bytes);
+    return `${task.engine_answers === false ? "Engine not answering · " : ""}${shown}`;
   }
   if (task && task.state === "failed") return `Failed · ${task.reason || "The download failed"}`;
-  if (task && task.state === "stopped") return `Stopped · ${modelDlOf(task.done_bytes, file.bytes)} on disk`;
+  if (task && task.state === "stopped") return task.how === "manager" ? `Stopped${task.reason ? ` · ${task.reason}` : ""}` : `Stopped · ${modelDlOf(task.done_bytes, file.bytes)} on disk`;
   if (!file.can) return file.why.text;
   return file.part_bytes ? `Missing · ${modelDlOf(file.part_bytes, file.bytes)} on disk` : "Missing";
 }
-var modelDlOneLabel = (file) => file.part_bytes || file.task && file.task.state !== "done" && Number(file.task.done_bytes) > 0 ? "Resume" : file.task && file.task.state === "failed" ? "Retry" : "Download";
+var modelDlOneLabel = (file) => file.part_bytes || file.task && file.task.state !== "done" && file.task.how !== "manager" && Number(file.task.done_bytes) > 0 ? "Resume" : file.task && (file.task.state === "failed" || file.task.state === "stopped" && file.task.how === "manager") ? "Retry" : "Download";
 function ModelDownloadDialog({ familyId, familyLabel, downloads, onClose }) {
   const info = familyDownload(downloads, familyId);
   const finished = Object.entries(downloads.tasks).filter(([, task]) => task.family === familyId && task.state === "done");
@@ -73595,7 +73600,8 @@ function ModelDownloadDialog({ familyId, familyLabel, downloads, onClose }) {
     file.task && file.task.state === "running" ? jsx41("div", { className: "fmd-bar", role: "progressbar", "aria-label": `${file.name} progress`, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": modelDlPct(file.task.done_bytes, file.bytes), children: jsx41("i", { style: { width: `${modelDlPct(file.task.done_bytes, file.bytes)}%` } }) }, "b") : null
   ] }, file.key);
   const startReason = !info ? "Nothing to load" : info.off;
-  const checkNote = info && info.check === "sha256" ? "Each file is put in place only with the size and sha256 on record" : "";
+  const checkNote = !info ? "" : info.check === "sha256" ? "Each file is put in place only with the size and sha256 on record" : info.check === "size" && info.on ? `Continuo compares each file’s size on ${info.on}; the sha256 cannot be read there` : "";
+  const managerNote = active.some((file) => file.task.how === "manager") ? "A file the Manager has started loads to its end there; Stop keeps the next files from being sent" : "";
   return jsx41(Dialog, { open: true, onOpenChange: (next) => {
     if (!next) onClose();
   }, children: jsxs35(DialogContent, { className: "fmd", "data-testid": "fim-dl-dialog", "data-family": familyId, fitContent: true, children: [
@@ -73608,9 +73614,10 @@ function ModelDownloadDialog({ familyId, familyLabel, downloads, onClose }) {
     ] }, "hand") : null,
     info && info.unsourced.length ? jsx41("p", { className: "fmd-note", "data-testid": "fim-dl-unsourced", children: `No source on record: ${info.unsourced.join(", ")}` }, "u") : null,
     info && info.nodes.length ? jsx41("p", { className: "fmd-note", "data-testid": "fim-dl-nodes", children: `Still missing on the engine: the nodes ${info.nodes.join(", ")}; they come with a node package installed on that computer` }, "n") : null,
-    finished.length && !active.length ? jsx41("p", { className: "fmd-note", "data-testid": "fim-dl-done", children: [`${finished.length} ${finished.length === 1 ? "file" : "files"} loaded`, ...finished.filter(([, task]) => task.leftover).map(([, task]) => `${task.leftover} stayed in the folder`)].join(" · ") }, "d") : null,
+    finished.length && !active.length ? jsx41("p", { className: "fmd-note", "data-testid": "fim-dl-done", children: [`${finished.length} ${finished.length === 1 ? "file" : "files"} loaded`, ...finished.some(([, task]) => task.checked === "size") ? ["size matches"] : [], ...finished.filter(([, task]) => task.leftover).map(([, task]) => `${task.leftover} stayed in the folder`)].join(" · ") }, "d") : null,
     downloads.issue ? jsx41("p", { className: "fmd-note is-err", role: "alert", "data-testid": "fim-dl-issue", children: downloads.issue }, "i") : null,
     checkNote ? jsx41("p", { className: "fmd-note", "data-testid": "fim-dl-check", children: checkNote }, "c") : null,
+    managerNote ? jsx41("p", { className: "fmd-note", "data-testid": "fim-dl-manager", children: managerNote }, "mg") : null,
     jsxs35(DialogFooter, { children: [
       active.length ? jsx41(FwButton, { variant: "secondary", "data-testid": "fim-dl-stop", disabled: downloads.busy, onClick: () => downloads.stop(active.map((file) => file.key)), children: "Stop" }, "s") : null,
       jsx41(FwButton, { variant: active.length || !loadable.length ? "primary" : "secondary", "data-testid": "fim-dl-close", onClick: onClose, children: active.length || finished.length || files2.some((file) => file.task) ? "Close" : "Cancel" }, "x"),

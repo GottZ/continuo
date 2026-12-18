@@ -6,12 +6,12 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "af2c7f4cfb65df54fbc28a6fc907ce6b1cf44db9c2c2f0f7876a4bbdb0d2ad03"
+      "sha256": "81322c91f0860c413ead6d22e81b096d27b387cd5ee3b0a0ff8fc5f87ccde1ef"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
       "live_path_relative_to_hermes_home": "plugins/film-suite/dashboard/plugin_api.py",
-      "sha256": "bd4baa35efd8e3daef94a0483bca429813c2283adf6105e225fe24446b3f291e"
+      "sha256": "0da09eb5b7425d4fa33301ae9745addc8f2db0d6b60c47ed490200e49ee9a8b2"
     },
     "agent_plugin": {
       "repository_path": "backend/film-suite/__init__.py",
@@ -547,7 +547,7 @@
         "comfy_endpoint.py": "cdbbed1d5c2795f33c99988f35d606a9efb6bb87c09f0c81f2ef41444e173324",
         "comfy_failure.py": "e624c08dcace7920839bc89a2f136f69c5535273798a4ed9859bd9d633bc70e8",
         "comfy_root.py": "9dc7dbae64023fe35443ea9e6d7ab056db036a9e053db750a9ba5489a83282a1",
-        "comfyui_client.py": "cd0a1ee1015940b35994846e20585a66e6d0dc836f71d3caaba44abdf7d8cf06",
+        "comfyui_client.py": "d763d0edcfe68029b1321475dcaca9bfcbea000e5dc80b40c5ee6f72e4b4f647",
         "comfyui_preview.py": "ccc472bfca599df7f08737f853a979c8577ffae75fc1ca5de5b1c5f75ad41b09",
         "comfyui_provider.py": "54e5d546e095f451c7120e9d9ad052aa84e891843e80d04f769efb469f81a45f",
         "contract.py": "e8de15e11c128e7c664751be14aed4775eb29542aed160b475bf9add77e03fec",
@@ -734,7 +734,8 @@
         "generation/model_catalog_1.py": "d003aa22e0fc65e31ad2ceccbb08674a16253ee3ee826f1f2342d574f6138efa",
         "generation/model_catalog_bootstrap_1.py": "2afd384a515df7ef4feba7d820d2d4842b5ef13ba71219e7809015826c863862",
         "generation/model_choices_1.py": "456c26a80d437ee48332a9c3baece417d628179fe471e5b934f3b22e142aaaf4",
-        "generation/model_download_1.py": "c5c09e5e5c2ecc9b94fa83430ef498c9f62a5800fbe7dd46859409ca51b71e6c",
+        "generation/model_download_1.py": "3d0c972123cf568c429b6194c0e8c76e3a7b28bc15c5c12fbf49943117882933",
+        "generation/model_download_manager_1.py": "e0ce27bf0a34eacd195f943405c3583b0b148edc3ed6db819d43a1ab1d7ba386",
         "generation/model_sources_1.py": "532bb0e7da82ec6d3db1d4a84c1af312ec900130fb7c8c25cb69fc1a760e2930",
         "generation/models_1.py": "49e8c54701685f0b5515bb2945b92e7c1a1004050709212ccd8623e9da27d7ca",
         "generation/recipe_1.py": "ba40281187860e1918e76f41667ee2cec58a770c781699a16be6a459b51a7d83",

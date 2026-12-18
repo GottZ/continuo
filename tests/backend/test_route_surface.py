@@ -1164,7 +1164,11 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Free space for the whole set: +1 _dl_space_short. 2153 -> 2154.
     # A folder the engine names is compared by its text: +3 _dl_key, _dl_local, _dl_our_names. 2154 -> 2157.
     # Delete a take (2109 -> 2184) and the model downloads (2109 -> 2157) on one head: 2109 + 75 + 48 = 2232.
-    assert len(declarations) == 2232
+    # Model downloads through the ComfyUI-Manager for ComfyUI on another computer, in the new area
+    # generation/model_download_manager_1.py: +12 (_DL_MANAGER_POLL_S, _DL_MANAGER_QUIET_S, _DL_MANAGER_CONFIG,
+    # _DL_MANAGER_VERSIONS, _DL_MANAGER_ANSWERS, _dl_size, _dl_save_path, _dl_left_text, _dl_manager_why, _dl_manager,
+    # _dl_manager_version, _dl_manager_one). 2232 -> 2244.
+    assert len(declarations) == 2244
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1676,8 +1680,11 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Space sentences with amount() (KB, MB, GB): body changed _dl_space_short. 2157 -> 2157; 37ba87e6.. -> 3f30707e..
     # The folder comparison without checks that change nothing (a string from _dl_engine_folders; NUL and empty never equal ours): body changed _dl_same_folder. 2157 -> 2157; 3f30707e.. -> ad97385d..
     # Delete a take and the model downloads on one head: 46840b15.. / ad97385d.. -> ea25e49c..
+    # Model downloads through the ComfyUI-Manager: +12 declarations in generation/model_download_manager_1.py; bodies changed
+    # generation/model_download_1.py _dl_tasks, _dl_why, _dl_one, _dl_answer, models_download_start. 2232 -> 2244;
+    # ea25e49c.. -> a51f0bcc..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'ea25e49cfe298fbe2363e466140848db1240f627f49512a1a0958dfd8a3d211a'
+        'a51f0bcc39e2a3a9bb430d6c4abb019128ce82efb44e36745a5e7dde4b44c292'
     )
 
 

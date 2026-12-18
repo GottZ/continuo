@@ -186,8 +186,11 @@ class FakeEngine:
                 raise engine.error(404)
             return engine.folders
 
+        async def no_manager(_self, *args):
+            raise engine.error(404)  # a ComfyUI started without --enable-manager
+
         for name, fn in (("system_stats", system_stats), ("object_info", object_info), ("model_files", model_files), ("models", models),
-                         ("folder_paths", folder_paths)):
+                         ("folder_paths", folder_paths), ("manager_version", no_manager), ("manager_legacy_version", no_manager)):
             patch = mock.patch.object(client, name, fn, create=True)
             patch.start()
             test.addCleanup(patch.stop)
@@ -763,12 +766,14 @@ class ModelDownloadTests(unittest.TestCase):
         self.assertEqual(self.hub.requests, [])
 
     def test_an_engine_on_another_computer_is_not_loaded_into_from_here(self) -> None:
+        """Its files go through that computer's ComfyUI-Manager (test_model_download_manager.py); without one they stay
+        by hand, and Continuo itself fetches nothing."""
         with mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": ELSEWHERE}):
             answer = self.plan()
             row = answer["files"][ANIMA[0]]
-            self.assertEqual((answer["engine"]["on"], row["can"], row["why"]["code"]), ("192.0.2.10", False, "elsewhere"))
+            self.assertEqual((answer["engine"]["on"], answer["check"], row["can"], row["why"]["code"]), ("192.0.2.10", "size", False, "no_manager"))
             response = self.start("anima", ANIMA[:2])
-        self.assertEqual((response.status_code, response.json()["error"]["code"]), (409, "elsewhere"))
+        self.assertEqual((response.status_code, response.json()["error"]["code"]), (409, "no_manager"))
         self.assertEqual(self.hub.requests, [])
 
     # --- only into a folder this ComfyUI reads ---------------------------------------------------------------------

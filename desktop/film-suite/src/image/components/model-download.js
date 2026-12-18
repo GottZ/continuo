@@ -1,10 +1,11 @@
-// Image picker: load a model's missing files, all of them or one by one. The backend fetches each file from its
-// pinned source into a folder the engine reads (the dialog names it) and puts it in place only with the size and
-// sha256 on record; this page sends a family id and file keys, never an address (/models/download/start). One read
-// answers everything: /models/download (the downloads) and with plan=1 per family the missing files, each with size,
-// licence and whether Continuo can load it, else why. The downloads live in the backend, so a reload of the page finds
-// them again; while one runs the page reads every 2 s and, once a file arrived, reads the model lists again so the
-// model can be picked.
+// Image picker: load a model's missing files, all of them or one by one. With ComfyUI on this computer the backend
+// fetches each file from its pinned source into a folder the engine reads (the dialog names it) and puts it in place
+// only with the size and sha256 on record; with ComfyUI on another computer that computer's ComfyUI-Manager fetches it
+// and only the size is compared. This page sends a family id and file keys, never an address (/models/download/start).
+// One read answers everything: /models/download (the downloads) and with plan=1 per family the missing files, each with
+// size, licence and whether Continuo can load it, else why. The downloads live in the backend, so a reload of the page
+// finds them again; while one runs the page reads every 2 s and, once a file arrived, reads the model lists again so
+// the model can be picked.
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@hermes/plugin-sdk";
 import { rest } from "../../shared/api/runtime.js";
 import { useCallback, useEffect, useRef, useState } from "../../shared/util/react.js";
@@ -34,6 +35,7 @@ function useModelDownloads(onArrived) {
   const [issue, setIssue] = useState('')
   const [busy, setBusy] = useState(false)
   const doneRef = useRef(null)
+  const activeRef = useRef(new Set())
   const arrivedRef = useRef(onArrived)
   arrivedRef.current = onArrived
   const take = useCallback((answer, withPlan) => {
@@ -42,11 +44,16 @@ function useModelDownloads(onArrived) {
     const done = Object.keys(next).filter(key => next[key].state === 'done')
     const fresh = doneRef.current && done.some(key => !doneRef.current.has(key))
     doneRef.current = new Set(done)
+    // A download through the ComfyUI-Manager that ended (loaded, failed, stopped) can change what the engine has: the
+    // plan is read again, so a part it left behind on another computer shows as the fact it is.
+    const active = Object.keys(next).filter(key => modelDlActive(next[key]))
+    const ended = [...activeRef.current].some(key => !active.includes(key) && next[key] && next[key].how === 'manager')
+    activeRef.current = new Set(active)
     setTasks(next)
     if (withPlan) setPlan(answer)
     else setPlan(current => (current ? { ...current, engine: answer.engine || current.engine } : current))
     if (fresh && arrivedRef.current) arrivedRef.current()
-    return fresh
+    return fresh || ended
   }, [])
   const read = useCallback(async withPlan => {
     try {
@@ -119,16 +126,18 @@ function modelDlFileState(file) {
   const task = file.task
   if (task && task.state === 'waiting') return 'Waiting'
   if (task && task.state === 'running') {
-    return task.checking_bytes != null ? `Checking what is on disk · ${modelDlOf(task.checking_bytes, file.bytes)}` : modelDlOf(task.done_bytes, file.bytes)
+    const shown = task.checking_bytes != null ? `Checking what is on disk · ${modelDlOf(task.checking_bytes, file.bytes)}` : modelDlOf(task.done_bytes, file.bytes)
+    return `${task.engine_answers === false ? 'Engine not answering · ' : ''}${shown}`
   }
   if (task && task.state === 'failed') return `Failed · ${task.reason || 'The download failed'}`
-  if (task && task.state === 'stopped') return `Stopped · ${modelDlOf(task.done_bytes, file.bytes)} on disk`
+  // Through the Manager the file is on another computer, whose disk Continuo does not read: the reason, not bytes on disk.
+  if (task && task.state === 'stopped') return task.how === 'manager' ? `Stopped${task.reason ? ` · ${task.reason}` : ''}` : `Stopped · ${modelDlOf(task.done_bytes, file.bytes)} on disk`
   if (!file.can) return file.why.text
   return file.part_bytes ? `Missing · ${modelDlOf(file.part_bytes, file.bytes)} on disk` : 'Missing'
 }
 
-const modelDlOneLabel = file => (file.part_bytes || (file.task && file.task.state !== 'done' && Number(file.task.done_bytes) > 0) ? 'Resume'
-  : file.task && file.task.state === 'failed' ? 'Retry' : 'Download')
+const modelDlOneLabel = file => (file.part_bytes || (file.task && file.task.state !== 'done' && file.task.how !== 'manager' && Number(file.task.done_bytes) > 0) ? 'Resume'
+  : file.task && (file.task.state === 'failed' || (file.task.state === 'stopped' && file.task.how === 'manager')) ? 'Retry' : 'Download')
 
 /** Confirm, then follow: the files, their size, licence and where they go; one file or all; progress, stop, failure. */
 function ModelDownloadDialog({ familyId, familyLabel, downloads, onClose }) {
@@ -160,7 +169,9 @@ function ModelDownloadDialog({ familyId, familyLabel, downloads, onClose }) {
       ? jsx('div', { className: 'fmd-bar', role: 'progressbar', 'aria-label': `${file.name} progress`, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': modelDlPct(file.task.done_bytes, file.bytes), children: jsx('i', { style: { width: `${modelDlPct(file.task.done_bytes, file.bytes)}%` } }) }, 'b') : null
   ] }, file.key)
   const startReason = !info ? 'Nothing to load' : info.off
-  const checkNote = info && info.check === 'sha256' ? 'Each file is put in place only with the size and sha256 on record' : ''
+  const checkNote = !info ? '' : info.check === 'sha256' ? 'Each file is put in place only with the size and sha256 on record'
+    : info.check === 'size' && info.on ? `Continuo compares each file’s size on ${info.on}; the sha256 cannot be read there` : ''
+  const managerNote = active.some(file => file.task.how === 'manager') ? 'A file the Manager has started loads to its end there; Stop keeps the next files from being sent' : ''
   return jsx(Dialog, { open: true, onOpenChange: next => { if (!next) onClose() }, children:
     jsxs(DialogContent, { className: 'fmd', 'data-testid': 'fim-dl-dialog', 'data-family': familyId, fitContent: true, children: [
       jsx(DialogHeader, { children: jsx(DialogTitle, { children: `Download ${familyLabel}` }) }, 'h'),
@@ -172,9 +183,10 @@ function ModelDownloadDialog({ familyId, familyLabel, downloads, onClose }) {
       ] }, 'hand') : null,
       info && info.unsourced.length ? jsx('p', { className: 'fmd-note', 'data-testid': 'fim-dl-unsourced', children: `No source on record: ${info.unsourced.join(', ')}` }, 'u') : null,
       info && info.nodes.length ? jsx('p', { className: 'fmd-note', 'data-testid': 'fim-dl-nodes', children: `Still missing on the engine: the nodes ${info.nodes.join(', ')}; they come with a node package installed on that computer` }, 'n') : null,
-      finished.length && !active.length ? jsx('p', { className: 'fmd-note', 'data-testid': 'fim-dl-done', children: [`${finished.length} ${finished.length === 1 ? 'file' : 'files'} loaded`, ...finished.filter(([, task]) => task.leftover).map(([, task]) => `${task.leftover} stayed in the folder`)].join(' · ') }, 'd') : null,
+      finished.length && !active.length ? jsx('p', { className: 'fmd-note', 'data-testid': 'fim-dl-done', children: [`${finished.length} ${finished.length === 1 ? 'file' : 'files'} loaded`, ...(finished.some(([, task]) => task.checked === 'size') ? ['size matches'] : []), ...finished.filter(([, task]) => task.leftover).map(([, task]) => `${task.leftover} stayed in the folder`)].join(' · ') }, 'd') : null,
       downloads.issue ? jsx('p', { className: 'fmd-note is-err', role: 'alert', 'data-testid': 'fim-dl-issue', children: downloads.issue }, 'i') : null,
       checkNote ? jsx('p', { className: 'fmd-note', 'data-testid': 'fim-dl-check', children: checkNote }, 'c') : null,
+      managerNote ? jsx('p', { className: 'fmd-note', 'data-testid': 'fim-dl-manager', children: managerNote }, 'mg') : null,
       jsxs(DialogFooter, { children: [
         active.length ? jsx(FwButton, { variant: 'secondary', 'data-testid': 'fim-dl-stop', disabled: downloads.busy, onClick: () => downloads.stop(active.map(file => file.key)), children: 'Stop' }, 's') : null,
         jsx(FwButton, { variant: active.length || !loadable.length ? 'primary' : 'secondary', 'data-testid': 'fim-dl-close', onClick: onClose, children: active.length || finished.length || files.some(file => file.task) ? 'Close' : 'Cancel' }, 'x'),

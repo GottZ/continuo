@@ -42,6 +42,7 @@ MAX_JSON_BYTES = 16 * 1024 * 1024
 VIEW_MAX_BYTES = 2 * 1024 * 1024 * 1024
 VIEW_MIN_BYTES = 65536
 STREAM_MAX_BYTES = 1 << 30
+MANAGER_TEXT_MAX_BYTES = 4096  # the ComfyUI-Manager's text answers (its version, an empty queue answer)
 
 
 class ComfyClientError(Exception):
@@ -120,6 +121,7 @@ class ComfyUIClient:
         query: Mapping[str, str] | None = None,
         stream: bool = False,
         origin: str | None = None,
+        max_bytes: int | None = None,
     ) -> Any:
         return await asyncio.to_thread(
             self._blocking_request,
@@ -129,6 +131,7 @@ class ComfyUIClient:
             query=query,
             stream=stream,
             origin=origin,
+            max_bytes=max_bytes,
         )
 
     def _blocking_request(
@@ -140,6 +143,7 @@ class ComfyUIClient:
         query: Mapping[str, str] | None = None,
         stream: bool = False,
         origin: str | None = None,
+        max_bytes: int | None = None,
     ) -> Any:
         url = (self.origin if origin is None else origin) + path
         if query:
@@ -154,7 +158,7 @@ class ComfyUIClient:
         try:
             with urlopen(request, timeout=READ_TIMEOUT_SECONDS) as response:
                 if stream:
-                    return self._read_stream(response)
+                    return self._read_stream(response, max_bytes)
                 return self._read_json(response)
         except ComfyClientError:
             raise
@@ -248,25 +252,27 @@ class ComfyUIClient:
                 reason_code="unreachable",
             ) from exc
 
-    def _read_stream(self, response: Any) -> bytes:
+    def _read_stream(self, response: Any, max_bytes: int | None = None) -> bytes:
+        """The whole answer, at most ``max_bytes`` of it (VIEW_MAX_BYTES when None, read at the call)."""
+        max_bytes = VIEW_MAX_BYTES if max_bytes is None else max_bytes
         declared = self._content_length(response)
-        if declared is not None and declared > VIEW_MAX_BYTES:
+        if declared is not None and declared > max_bytes:
             response.close()
             raise ComfyClientError(
-                f"ComfyUI stream exceeds {VIEW_MAX_BYTES} bytes",
+                f"ComfyUI stream exceeds {max_bytes} bytes",
                 reason_code="unreachable",
             )
         chunks: list[bytes] = []
         total = 0
         try:
             while True:
-                chunk = response.read(1024 * 1024)
+                chunk = response.read(min(1024 * 1024, max_bytes + 1))
                 if not chunk:
                     break
                 total += len(chunk)
-                if total > VIEW_MAX_BYTES:
+                if total > max_bytes:
                     raise ComfyClientError(
-                        f"ComfyUI stream exceeds {VIEW_MAX_BYTES} bytes",
+                        f"ComfyUI stream exceeds {max_bytes} bytes",
                         reason_code="unreachable",
                     )
                 if declared is not None and total > declared:
@@ -433,6 +439,35 @@ class ComfyUIClient:
     async def folder_paths(self) -> dict[str, Any]:
         """``{kind: [folder, ...]}``: the folders this ComfyUI reads model files from, per folder kind (read-only)."""
         return await self._request("GET", "/internal/folder_paths")
+
+    # ComfyUI-Manager on the engine's computer (comfyui_manager 4.x, ComfyUI started with --enable-manager). Only the
+    # model download routes call these, with a pinned address of workflows/model-sources.json and a save_path built
+    # from its folder; the Manager fetches the file there, Continuo does not. Answers without JSON are read as text,
+    # at most MANAGER_TEXT_MAX_BYTES of it (a version or an empty answer; whatever answers there sends no more).
+    async def manager_version(self) -> str:
+        answer = await self._request("GET", "/v2/manager/version", stream=True, max_bytes=MANAGER_TEXT_MAX_BYTES)
+        return answer.decode("utf-8", "replace").strip()
+
+    async def manager_legacy_version(self) -> str:
+        """The custom-node Manager (3.x) answers here; the built-in one does not."""
+        answer = await self._request("GET", "/manager/version", stream=True, max_bytes=MANAGER_TEXT_MAX_BYTES)
+        return answer.decode("utf-8", "replace").strip()
+
+    async def manager_legacy_ui(self) -> dict[str, Any]:
+        return await self._request("GET", "/v2/manager/is_legacy_manager_ui")
+
+    async def manager_install_model(self, body: dict[str, Any]) -> None:
+        await self._request("POST", "/v2/manager/queue/install_model", body=body, stream=True, max_bytes=MANAGER_TEXT_MAX_BYTES)
+
+    async def manager_queue_start(self) -> None:
+        """Without a body: the Manager refuses form-style content types on this route."""
+        await self._request("POST", "/v2/manager/queue/start", stream=True, max_bytes=MANAGER_TEXT_MAX_BYTES)
+
+    async def manager_queue_status(self) -> dict[str, Any]:
+        return await self._request("GET", "/v2/manager/queue/status")
+
+    async def manager_history(self, ui_id: str) -> dict[str, Any]:
+        return await self._request("GET", "/v2/manager/queue/history", query={"ui_id": ui_id})
 
     async def queue(self) -> dict[str, Any]:
         return await self._request("GET", "/queue")
