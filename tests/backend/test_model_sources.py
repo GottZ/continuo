@@ -111,6 +111,27 @@ class ModelSourcesCheckTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stdout[-3000:] + out.stderr[-1000:])
         self.assertIn("all passed", out.stdout)
 
+    def test_a_folder_or_name_outside_a_model_folder_fails_the_check(self) -> None:
+        node = node_executable()
+        url = "https://huggingface.co/o/r/resolve/" + "a" * 40 + "/f.safetensors"
+        good = {"url": url, "bytes": 1, "sha256": "b" * 64, "license": "apache-2.0", "gated": False}
+        bad = [("../custom_nodes", "evil.py"), ("C:/Windows", "x.safetensors"), ("custom_nodes", "x.safetensors"),
+               ("upscale_models", "x.safetensors"), ("loras", "evil.py"), ("loras", "x.safetensors."), ("loras", "x.safetensors "),
+               ("loras", "CON"), ("loras", "con.safetensors"), ("loras", "krea2./x.safetensors"), ("loras", "../x.safetensors"),
+               ("loras", "a/b/c/x.safetensors"), ("loras", ".x.safetensors")]
+        plain = [("loras", "krea2/x.sft"), ("diffusion_models", "x.gguf"), ("checkpoints", "x.safetensors"),
+                 ("text_encoders", "prompt.txt")]
+        models = {f"bad{i}": {**good, "folder": folder, "name": name} for i, (folder, name) in enumerate(bad)}
+        models.update({f"plain{i}": {**good, "folder": folder, "name": name} for i, (folder, name) in enumerate(plain)})
+        models["plain3"].update(url=None, bytes=None, sha256=None, reason="a text file read from the repository")
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "workflows").mkdir()
+            (Path(tmp) / "workflows" / "model-sources.json").write_text(json.dumps({"models": models, "workflows": {}}), encoding="utf-8")
+            out = subprocess.run([node, str(repository_root() / "checks" / "model-sources.cjs"), tmp], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        failed = {line.split(":")[1].strip().split(" ")[1] for line in out.stdout.splitlines() if line.startswith("FAIL: model ")}
+        self.assertEqual(failed, set(f"bad{i}" for i in range(len(bad))), out.stdout)
+
     def test_real_sources_file_pins_urls_and_never_main(self) -> None:
         sources = json.loads((repository_root() / "workflows" / "model-sources.json").read_text(encoding="utf-8"))
         for key, entry in sources["models"].items():
