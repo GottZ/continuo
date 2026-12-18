@@ -1,6 +1,6 @@
 {
   "schema": "studio.source-baseline/1",
-  "captured_at": "2026-12-17",
+  "captured_at": "2026-12-18",
   "installed_plugin_id": "film-suite",
   "sources": {
     "desktop": {
@@ -739,7 +739,7 @@
         "generation/models_1.py": "49e8c54701685f0b5515bb2945b92e7c1a1004050709212ccd8623e9da27d7ca",
         "generation/recipe_1.py": "ba40281187860e1918e76f41667ee2cec58a770c781699a16be6a459b51a7d83",
         "generation/recipe_routes_1.py": "e1768141506cf48b037c37746704f13b1e857e3354654d0520d18a7939a97a06",
-        "generation/take_delete_1.py": "8c8d3640cac4dc97598121bdd19228a76a311d908c4fc37e447a41af7544a95e",
+        "generation/take_delete_1.py": "76101c5fb923d0048a44ce5cd9eeddb8c23a7e13a47eab4baebf558a08fbd652",
         "generation/take_length_1.py": "4907f0175f412b6ed6c578018e603cc1a267f94acb51940c22c6aea387ca7c52",
         "generation/take_owners_1.py": "248d1e8fa9567e44ff8ec2f8a3c5715be32522ed7e94322ee584b34bacd44feb",
         "generation/video_line_1.py": "db93164f3ecc4fe9ab8e641a22f459811f28acb82a7d29ee7950e443db069184",
