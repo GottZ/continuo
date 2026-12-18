@@ -592,6 +592,17 @@ def test_an_engine_that_hangs_or_answers_without_http_is_gone(engines):
         garbage.close()
 
 
+def test_an_engine_that_answers_slowly_within_the_time_asked_is_not_gone(engines):
+    """A busy engine answers /system_stats after a second: inside the time asked, so its job is not ended on cancel."""
+    endpoint = _module("comfy_endpoint")
+    engines("a")
+    slow = engines("slow")
+    slow.on_request = lambda _method, path: time.sleep(1.0) if path == "/system_stats" else None
+    started = time.monotonic()
+    assert not endpoint.engine_gone(slow.origin)
+    assert time.monotonic() - started > 0.9 and slow.paths() == ["/system_stats"]  # it waited for that answer
+
+
 def test_a_cancel_ends_an_image_job_whose_engine_is_gone_here(engines, tmp_path):
     a, b = engines("a"), engines("b")
     _store, coordinator, _collector, _ingestor = _image_side(tmp_path)
