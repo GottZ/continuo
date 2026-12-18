@@ -16,6 +16,7 @@ import asyncio
 import builtins
 import contextlib
 import copy
+import errno
 import hashlib
 import io
 import json
@@ -431,6 +432,20 @@ class ModelDownloadTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b"not the pinned file")
         self.assertEqual(self.hub.requests, [])
 
+    def test_another_file_of_that_name_is_named_with_both_sizes(self) -> None:
+        # In the unit the page uses (amount); two sizes that would read the same once rounded, or lie within a thousandth
+        # of each other across a unit, are given in bytes.
+        for record, size, text in ((300_000, 150_000, "150 KB, 300 KB on record"), (300_000, 2_600_000, "3 MB, 300 KB on record"),
+                                   (300_000, 300_001, "300001 bytes, 300000 bytes on record"),
+                                   (1_000_000, 999_999, "999999 bytes, 1000000 bytes on record")):
+            with self.subTest(size=size, record=record):
+                self.serve(ANIMA[0], record)
+                self.api._MODEL_SOURCES_PATH.write_text(json.dumps(self.sources), encoding="utf-8")
+                self.place(ANIMA[0], b"x" * size)
+                row = self.plan()["files"][ANIMA[0]]
+                self.assertEqual((row["state"], row["why"]["code"], row["why"]["text"]),
+                                 ("different", "different", f"The engine has another file of this name ({text})"), row)
+
     def test_a_file_that_appears_while_loading_is_kept_and_the_download_says_so(self) -> None:
         self.hub.hold_after = 131072
         self.start("anima", [ANIMA[0]])
@@ -575,8 +590,88 @@ class ModelDownloadTests(unittest.TestCase):
         with mock.patch.object(self.api._dl_fetch.shutil, "disk_usage", filled_meanwhile):
             self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [ANIMA[0]])
             task = self.finish()[ANIMA[0]]
-        self.assertEqual((task["state"], task["code"], task["reason"]), ("failed", "disk_space", "The disk has 1 KB free; this file needs 300 KB more"), task)
+        self.assertEqual((task["state"], task["code"], task["reason"]),
+                         ("failed", "disk_space", "The disk has 1 KB free; this file needs 300 KB more, and 268 MB stay free beside it"), task)
         self.assertEqual(self.hub.requests, [])
+
+    def test_with_a_part_on_disk_the_space_check_counts_the_rest_and_keeps_the_part(self) -> None:
+        # 100 000 of 300 000 bytes are on disk: the file needs 200 000 more. Too little room for that, or for the reserve
+        # beside it, ends before any byte with the part on record; exactly the rest and the reserve, though not room for
+        # the whole file, loads it.
+        usage = namedtuple("usage", "total used free")
+        data = self.hub.content[self.sources["models"][ANIMA[0]]["url"]]
+        part = Path(str(self.dest(ANIMA[0])) + PART)
+        part.write_bytes(data[:100_000])
+        free = {"line": 1000}
+
+        def on_the_line(_path):  # the start's own check of the set sees room; the file's check on the line sees free["line"]
+            line = threading.current_thread().name == "film-suite-model-download"
+            return usage(10**12, 10**12, free["line"] if line else 10**12)
+
+        with mock.patch.object(self.api._dl_fetch.shutil, "disk_usage", on_the_line):
+            self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [ANIMA[0]])
+            task = self.finish()[ANIMA[0]]
+            self.assertEqual((task["state"], task["code"], task["reason"], task["done_bytes"]),
+                             ("failed", "disk_space", "The disk has 1 KB free; this file needs 200 KB more, and 268 MB stay free beside it", 100_000), task)
+            self.assertEqual((part.stat().st_size, self.hub.requests), (100_000, []))
+            free["line"] = 250_000  # room for the rest, not for the reserve beside it
+            self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [ANIMA[0]])
+            task = self.finish()[ANIMA[0]]
+            self.assertEqual((task["state"], task["reason"]),
+                             ("failed", "The disk has 250 KB free; this file needs 200 KB more, and 268 MB stay free beside it"), task)
+            free["line"] = self.api._dl_fetch.SPARE_BYTES + 200_000  # exactly the rest and the reserve
+            self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [ANIMA[0]])
+            task = self.finish()[ANIMA[0]]
+        self.assertEqual((task["state"], task.get("checked")), ("done", "sha256"), task)
+        self.assertEqual([r["range"] for r in self.hub.requests], ["bytes=100000-"])
+        self.assertEqual(self.dest(ANIMA[0]).read_bytes(), data)
+
+    def test_a_resume_that_ends_before_its_first_byte_keeps_the_part_on_record(self) -> None:
+        # Whatever ends a resumed download before a new byte arrives, the part stays on disk and the page is told how much
+        # (done_bytes: the row offers Resume, not Retry from nothing).
+        entry = self.sources["models"][ANIMA[0]]
+        data, url, fetch = self.hub.content[entry["url"]], entry["url"], self.api._dl_fetch
+        part = Path(str(self.dest(ANIMA[0])) + PART)
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real_open = self.hub.open
+
+        def asked(request) -> None:
+            self.hub.requests.append({"url": request.full_url, "range": dict(request.header_items()).get("Range")})
+
+        def silent(request, timeout=None):  # connects and never answers
+            asked(request)
+            release.wait(10)
+            raise ConnectionResetError(104, "Connection reset by peer")
+
+        def raising(error):
+            def open_url(request, timeout=None):
+                asked(request)
+                raise error
+            return open_url
+
+        cases = [("no answer within the deadline", "connection", silent, mock.patch.object(fetch, "ANSWER_S", 0.3)),
+                 ("a redirect refused on the way", "redirect",
+                  raising(fetch.FetchError("redirect", "Hugging Face sent the download on to files.example.net, which is not one of its file hosts")), None),
+                 ("no connection", "connection", raising(ConnectionRefusedError(111, "Connection refused")), None),
+                 ("HTTP 403", "refused", None, None), ("HTTP 404", "gone", None, None),
+                 ("a file host that is not Hugging Face's", "redirect", None, None)]
+        for name, code, open_url, patch in cases:
+            with self.subTest(name):
+                part.write_bytes(data[:100_000])
+                self.hub.status.clear()
+                self.hub.final_url.clear()
+                if name.startswith("HTTP"):
+                    self.hub.status[url] = int(name.split()[1])
+                if name.startswith("a file host"):
+                    self.hub.final_url[url] = "https://files.example.net/blob"
+                with mock.patch.object(self.hub, "open", open_url or real_open), patch or contextlib.nullcontext():
+                    self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [ANIMA[0]])
+                    task = self.finish()[ANIMA[0]]
+                self.assertEqual((task["state"], task["code"], task["done_bytes"]), ("failed", code, 100_000), task)
+                self.assertEqual(part.read_bytes(), data[:100_000])
+                self.assertEqual(self.hub.requests[-1]["range"], "bytes=100000-")
+                self.assertFalse(self.dest(ANIMA[0]).exists())
 
     def test_download_all_needs_free_space_for_the_whole_set_before_any_byte(self) -> None:
         usage = namedtuple("usage", "total used free")
@@ -610,6 +705,46 @@ class ModelDownloadTests(unittest.TestCase):
         tasks = self.finish()
         self.assertEqual((tasks[ANIMA[0]]["state"], ANIMA[1] in tasks), ("done", False), tasks)
         self.assertEqual([r["url"] for r in self.hub.requests], [self.sources["models"][ANIMA[0]]["url"]])
+
+    def test_the_space_for_another_download_counts_the_files_waiting_on_the_line(self) -> None:
+        # One file is loading (held half-way) and one waits behind it; a third Download asks for a file that fits beside
+        # what the first still needs, not beside the waiting one too: refused before any byte of it, and both go on.
+        usage = namedtuple("usage", "total used free")
+        self.hub.hold_after = 131072
+        self.assertEqual(self.start("anima", ANIMA[:2]).json()["started"], ANIMA[:2])
+        self.assertTrue(self.hub.held.wait(10))
+        self.assertEqual(self.call("GET", "/models/download").json()["tasks"][ANIMA[1]]["state"], "waiting")
+        # 300 000 for the third and at most 300 000 for the rest of the first fit; the waiting 300 000 do not.
+        free = self.api._dl_fetch.SPARE_BYTES + 650_000
+        with mock.patch.object(self.api._dl_fetch.shutil, "disk_usage", return_value=usage(10**12, 10**12, free)):
+            response = self.start("krea2", [KREA_EDIT_LORA])
+        self.assertEqual((response.status_code, response.json()["error"]["code"]), (507, "disk_space"), response.text)
+        self.hub.release.set()
+        tasks = self.finish()
+        self.assertEqual((tasks[ANIMA[0]]["state"], tasks[ANIMA[1]]["state"], KREA_EDIT_LORA in tasks), ("done", "done", False), tasks)
+        self.assertEqual([r["url"] for r in self.hub.requests], [self.sources["models"][k]["url"] for k in ANIMA[:2]])
+
+    def test_a_file_another_continuo_is_loading_is_refused_and_its_part_is_not_reported_as_this_ones(self) -> None:
+        # Another Continuo backend on the same folder holds the file's claim and writes its part: this one refuses with
+        # "busy", asks Hugging Face for nothing and does not report the other's part as kept for its own Resume.
+        part = Path(str(self.dest(ANIMA[0])) + PART)
+        part.write_bytes(b"x" * 50_000)
+        path = Path(__file__).resolve().parents[2] / "backend" / "film-suite" / "dashboard" / "generation" / "model_fetch.py"
+        holder = subprocess.Popen(
+            [sys.executable, "-c", "import importlib.util, sys, time; from pathlib import Path\n"
+             "spec = importlib.util.spec_from_file_location('mf', sys.argv[1]); mf = importlib.util.module_from_spec(spec)\n"
+             "spec.loader.exec_module(mf); mf._claim(mf.lock_path(mf.long_path(Path(sys.argv[2])))); print('held', flush=True); time.sleep(60)",
+             str(path), str(self.dest(ANIMA[0]))], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), "held")
+            self.assertEqual(self.start("anima", [ANIMA[0]]).json()["started"], [ANIMA[0]])
+            task = self.finish()[ANIMA[0]]
+        finally:
+            holder.kill()
+            holder.wait(10)
+            holder.stdout.close()
+        self.assertEqual((task["state"], task["code"], task["done_bytes"]), ("failed", "busy", 0), task)
+        self.assertEqual((part.stat().st_size, self.hub.requests), (50_000, []))
 
     def test_a_download_that_hermes_dropped_reads_as_stopped_with_what_is_on_disk(self) -> None:
         part = Path(str(self.dest(ANIMA[0])) + PART)
@@ -905,6 +1040,23 @@ class ModelDownloadTests(unittest.TestCase):
         self.assertEqual(watch.seen, [])
         self.assertEqual(self.hub.requests, [])
         self.assertEqual(sorted(p.name for p in self.models.rglob("*") if p.is_file()), ["qwen_image_vae.safetensors"])
+        # A path that is not local beside one that is: only the local one is looked at (isdir) and named back, as
+        # normpath reads it. Its raw text (C:\..\..\x\..\\127.0.0.1\share\<kind> on Windows, /../../x/..//127.0.0.1/...
+        # elsewhere) reads like a share; the folder it names is <drive>\127.0.0.1\share\<kind>.
+        root = os.path.abspath(os.sep)
+        self.engine.folders = {kind: ["\\\\unreachable.invalid\\share\\" + kind,
+                                      root + os.sep.join(["..", "..", "x", "..", "", "127.0.0.1", "share", kind])] for kind in self.engine.folders}
+        files = self.plan()["files"]
+        self.assertEqual(watch.seen, [])
+        for key, kind in ((ANIMA[0], "diffusion_models"), (ANIMA[1], "text_encoders"), (KREA_EDIT_LORA, "loras")):
+            row = files[key]
+            self.assertEqual((row["can"], row["why"]["code"]), (False, "not_read"), row)
+            self.assertEqual(row["why"]["text"], f"ComfyUI at 127.0.0.1:8188 reads {kind} from {os.path.join(root, '127.0.0.1', 'share', kind)}, "
+                                                 f"not from {self.models / kind}")
+        self.assertEqual(self.start("anima", ANIMA[:2]).json()["started"], [])
+        self.settle()
+        self.assertEqual(watch.seen, [])
+        self.assertEqual(self.hub.requests, [])
 
     def test_only_a_local_path_of_the_engine_is_looked_at_or_named(self) -> None:
         # By text alone, with Windows' rules and the others' on every system: a drive path on Windows, an absolute path
@@ -1140,6 +1292,58 @@ class ModelFetchTests(unittest.TestCase):
         self.assertTrue(self.run_fetch(dest))
         self.assertEqual(dest.read_bytes(), self.data)
         self.assertFalse(self.fetch.lock_path(dest).exists())
+
+    def test_a_part_that_stays_on_disk_after_a_failure_is_said_to_stay(self) -> None:
+        # part_kept tells the route to report the part's bytes (done_bytes, Resume on the page); each of these failures
+        # leaves the part on disk, so each says so.
+        dest = self.dir / "f.safetensors"
+        part = self.fetch.part_path(dest)
+
+        def full(_fd: int) -> None:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        def broken(_fd: int) -> None:
+            raise OSError(errno.EIO, "Input/output error")
+
+        def held(path, *args, **kwargs):
+            raise PermissionError(13, "held open by another program", str(path))
+
+        wrong = bytes(reversed(self.data))  # the size on record, another sha256
+        cases = [("the disk is full", "disk_full", self.data, [mock.patch.object(self.fetch.os, "fsync", full)]),
+                 ("the part cannot be written", "no_write", self.data, [mock.patch.object(self.fetch.os, "fsync", broken)]),
+                 ("a wrong part another program holds open", "sha256", wrong, [mock.patch.object(self.fetch.os, "unlink", held)]),
+                 ("a checked part another program holds open, no hard links", "locked", self.data,
+                  [mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")),
+                   mock.patch.object(self.fetch.os, "replace", side_effect=PermissionError(13, "held open by another program"))])]
+        for name, code, served, patches in cases:
+            with self.subTest(name):
+                for path in (part, dest):
+                    path.unlink(missing_ok=True)
+                self.hub.content[self.url] = served
+                with contextlib.ExitStack() as stack:
+                    for patch in [mock.patch.object(self.fetch, "LOCKED_PAUSE_S", 0), *patches]:
+                        stack.enter_context(patch)
+                    with self.assertRaises(self.fetch.FetchError) as caught:
+                        self.run_fetch(dest)
+                self.assertEqual((caught.exception.code, caught.exception.part_kept), (code, True), caught.exception.text)
+                self.assertEqual(part.stat().st_size, len(self.data))
+                self.assertFalse(dest.exists())
+
+    def test_a_part_from_before_stays_on_record_when_the_lock_cannot_be_written(self) -> None:
+        dest = self.dir / "f.safetensors"
+        part, lock = self.fetch.part_path(dest), self.fetch.lock_path(dest)
+        part.write_bytes(self.data[:50_000])
+        real_open = os.open
+
+        def refused(path, flags, *args):
+            if os.path.basename(str(path)) == lock.name:
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_open(path, flags, *args)
+
+        with mock.patch.object(self.fetch.os, "open", refused), self.assertRaises(self.fetch.FetchError) as caught:
+            self.run_fetch(dest)
+        self.assertEqual((caught.exception.code, caught.exception.part_kept), ("no_write", True), caught.exception.text)
+        self.assertEqual((part.read_bytes(), self.hub.requests), (self.data[:50_000], []))
 
     def test_the_size_of_the_part_on_disk_is_checked_before_it_is_put_in_place(self) -> None:
         dest = self.dir / "f.safetensors"

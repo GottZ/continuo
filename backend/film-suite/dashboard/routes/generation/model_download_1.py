@@ -273,7 +273,8 @@ def _dl_target(entry: dict[str, Any], engine_folders: dict[str, list[str]] | Non
     if not local:
         raise _DlRefused("not_read", f"ComfyUI at {address} reads {folder} from a folder that is not a local path, not from {main}")
     named = next((path for path in local if os.path.isdir(path)), local[0])
-    raise _DlRefused("not_read", f"ComfyUI at {address} reads {folder} from {named}, not from {main}")
+    # Quoted as _dl_local read it (normpath: text only): C:\..\x\..\\host\share is the folder C:\host\share, not a share.
+    raise _DlRefused("not_read", f"ComfyUI at {address} reads {folder} from {os.path.normpath(named)}, not from {main}")
 
 
 def _dl_why(entry: dict[str, Any], on: str | None, engine_folders: dict[str, list[str]] | None, address: str) -> tuple[str, str] | None:
@@ -459,8 +460,16 @@ async def _dl_answer(*, plan_wanted: bool, started: list[str] | None = None) -> 
             return None
         if key not in files:
             state = "different" if size != "absent" else "missing"
-            why = (("different", f"The engine has another file of this name ({_dl_fetch.gb(size)}, {_dl_fetch.gb(entry.get('bytes') or 0)} on record)")
-                   if state == "different" else _dl_why(entry, on, engine_folders, engine_key))
+            if state == "different":
+                counts = (size, entry.get("bytes") or 0)
+                sizes = [_dl_fetch.amount(count) for count in counts]
+                # Two sizes that read the same once rounded, or lie within a thousandth of each other (999999 bytes and
+                # 1 MB read "1000 KB" and "1 MB"): the bytes, so the sentence never names one size twice.
+                if sizes[0] == sizes[1] or abs(counts[0] - counts[1]) * 1000 < max(counts):
+                    sizes = [f"{count} bytes" for count in counts]
+                why = ("different", f"The engine has another file of this name ({sizes[0]}, {sizes[1]} on record)")
+            else:
+                why = _dl_why(entry, on, engine_folders, engine_key)
             row = {"name": entry["name"], "folder": entry["folder"], "bytes": entry.get("bytes"), "license": entry.get("license"),
                    "gated": bool(entry.get("gated")), "state": state, "can": why is None,
                    "why": None if why is None else {"code": why[0], "text": why[1]},

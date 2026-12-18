@@ -67,10 +67,6 @@ class Stopped(Exception):
     """The person stopped the download; the part stays for the next one."""
 
 
-def gb(count: int) -> str:
-    return f"{count / 1e9:.1f} GB"
-
-
 def pinned(url: str) -> bool:
     """A pinned Hugging Face address (``resolve/<40-hex commit>/...``) whose path has no empty, ``.`` or ``..`` part and
     no encoded slash or backslash inside a part (the server would resolve it to another file)."""
@@ -363,7 +359,14 @@ def fetch(url: str, dest: Path, size: int, sha256: str, *, base: Path, stop: thr
         raise FetchError("no_check", "No size and sha256 are on record, so the file could not be checked")
     dest = long_path(dest)
     _subfolders(long_path(base), dest.parent)
-    claim = _claim(lock_path(dest))
+    try:
+        claim = _claim(lock_path(dest))
+    except FetchError as exc:
+        # A part from before stays for Resume when the lock cannot be written. One that another download holds ("busy")
+        # is that download's.
+        if exc.code == "no_write":
+            exc.part_kept = part_path(dest).is_file()
+        raise
     try:
         return _fetch_claimed(url, dest, size, sha256, stop, progress, checking, open_url)
     finally:
@@ -382,7 +385,8 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
         have = 0
     free = shutil.disk_usage(dest.parent).free
     if free < size - have + SPARE_BYTES:
-        raise FetchError("disk_space", f"The disk has {amount(free)} free; this file needs {amount(size - have)} more", part_kept=bool(have))
+        raise FetchError("disk_space", f"The disk has {amount(free)} free; this file needs {amount(size - have)} more, and "
+                         f"{amount(SPARE_BYTES)} stay free beside it", part_kept=bool(have))
     digest = hashlib.sha256()
     if have:
         read_back = 0
