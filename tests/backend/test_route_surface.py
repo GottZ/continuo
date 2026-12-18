@@ -1168,7 +1168,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # generation/video_line_engine_1.py _vq_tomb_engine, _vq_tomb_look. 2109 -> 2112.
     # A cancel ends a take whose engine is gone (review #56): +1 generation/lifecycle_1.py _engine_gone_cause. 2112 -> 2113.
     # dev (2232, with delete a take and the model downloads) and a job stays with its engine (+4) on one head: 2236.
-    assert len(declarations) == 2236
+    # A job ended here has its prompt stopped on its engine once that engine answers again (#56 follow-up): +5
+    # generation/video_line_engine_1.py _VQ_ENDED_TABLE, _vq_ended_keep, _vq_ended_live, _vq_ended_any, _vq_ended_pass.
+    # 2236 -> 2241.
+    assert len(declarations) == 2241
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1693,8 +1696,14 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # changed _cancel_route (Contract 3 and Contract 4: cancelled here, reason unreachable, with its cause).
     # 2112 -> 2113; 51a9f5db.. -> 0671aa39..
     # dev (445c1daa..) and a job stays with its engine (0671aa39..) on one head: -> 188491a3..
+    # A job ended here has its prompt stopped on its engine once that engine answers again (#56 follow-up): +5 in
+    # generation/video_line_engine_1.py (the tombstone table, its write, read and look); bodies changed there
+    # _vq_tomb_maybe and _vq_tomb_watch (these tombstones count and are looked at by the watcher),
+    # generation/lifecycle_1.py _cancel_route (Contract 3 and 4: the tombstone once the take ended here),
+    # image/producer_1.py image_producer_cancel and image/producer_models_1.py _image_run_members_cancel (the coordinator
+    # is given the tombstone's writer). 2236 -> 2241; 188491a3.. -> 164aa578..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '188491a315e8d8c7d4b4e674352eed9ae564ea21b754e0c17eee051a70fa60e8'
+        '164aa57870a03cb23b153287b528b5430a8ff63770f59ccc0a76a9560070ac3d'
     )
 
 

@@ -669,7 +669,7 @@ async def image_producer_cancel(request: ImageProducerCancelRequest) -> Any:
             async with _IMAGE_FILM_ROOT_LOCK_ASYNC:
                 coordinator = handoff.producer_coordinator()
             before = job.get("state")
-            cancelled = await coordinator.cancel(request.image_producer_job_id)
+            cancelled = await coordinator.cancel(request.image_producer_job_id, ended_here=_vq_ended_keep)
             job = cancelled if isinstance(cancelled, dict) and cancelled.get("state") else job
             _announce_image_jobs([(job["image_producer_job_id"], before, job.get("state"))], request.owner_scope)
         await _image_run_members_cancel(job, jobs, handoff, request.owner_scope)  # w20-img IMG-046: Stop stops the run

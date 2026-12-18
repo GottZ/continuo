@@ -11,7 +11,9 @@ polls and cancel run inside ``comfy_endpoint.job_engine`` of that address, so
 they reach the engine that took the job also after the address setting changed
 (a job noted before this has no address and keeps using the address in use).
 When that engine is not the address in use and does not answer
-(``comfy_endpoint.engine_gone``), a cancel ends the job here (cancelled).
+(``comfy_endpoint.engine_gone``), a cancel ends the job here (cancelled) and
+tells its caller the engine and the prompt (``ended_here``), so that prompt can
+be stopped on that engine once it answers again.
 """
 from __future__ import annotations
 
@@ -318,8 +320,12 @@ class ImageProducerCoordinator:
         self,
         image_producer_job_id: str,
         provider_prompt_id: str | None = None,
+        *,
+        ended_here: Any = None,
     ) -> dict[str, Any]:
-        """Cancel locally before ownership or cancel the store-owned prompt."""
+        """Cancel locally before ownership or cancel the store-owned prompt. When the cancel ends the job here because
+        its engine is gone, ``ended_here(engine, prompt_id)`` is told so (the caller keeps a tombstone, and that prompt
+        is stopped on that engine once it answers again); it never fails the cancel."""
         job = self.store.get_job(image_producer_job_id)
         lock = self._lock_for(job["image_producer_job_id"])
         # w25-imgfix P0: a cancel answers within seconds. While a status poll still holds the job, the cancel goes to
@@ -351,7 +357,13 @@ class ImageProducerCoordinator:
             if _outcome_kind(outcome) == "transport_error" or outcome is None:
                 if await asyncio.to_thread(comfy_endpoint.engine_gone, engine):
                     # The engine that took it is not the address in use and does not answer: it ends here.
-                    return self._public(self.store.cancel(job["image_producer_job_id"], exact_prompt))
+                    ended = self._public(self.store.cancel(job["image_producer_job_id"], exact_prompt))
+                    if ended_here is not None:
+                        try:  # its prompt there is stopped once that engine answers again (best effort)
+                            await asyncio.to_thread(ended_here, engine, exact_prompt)
+                        except Exception:  # noqa: BLE001 - without it the prompt is left on that engine, as before
+                            pass
+                    return ended
                 return self._public(self.store.get_job(job["image_producer_job_id"]))
             return self._public(self.store.quarantine(job["image_producer_job_id"], "cancel_unknown"))
 
