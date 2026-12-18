@@ -404,6 +404,21 @@ class EngineGoneTests(_line.LineRouteFixture):
         return (f"The engine this take was sent to (ComfyUI at {self.a.origin[7:]}) does not answer and is not the address"
                 " in use; the take was cancelled here, not on that engine.")
 
+    def test_a_cancel_ends_a_running_take_whose_engine_is_gone_here(self) -> None:
+        # An engine is most likely to die while it renders: a take it had started ends on cancel as a queued one does.
+        first, second = self._first_sent_second_waiting()
+        self.fake_client.queue_result["queue_running"] = [[1, self.ledger(first).provider_job_id, {}, {}, []]]
+        polled = run_async(self.api.poll(self.api.PollRequest(id=first, expected_project_id=None)))
+        self.assertEqual((polled["details"]["status"], self.ledger(first).state), ("running", "running"), polled)
+        self._a_is("gone")
+        cancelled = self._cancel(first)
+        self.assertEqual((cancelled.get("details", {}).get("status"), cancelled.get("reason_code"), cancelled.get("reason_text")),
+                         ("cancelled", "unreachable", self._cause()), cancelled)
+        self.assertEqual((self.ledger(first).state, self.ledger(first).reason_code), ("cancelled", "unreachable"))
+        self.assertEqual(self.b.requests, [])
+        self.step()
+        self.assertEqual((self.api._vq_get(second)["state"], self.prompts()), ("started", 2))
+
     def test_a_cancel_ends_a_contract3_take_whose_engine_is_gone_here(self) -> None:
         studio_id = self._comfy_submit(client_request_id="engine-gone-c3")["details"]["id"]
         self.assertEqual(self.api._comfy_store().engine_of(studio_id), self.a.origin)
