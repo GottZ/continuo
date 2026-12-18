@@ -327,6 +327,19 @@ class TakeDeleteTests(unittest.TestCase):
                             "job_id": take_id}
                     self.assertEqual((self.post("/recipe/stamp", body), stamp.call_count), (answer, calls))
 
+    def stamp_body(self, take_id: str) -> dict:
+        return {"path": str(self.take), "recipe": {"prompt": "Harbour crane at dusk"}, "approved_roots": [str(self.project)],
+                "job_id": take_id}
+
+    def test_recipe_stamp_finds_a_removed_contract3_take_by_the_project_in_its_request(self) -> None:
+        # A Contract-3 row keeps project_id empty (the ledger refuses one there); its project is in the frozen request.
+        self.ledger.rows[TAKE].project_id = None
+        self.assertTrue(self.post("/takes/delete", {"owner_scope": SCOPE, "take_id": TAKE})["ok"])
+        shutil.copy(self.trash / "harbour_0001.mp4", self.take)
+        with mock.patch.object(self.api, "_v4_take_file", side_effect=self.api.RecipeError("the stamp was reached")) as stamp:
+            self.assertEqual((self.post("/recipe/stamp", self.stamp_body(TAKE)), stamp.call_count),
+                             ({"error": "That take was deleted", "reason_code": "take_removed"}, 0))
+
     def test_an_interrupted_delete_finishes_with_the_files_left(self) -> None:
         self.to_trash("harbour_0001.mp4")
         plan = self.plan()
