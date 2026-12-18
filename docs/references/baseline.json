@@ -6,12 +6,12 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "0b9d510bc1ad50752c3b36dd046511cdf1a639da3237f4e43a3e5fa8e2bdd9b7"
+      "sha256": "af2c7f4cfb65df54fbc28a6fc907ce6b1cf44db9c2c2f0f7876a4bbdb0d2ad03"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
       "live_path_relative_to_hermes_home": "plugins/film-suite/dashboard/plugin_api.py",
-      "sha256": "c45e6ccf7e189843a00e30d516d840832a2e41aa08bc16faa3a740262ab368c0"
+      "sha256": "bd4baa35efd8e3daef94a0483bca429813c2283adf6105e225fe24446b3f291e"
     },
     "agent_plugin": {
       "repository_path": "backend/film-suite/__init__.py",
@@ -547,7 +547,7 @@
         "comfy_endpoint.py": "cdbbed1d5c2795f33c99988f35d606a9efb6bb87c09f0c81f2ef41444e173324",
         "comfy_failure.py": "e624c08dcace7920839bc89a2f136f69c5535273798a4ed9859bd9d633bc70e8",
         "comfy_root.py": "9dc7dbae64023fe35443ea9e6d7ab056db036a9e053db750a9ba5489a83282a1",
-        "comfyui_client.py": "31739fad057f74d6cb82053c43bf0d6c6f879d4c729dcd51ed732b509f8a8f9f",
+        "comfyui_client.py": "cd0a1ee1015940b35994846e20585a66e6d0dc836f71d3caaba44abdf7d8cf06",
         "comfyui_preview.py": "ccc472bfca599df7f08737f853a979c8577ffae75fc1ca5de5b1c5f75ad41b09",
         "comfyui_provider.py": "54e5d546e095f451c7120e9d9ad052aa84e891843e80d04f769efb469f81a45f",
         "contract.py": "e8de15e11c128e7c664751be14aed4775eb29542aed160b475bf9add77e03fec",
@@ -587,7 +587,7 @@
         "image_job_store.py": "ce7e9c5bc32e124615541948cfdf5a48d1be90656558419283651db7c8fb88a9",
         "image_mask_jobs.py": "dff22a93fdaffdb0be96b3abdbb7a0ef5a1579b7a751913b7bf1aabe02114b89",
         "image_material_read.py": "cc1ec9a590a7d0dca1bae3c1dfbff4c9c548203de1099c47cf875bd5719cd00b",
-        "image_readiness.py": "99e549746fe3b890a2b965cfe9d8ed5f90436acf6d1497ce5867bfd2240d1195",
+        "image_readiness.py": "91a79e2b73afea345d9fd1152dadd4c9d82c53614cc969427deffe3631f5288a",
         "image_upscale.py": "bb80310b8a479cc77bf3aa8b70cc51a65ebdad866a972817908b628d2bf2e9cf",
         "image_workflow_contract.py": "2a460cfd4378b293da2937f3344f7d7bad0d4c4be5cb835596b03a4d3457d64b",
         "image_workflow_run.py": "74726490c91d44c3764777089d159afad6c7eb4f386dea11719d0464a32135a9",
@@ -604,6 +604,7 @@
         "model_catalog.v1.json": "98353e2e36396a5ef3bdddeec8e3e45291eacce344aa920883f17164f8d578f9",
         "model_choice.py": "95d87d3bc01a9cc1c1ad311c1c6899a4d058b2210f831f21b2ca819b4cc581a0",
         "model_evidence.v1.json": "9014c602b2aa1b307ed03575f0da3c2e5f84cb66d6eb366f772e39a14e0bb799",
+        "model_fetch.py": "b68641d3448a5e0fd34506c3f1b6e01c642101ce33e5f08f220595f13eb271dd",
         "node_packages.py": "d1d34aca976498fc525dab92a7f6622d41e66e445b77fe7bf7e6ef6d95c67d9b",
         "p_h3_image_edit_adapter.py": "1833c2e7436ae72a467e969d9f86ee911180c01d3941201bb731a49ef8236bac",
         "p_h3_image_workflow_adapter.py": "a725ca0c9ed793effa12dcc892933c766b32b080ed15dbb7709cdc3f79ca4a58",
@@ -733,6 +734,7 @@
         "generation/model_catalog_1.py": "d003aa22e0fc65e31ad2ceccbb08674a16253ee3ee826f1f2342d574f6138efa",
         "generation/model_catalog_bootstrap_1.py": "2afd384a515df7ef4feba7d820d2d4842b5ef13ba71219e7809015826c863862",
         "generation/model_choices_1.py": "456c26a80d437ee48332a9c3baece417d628179fe471e5b934f3b22e142aaaf4",
+        "generation/model_download_1.py": "06bd3ea0023212764c310c33b16aa6e85062d8728f67189d71026a064442b6bf",
         "generation/model_sources_1.py": "532bb0e7da82ec6d3db1d4a84c1af312ec900130fb7c8c25cb69fc1a760e2930",
         "generation/models_1.py": "49e8c54701685f0b5515bb2945b92e7c1a1004050709212ccd8623e9da27d7ca",
         "generation/recipe_1.py": "ba40281187860e1918e76f41667ee2cec58a770c781699a16be6a459b51a7d83",

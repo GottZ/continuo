@@ -5,6 +5,11 @@
 // workflows/model-sources.json with a source: url (Hugging Face resolve/<40-hex commit>/... or a GitHub
 // release, never main), bytes, sha256, license, gated - or a null url WITH a reason. Custom nodes (classes
 // not in ComfyUI core per the manifest's required_classes) name node_packages {repo, commit} or a reason.
+// Every entry is a plain file in a model folder, the rule the Image picker's Download holds a file to
+// (routes/generation/model_download_1.py _dl_plain): its folder one of the kinds the catalog knows
+// (generation/model_catalog.py FOLDER_KINDS) or ComfyUI's checkpoints, its name 1 to 3 parts of letters, digits and
+// "._+-" (no "..", no trailing dot or space, no device name such as CON or NUL), and a file with a url ends in one of
+// the catalog's model suffixes (MODEL_SUFFIXES).
 // Usage: node checks/model-sources.cjs [repo-root | plugin.js]
 'use strict'
 const fs = require('fs')
@@ -18,6 +23,18 @@ const LOADER_KEYS = new Set(['unet_name', 'clip_name', 'clip_name1', 'clip_name2
 const MODEL_FILE = /\.(safetensors|gguf|pth|pt|ckpt|bin|onnx)$/
 const fails = []
 const fail = msg => fails.push(msg)
+const CATALOG = fs.readFileSync(path.join(__dirname, '..', 'backend', 'film-suite', 'dashboard', 'generation', 'model_catalog.py'), 'utf8').replace(/\r\n/g, '\n')
+const kindsBlock = /\nFOLDER_KINDS: dict\[str, tuple\[str, \.\.\.\]\] = \{\n([\s\S]*?)\n\}/.exec(CATALOG)
+const FOLDERS = new Set([...(kindsBlock ? kindsBlock[1].matchAll(/^ {4}"([a-z_]+)":/gm) : [])].map(m => m[1]).concat(['checkpoints']))
+const suffixBlock = /\nMODEL_SUFFIXES = frozenset\(\{([^}]*)\}\)/.exec(CATALOG)
+const SUFFIXES = new Set([...(suffixBlock ? suffixBlock[1].matchAll(/"(\.[a-z0-9]+)"/g) : [])].map(m => m[1]))
+if (FOLDERS.size < 3 || !SUFFIXES.size) fail('the folder kinds and model suffixes of generation/model_catalog.py could not be read')
+const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,159}$/
+const DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i
+const plainName = name => {
+  const parts = String(name).split('/')
+  return parts.length <= 3 && parts.every(part => SEGMENT.test(part) && !part.endsWith('.') && !DEVICE.test(part.split('.')[0]))
+}
 const base = name => String(name).replace(/\\/g, '/')
 
 function namedModels(dir) {
@@ -53,6 +70,9 @@ const URL_OK = /^https:\/\/(huggingface\.co\/[^/]+\/[^/]+\/resolve\/[0-9a-f]{40}
 for (const [key, e] of Object.entries(models)) {
   const where = `model ${key}`
   for (const k of ['name', 'folder']) if (typeof e[k] !== 'string' || !e[k]) fail(`${where}: ${k} missing`)
+  if (!FOLDERS.has(e.folder)) fail(`${where}: folder ${JSON.stringify(e.folder)} is not a model folder kind (${[...FOLDERS].join(', ')})`)
+  if (!plainName(e.name)) fail(`${where}: name ${JSON.stringify(e.name)} is not a plain file in its folder (1 to 3 parts of letters, digits and ._+-, no trailing dot, no device name)`)
+  if (e.url && !SUFFIXES.has(path.extname(String(e.name)).toLowerCase())) fail(`${where}: a file with a url ends in a model suffix (${[...SUFFIXES].join(', ')})`)
   if (e.url === null || e.url === undefined) { if (typeof e.reason !== 'string' || e.reason.length < 12) fail(`${where}: no url and no reason`) }
   else {
     if (!URL_OK.test(e.url)) fail(`${where}: url is not pinned (resolve/<commit sha> or a GitHub release): ${e.url}`)
