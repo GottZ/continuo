@@ -71668,6 +71668,28 @@ function MediaFilmAdd({ ownerScope, item }) {
   return jsx35("div", { className: "fsp-film-row", children: jsx35(FilmAddAction, { pic: { ...pic, label: item.keptName || pic.label }, thumb: picture.data ? picture.data.src : "", surface: "media" }) });
 }
 
+// desktop/film-suite/src/shared/api/take-thumb.js
+var TAKE_THUMB_ROUTE = "/media/feed/thumb";
+var TAKE_THUMB_PX = 320;
+var MISSING_ROUTE = /"detail"\s*:\s*"Not Found"|Invalid JSON/;
+var MISSING_PAUSE_MS = 5 * 6e4;
+var missingUntil = 0;
+async function takeThumb(call3, ownerScope, itemId, size = TAKE_THUMB_PX) {
+  if (Date.now() < missingUntil || typeof call3 !== "function" || typeof ownerScope !== "string" || typeof itemId !== "string" || !ownerScope || !itemId) return "";
+  try {
+    const payload = await call3(TAKE_THUMB_ROUTE, {
+      method: "POST",
+      body: { schema: "studio.media-feed/1", kind: "media_feed_thumb", owner_scope: ownerScope, item_id: itemId, size },
+      timeoutMs: 6e4
+    });
+    if (!payload || payload.error || typeof payload.data_base64 !== "string" || !payload.data_base64) return "";
+    return `data:${payload.mime_type || "image/jpeg"};base64,${payload.data_base64}`;
+  } catch (error) {
+    if (MISSING_ROUTE.test(String(error && error.message || error))) missingUntil = Date.now() + MISSING_PAUSE_MS;
+    return "";
+  }
+}
+
 // desktop/film-suite/src/media/feed/normalize-media-item.js
 import { cn as cn13, relativeTime as relativeTime3, useQuery as useQuery4, useValue as useValue12 } from "@hermes/plugin-sdk";
 import { jsx as jsx39, jsxs as jsxs34 } from "react/jsx-runtime";
@@ -72775,6 +72797,8 @@ function useMediaFeed(ownerScope, { visible = true } = {}) {
 var mediaThumbQuery = (ownerScope, item) => ({
   queryKey: [ID, "film-suite", "thumb", ownerScope, item.id],
   queryFn: async () => {
+    const kept = await takeThumb(rest, ownerScope, item.id, FILM_SUITE_THUMB_PX);
+    if (kept) return kept;
     if (item.kind === "video") {
       const payload2 = await rest("/media/feed/poster", {
         method: "POST",
@@ -89526,8 +89550,7 @@ function useImageState(ctx) {
       for (const row2 of missing) {
         if (cancelled) return;
         try {
-          const full = await fetchPicture(row2.jobId);
-          const small = await shrinkPicture(full.src, KEPT_THUMB_PX);
+          const small = await takeThumb(rest, ownerScope, row2.jobId) || await shrinkPicture((await fetchPicture(row2.jobId)).src, KEPT_THUMB_PX);
           if (!cancelled) setThumbs((current2) => ({ ...current2, [row2.jobId]: small }));
         } catch {
           if (!cancelled) setThumbs((current2) => ({ ...current2, [row2.jobId]: "missing" }));

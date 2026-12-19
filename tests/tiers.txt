@@ -193,6 +193,7 @@ tests/backend/test_l130_video_seedvr2.py | core | runs on the core machine (noth
 tests/backend/test_l130_video_seedvr2_route.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_l130_video_size.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_media_feed_route.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_media_feed_thumb.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_media_list_bounds.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_media_marks.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_media_marks.py::ProjectStoreMediaMarksTests::test_absent_marks_read_empty_without_writing | core | runs on the core machine (nothing beyond ci/requirements.txt)

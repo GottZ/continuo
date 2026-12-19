@@ -9,6 +9,7 @@ import { FILM_SUITE_MEDIA_POLL_MS, FILM_SUITE_THUMB_PX, epochMs } from "../../pa
 import { MediaFilmAdd } from "../../project/film-add/film-add-key.js";
 import { rest } from "../../shared/api/runtime.js";
 import { $keptImageJobs, $mediaFeedStale } from "../../shared/api/state.js";
+import { takeThumb } from "../../shared/api/take-thumb.js";
 import { fimNumberText } from "../../shared/ui/primitives/slider.js";
 import { mediaStreamUrl } from "../../shared/ui/thumbnails/media-stream-url.js";
 import { ID } from "../../shared/util/constants.js";
@@ -107,6 +108,9 @@ function useMediaFeed(ownerScope, { visible = true } = {}) {
 const mediaThumbQuery = (ownerScope, item) => ({
   queryKey: [ID, 'film-suite', 'thumb', ownerScope, item.id],
   queryFn: async () => {
+    // The backend's kept preview first (a few KB); without one, the take's own read below as before.
+    const kept = await takeThumb(rest, ownerScope, item.id, FILM_SUITE_THUMB_PX)
+    if (kept) return kept
     if (item.kind === 'video') {
       const payload = await rest('/media/feed/poster', {
         method: 'POST',

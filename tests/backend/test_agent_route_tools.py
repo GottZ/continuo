@@ -179,6 +179,7 @@ def test_all_mounted_routes_are_mapped_or_explicitly_non_agent(api):
         ("POST", "/suite/bridge/ack"): "Only renderer may acknowledge an action",
         ("POST", "/media/thumb"): "Binary thumbnail, not an artist mutation",
         ("POST", "/media/feed/poster"): "Binary poster, not an artist mutation",
+        ("POST", "/media/feed/thumb"): "Binary preview of a take, not an artist mutation",
         ("POST", "/recipe/stamp"): "Internal provenance maintenance, not settings restoration",
         ("POST", "/recipe/backfill"): "Internal legacy provenance maintenance",
         ("GET", "/health"): "Legacy provider health; agent uses catalog target health",
