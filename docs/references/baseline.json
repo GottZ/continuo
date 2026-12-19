@@ -1,6 +1,6 @@
 {
   "schema": "studio.source-baseline/1",
-  "captured_at": "2026-12-18",
+  "captured_at": "2026-12-19",
   "installed_plugin_id": "film-suite",
   "sources": {
     "desktop": {
@@ -544,10 +544,10 @@
         "audio_stems.py": "85a3abf2a050022d73f2c7b8c1ece181561e9c8363f280c603c641ffbea39eee",
         "bounded_download.py": "31e0e95b57b9076347232c5125e63878612ab736d5230f8042975cf3298e5a32",
         "catalog_create_workflow_adapter.py": "40514ce2076c9a8608a5d467b745606a1cc2d19d66387041b5780c26a5e461cc",
-        "comfy_endpoint.py": "4f123d6defb4f40a0778c59811d634ba9b47a9339e28e2365b2a003aa5ce0255",
+        "comfy_endpoint.py": "9bc35c522c09187f47d4a3ded34c062c9834192dfe53d7661e2e8a9d70d14a07",
         "comfy_failure.py": "e624c08dcace7920839bc89a2f136f69c5535273798a4ed9859bd9d633bc70e8",
         "comfy_root.py": "9dc7dbae64023fe35443ea9e6d7ab056db036a9e053db750a9ba5489a83282a1",
-        "comfyui_client.py": "719fc280b4afe46115ddb2749f75e6b543f93ffec1326f41c75a5c35e934e50b",
+        "comfyui_client.py": "543272c46a0bdfe78cf6409c6286d78694a30c75493227f123a7e0ef92dd8b2e",
         "comfyui_preview.py": "ccc472bfca599df7f08737f853a979c8577ffae75fc1ca5de5b1c5f75ad41b09",
         "comfyui_provider.py": "5389f2898325e7ce4a62ad3a70137fb0bae37c1a92c2f86dfec0ecbd46ae3ce9",
         "contract.py": "e8de15e11c128e7c664751be14aed4775eb29542aed160b475bf9add77e03fec",
@@ -743,7 +743,7 @@
         "generation/take_length_1.py": "4907f0175f412b6ed6c578018e603cc1a267f94acb51940c22c6aea387ca7c52",
         "generation/take_owners_1.py": "248d1e8fa9567e44ff8ec2f8a3c5715be32522ed7e94322ee584b34bacd44feb",
         "generation/video_line_1.py": "db93164f3ecc4fe9ab8e641a22f459811f28acb82a7d29ee7950e443db069184",
-        "generation/video_line_engine_1.py": "067fb7aa1bfe3a457b625514dbf3e5986d026cca44dd0a72f445f50d8ef7c7e6",
+        "generation/video_line_engine_1.py": "a029e394b8475ac7c11826a0a28171bc408965fc8de93d92ce346308716e0583",
         "generation/video_line_order_1.py": "43fd882ef48556abec1d7b21be71868a14fd4c28dcf5355cecc67b37cda0ab39",
         "generation/video_line_settle_1.py": "ac7d126001a106b381cc4b0d84f32eb78076cff1c3ebe2441bc3c6e2634db775",
         "generation/video_line_worker_1.py": "990acd671c2c3087c183926c67c63316bcdf9d56d787e851f1ac5af74738fc90",
