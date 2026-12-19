@@ -210,11 +210,17 @@ def test_an_engine_without_the_jobs_endpoint_is_asked_for_its_queue_and_stops_on
     assert b.requests == []
 
 
-@pytest.mark.parametrize("reply", ["closed", "hangs", 500, 503, 408, 429, "queue 500", "queue 429", "queue hangs",
-                                   "delete 500", "delete 403", "interrupt 500", "interrupt 403"])
+def _not_http(handler) -> None:
+    """What answers on the port is no web server (here: an SSH server's greeting)."""
+    handler.wfile.write(b"SSH-2.0-OpenSSH_9.6\r\n")
+
+
+@pytest.mark.parametrize("reply", ["closed", "hangs", "not http", 500, 503, 408, 429, "queue 500", "queue 429",
+                                   "queue hangs", "delete 500", "delete 403", "interrupt 500", "interrupt 403"])
 def test_without_an_answer_the_engine_is_asked_again_later(comfies, reply):
-    """No answer, a server error or 'try later' (408, 429); or the queue listed the prompt and its delete or interrupt
-    was not taken (a proxy may let reads through and refuse writes): the tombstone stays for the next look."""
+    """No answer, a reply that is not HTTP, a server error or 'try later' (408, 429); or the queue listed the prompt and
+    its delete or interrupt was not taken (a proxy may let reads through and refuse writes): the tombstone stays for the
+    next look."""
     comfies("b")
     a = comfies("a", jobs_api=404 if isinstance(reply, str) and reply.split()[0] in ("queue", "delete", "interrupt") else True)
     a.running, a.waiting = (["a-1"], []) if str(reply).startswith("interrupt") else ([], ["a-1"])
@@ -223,6 +229,8 @@ def test_without_an_answer_the_engine_is_asked_again_later(comfies, reply):
         a.close()
     elif reply in ("hangs", "queue hangs"):
         a.on_request = lambda _method, path: hang.wait(10) if reply == "hangs" or path == "/queue" else None
+    elif reply == "not http":
+        a.reply = _not_http
     elif isinstance(reply, int):
         a.reply = reply
     elif reply.startswith("queue"):
@@ -318,6 +326,25 @@ def test_a_content_length_that_is_no_number_is_ignored_as_http_client_ignores_it
     assert _stop(a.origin, "a-1") is True
     assert a.asked() == [("POST", "/api/jobs/a-1/cancel"), ("GET", "/queue"), ("POST", "/queue")]
     assert json.loads(a.requests[2][2]) == {"delete": ["a-1"]}
+
+
+@pytest.mark.parametrize("items", [[[1]], [{"prompt_id": "a-1"}], ["a-1"], [None]])
+def test_queue_items_of_another_shape_are_never_taken_for_the_prompt(comfies, items):
+    """An engine without the jobs endpoint lists its queue as [number, prompt id, ...]; an item of any other shape is
+    not this prompt, and nothing is deleted or interrupted for it."""
+    comfies("b")
+    a = comfies("a", jobs_api=404)
+    queue = json.dumps({"queue_running": items, "queue_pending": items}).encode("utf-8")
+    a.queue_reply = _framed(queue, len(queue))
+    assert _stop(a.origin, "a-1") is True
+    assert a.asked() == [("POST", "/api/jobs/a-1/cancel"), ("GET", "/queue")]
+
+
+def test_the_prompt_id_goes_into_the_path_quoted(comfies):
+    """The id is quoted into the path, so no id can name another path, a query or a fragment."""
+    b, a = comfies("b"), comfies("a")
+    assert _stop(a.origin, "a/../b?c#d") is True
+    assert a.asked() == [("POST", "/api/jobs/a%2F..%2Fb%3Fc%23d/cancel")] and b.requests == []
 
 
 def test_only_the_jobs_engine_is_asked_never_the_address_in_use_nor_an_address_never_asked(comfies, monkeypatch):
@@ -443,3 +470,32 @@ def test_a_tombstone_keeper_that_fails_never_fails_the_cancel(engines, tmp_path)
         raise OSError("the store is busy")
     assert asyncio.run(coordinator.cancel(job_id, ended_here=busy))["state"] == "cancelled"
     assert coordinator.retry(job_id, "t-4-again")["state"] == "accepted"
+
+
+def test_a_tombstone_keeper_that_waits_for_its_store_waits_off_the_event_loop(engines, tmp_path):
+    """The caller's tombstone keeper may wait for a busy store: the cancel's event loop runs on meanwhile (here it is
+    that loop that frees the store), and the keeper is told once it is free."""
+    a, b = engines("a"), engines("b")
+    side = _image_side(tmp_path)
+    coordinator = side[1]
+    job_id = asyncio.run(coordinator.submit("t-6", _snapshot(), client_request_id="t-6"))["image_producer_job_id"]
+    a.close()
+    _move_to(b)
+    entered, freed, told = threading.Event(), threading.Event(), []
+
+    def busy_store(engine, prompt) -> None:
+        entered.set()
+        told.append((freed.wait(5.0), engine, prompt))
+
+    async def cancel_while_busy() -> dict:
+        async def free_when_waited_for() -> None:
+            while not entered.is_set():
+                await asyncio.sleep(0.01)
+            freed.set()
+        freeing = asyncio.ensure_future(free_when_waited_for())
+        try:
+            return await coordinator.cancel(job_id, ended_here=busy_store)
+        finally:
+            freeing.cancel()
+    assert asyncio.run(cancel_while_busy())["state"] == "cancelled"
+    assert told == [(True, a.origin, "a-1")]

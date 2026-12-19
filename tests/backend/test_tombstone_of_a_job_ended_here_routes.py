@@ -272,6 +272,27 @@ class TakeTombstoneTests(_TakeFixture):
             self.assertTrue(_wait_for(lambda: self.watcher() is None), "the watcher ends with the last tombstone")
         self.assertEqual((a.asked(), self.tombs()), ([("POST", f"/api/jobs/{prompt_id}/cancel")], []))
 
+    def test_an_error_in_a_look_leaves_the_watcher_looking(self) -> None:
+        # The store is busy at one look (the line's mutex is taken with a bound and then raises): the watcher looks
+        # again at its next interval, for these tombstones and for the given-up takes' late copies alike.
+        first, _second = self.sent()
+        self.a_gone()
+        with mock.patch.object(self.api, "_vq_tomb_watch_start", lambda: None):
+            prompt_id = self.ended_here(first)
+        look, looks = self.api._vq_ended_pass, []
+
+        def busy_once() -> None:
+            looks.append(1)
+            if len(looks) == 1:
+                raise sqlite3.OperationalError("the take line is busy")
+            look()
+        a = self.a_back(waiting=[prompt_id])
+        with self.fast_watcher(), mock.patch.object(self.api, "_vq_ended_pass", busy_once):
+            self.api._vq_tomb_watch_start()
+            self.assertTrue(_wait_for(lambda: a.waiting == [], 10.0), (looks, a.asked()))
+            self.assertTrue(_wait_for(lambda: self.watcher() is None), "the watcher ends with the last tombstone")
+        self.assertEqual((len(looks) >= 2, self.tombs()), (True, []))
+
     def test_a_request_never_asks_that_engine(self) -> None:
         # The engine was gone when the tombstone was written; asking it can take the whole timeout, so a poll or the
         # Jobs list never does: only the watcher does.
@@ -399,6 +420,42 @@ class TakeTombstoneRaceTests(_TakeFixture):
         self.step()
         self.assertEqual(self.api._vq_get(second)["state"], "started")  # the line goes on
 
+
+    def _ended_here_while_the_store_is_busy(self, studio_id: str) -> None:
+        """Cancel a job whose engine is gone while the tombstone's store is busy until the request's own event loop frees
+        it: the tombstone waits for the store off that loop (other requests go on meanwhile), then it is kept."""
+        prompt_id = self.ledger(studio_id).provider_job_id
+        keep, entered, freed, loop_ran_on = self.api._vq_ended_keep, threading.Event(), threading.Event(), []
+
+        def busy_store(engine, prompt) -> None:
+            entered.set()
+            loop_ran_on.append(freed.wait(5.0))
+            keep(engine, prompt)
+
+        async def cancel_while_busy() -> dict:
+            async def free_when_waited_for() -> None:
+                while not entered.is_set():
+                    await asyncio.sleep(0.01)
+                freed.set()
+            freeing = asyncio.ensure_future(free_when_waited_for())
+            try:
+                return await self.api.cancel(self.api.CancelRequest(id=studio_id, expected_project_id=None))
+            finally:
+                freeing.cancel()
+        with mock.patch.object(self.api, "_vq_ended_keep", busy_store):
+            cancelled = asyncio.run(cancel_while_busy())
+        self.assertEqual((cancelled["details"]["status"], cancelled["reason_code"]), ("cancelled", "unreachable"), cancelled)
+        self.assertEqual((loop_ran_on, self.tombs()), ([True], [(self.a.origin, prompt_id)]))
+
+    def test_a_take_ended_here_waits_for_a_busy_store_off_the_event_loop(self) -> None:
+        first, _second = self.sent()
+        self.a_gone()
+        self._ended_here_while_the_store_is_busy(first)
+
+    def test_a_contract3_take_ended_here_waits_for_a_busy_store_off_the_event_loop(self) -> None:
+        studio_id = self._comfy_submit(client_request_id="tomb-busy-c3")["details"]["id"]
+        self.a_gone()
+        self._ended_here_while_the_store_is_busy(studio_id)
 
     def test_a_cancel_stopped_while_it_keeps_the_tombstone_has_released_the_take_already(self) -> None:
         # The request can be cancelled while it waits for the tombstone's store (a client that went away): the take's
