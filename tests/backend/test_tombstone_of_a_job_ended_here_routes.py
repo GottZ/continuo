@@ -69,6 +69,47 @@ class _Engines:
     def fast_watcher(self):
         return mock.patch.multiple(self.api, _VQ_TOMB_WATCH_SECONDS=FAST, _VQ_TOMB_LOOK_SECONDS=0.05)
 
+    def two_looks_at_once(self) -> list[BaseException]:
+        """Two looks at once, as by two processes on one Hermes home: each has read the tombstones before either goes
+        on. Answers what they raised."""
+        read, both, errors = self.api._vq_ended_live, threading.Barrier(2), []
+
+        def read_together() -> list[tuple[str, str]]:
+            tombs = read()
+            if threading.current_thread().name.startswith("look-"):
+                both.wait(5.0)
+            return tombs
+
+        def one_process() -> None:
+            try:
+                self.look()
+            except BaseException as exc:  # noqa: BLE001 - reported to the caller
+                errors.append(exc)
+        with mock.patch.object(self.api, "_vq_ended_live", read_together):
+            looks = [threading.Thread(target=one_process, name=f"look-{n}") for n in (1, 2)]
+            for look in looks:
+                look.start()
+            for look in looks:
+                look.join(15)
+        return errors
+
+    def claimed(self, prompt_id: str, at: float | None) -> None:
+        """A look's claim on the tombstone of ``prompt_id``, made at ``at`` (by another process)."""
+        self.api._vq_tomb_exec("UPDATE engine_tombstones SET claimed_at = ? WHERE prompt_id = ?", (at, prompt_id))
+
+    def claim_of(self, prompt_id: str) -> float | None:
+        connection = sqlite3.connect(self.api._vq_path())  # closed here: Windows keeps an open file from being removed
+        try:
+            row = connection.execute("SELECT claimed_at FROM engine_tombstones WHERE prompt_id = ?", (prompt_id,))
+            return row.fetchone()[0]
+        finally:
+            connection.close()
+
+    def ended_here_unwatched(self, studio_id: str) -> str:
+        """As ended_here, with no watcher started: only the looks of the test ask the engine."""
+        with mock.patch.object(self.api, "_vq_tomb_watch_start", lambda: None):
+            return self.ended_here(studio_id)
+
 
 class _TakeFixture(_Engines, _line.LineRouteFixture):
     """The line fixture; its fake client answers as a real one would at the address it asks: the client error of a
@@ -219,30 +260,89 @@ class TakeTombstoneTests(_TakeFixture):
         self.look()
         self.assertEqual((a.requests, a.waiting, self.tombs()), ([], [prompt_id], []))
 
-    def test_two_processes_that_read_one_tombstone_send_only_its_own_stop(self) -> None:
-        # Both read the tombstone before either ended it (the engine holds both stops until the second arrived): each
-        # sends the same exact stop; the second finds nothing left, other work is never touched.
+    def test_two_processes_that_read_one_tombstone_at_once_send_one_stop(self) -> None:
+        # Both read the tombstone before either asks: the look that claims it asks, the other leaves it to that look.
+        # Other work on the engine is never touched.
         first, _second = self.sent()
         self.a_gone()
-        prompt_id = self.ended_here(first)
+        prompt_id = self.ended_here_unwatched(first)
         a = self.a_back(waiting=[prompt_id], running=["other-1"])
-        both = threading.Barrier(2)
-        a.on_request = lambda _method, path: both.wait(2.5) if path.endswith("/cancel") else None
-        errors: list[BaseException] = []
-
-        def one_process() -> None:
-            try:
-                self.look()
-            except BaseException as exc:  # noqa: BLE001 - reported below
-                errors.append(exc)
-        readers = [threading.Thread(target=one_process) for _ in range(2)]
-        for reader in readers:
-            reader.start()
-        for reader in readers:
-            reader.join(10)
-        self.assertEqual(errors, [])
-        self.assertEqual(a.asked(), [("POST", f"/api/jobs/{prompt_id}/cancel")] * 2)
+        self.assertEqual(self.two_looks_at_once(), [])
+        self.assertEqual(a.asked(), [("POST", f"/api/jobs/{prompt_id}/cancel")])
         self.assertEqual((a.waiting, a.running, self.tombs()), ([], ["other-1"], []))
+
+    def test_two_processes_on_an_engine_whose_interrupt_ignores_the_id_stop_only_the_ended_prompt(self) -> None:
+        # A ComfyUI before v0.3.60 without the jobs endpoint: /interrupt stops whatever runs, and the next waiting
+        # prompt starts. Both looks read the tombstone at once, and the engine holds a queue read until a second one
+        # comes (for a moment): two looks that both asked would both read the prompt as running and both interrupt.
+        first, _second = self.sent()
+        self.a_gone()
+        prompt_id = self.ended_here_unwatched(first)
+        a = self.a_back(running=[prompt_id], waiting=["other-1"], jobs_api=404)
+        reads, stopped = threading.Barrier(2), []
+
+        def hold_a_queue_read(method: str, path: str) -> None:
+            if (method, path) == ("GET", "/queue"):
+                try:
+                    reads.wait(1.0)
+                except threading.BrokenBarrierError:  # one read only: it goes on alone
+                    pass
+
+        def interrupt_whatever_runs(handler) -> None:
+            stopped.extend(a.running)
+            a.running, a.waiting = a.waiting[:1], a.waiting[1:]
+            handler._send(200, b"")
+        a.on_request, a.interrupt_reply = hold_a_queue_read, interrupt_whatever_runs
+        self.assertEqual(self.two_looks_at_once(), [])
+        self.assertEqual(stopped, [prompt_id], a.asked())
+        self.assertEqual((a.running, a.waiting, self.tombs()), (["other-1"], [], []))
+
+    def test_a_claim_under_way_is_left_and_one_left_behind_is_taken(self) -> None:
+        # A tombstone another process claimed for its look is left to that look. A claim older than
+        # _VQ_ENDED_CLAIM_SECONDS was left by a process that ended during its look, and one dated as far ahead was made
+        # before the clock was set back: the next look takes either and stops the prompt.
+        first, _second = self.sent()
+        self.a_gone()
+        prompt_id = self.ended_here_unwatched(first)
+        with mock.patch.object(self.api, "_vq_tomb_watch_start", lambda: None):
+            self.api._vq_ended_keep(self.a.origin, "other-ended")  # a second job ended here on the same engine
+        a = self.a_back(waiting=[prompt_id, "other-ended", "other-1"])
+        claim, now = self.api._VQ_ENDED_CLAIM_SECONDS, time.time()
+        self.claimed(prompt_id, now - claim + 30)  # a look under way
+        self.claimed("other-ended", now - claim - 1)  # left behind
+        self.look()
+        self.assertEqual((a.asked(), self.tombs()), ([("POST", "/api/jobs/other-ended/cancel")], [(self.a.origin, prompt_id)]))
+        self.claimed(prompt_id, time.time() + claim + 30)  # made before the clock was set back
+        self.look()
+        self.assertEqual((a.asked()[1:], a.waiting, self.tombs()), ([("POST", f"/api/jobs/{prompt_id}/cancel")], ["other-1"], []))
+
+    def test_a_look_gives_back_only_its_own_claim(self) -> None:
+        # The engine gave no answer, or the ask raised: the claim is given back, so the next look of any process asks
+        # at once. A look whose claim another process took meanwhile (its ask outlived the claim) leaves that process's
+        # claim as it is.
+        first, _second = self.sent()
+        self.a_gone()
+        prompt_id = self.ended_here_unwatched(first)
+        a = self.a_back(waiting=[prompt_id])
+        a.reply = 500
+        self.look()
+        self.assertEqual((len(a.requests), self.claim_of(prompt_id)), (1, None))
+
+        def raises(engine: str, prompt: str) -> bool:
+            raise RuntimeError("the ask failed")
+        with mock.patch.object(self.api._comfy_endpoint_module, "stop_prompt", raises):
+            self.look()
+        self.assertEqual((len(a.requests), self.claim_of(prompt_id)), (1, None))
+        taken = time.time() + 1.0
+        stop = self.api._comfy_endpoint_module.stop_prompt
+
+        def taken_meanwhile(engine: str, prompt: str) -> bool:
+            answered = stop(engine, prompt)
+            self.claimed(prompt, taken)
+            return answered
+        with mock.patch.object(self.api._comfy_endpoint_module, "stop_prompt", taken_meanwhile):
+            self.look()
+        self.assertEqual((len(a.requests), self.claim_of(prompt_id), self.tombs()), (2, taken, [(self.a.origin, prompt_id)]))
 
     def test_a_tombstone_outlives_a_restart_and_the_start_looks_for_it(self) -> None:
         first, _second = self.sent()

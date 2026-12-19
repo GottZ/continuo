@@ -1171,7 +1171,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # A job ended here has its prompt stopped on its engine once that engine answers again (#56 follow-up): +5
     # generation/video_line_engine_1.py _VQ_ENDED_TABLE, _vq_ended_keep, _vq_ended_live, _vq_ended_any, _vq_ended_pass.
     # 2236 -> 2241.
-    assert len(declarations) == 2241
+    # Two processes looking at once ask about one such tombstone once (a claim in the store): +1
+    # generation/video_line_engine_1.py _VQ_ENDED_CLAIM_SECONDS. 2241 -> 2242.
+    assert len(declarations) == 2242
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1702,8 +1704,11 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # generation/lifecycle_1.py _cancel_route (Contract 3 and 4: the tombstone once the take ended here),
     # image/producer_1.py image_producer_cancel and image/producer_models_1.py _image_run_members_cancel (the coordinator
     # is given the tombstone's writer). 2236 -> 2241; 188491a3.. -> 164aa578..
+    # Two processes looking at once ask about one such tombstone once: +1 in generation/video_line_engine_1.py
+    # (_VQ_ENDED_CLAIM_SECONDS); changed there _VQ_ENDED_TABLE (the claim's column) and _vq_ended_pass (claim, ask, end
+    # or give the claim back). 2241 -> 2242; 164aa578.. -> 460a1e44..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '164aa57870a03cb23b153287b528b5430a8ff63770f59ccc0a76a9560070ac3d'
+        '460a1e4487d62bea851343d4f1aba21f9eff12b226221f85a62a501c92e7df68'
     )
 
 

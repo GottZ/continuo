@@ -286,8 +286,14 @@ def _video_jobs_for_scope(project_id: str | None, limit: int) -> list[dict[str, 
 # another prompt and is never touched. The look runs on the watcher only, never inside a request: the engine was gone
 # when the tombstone was written, and asking it can take the whole timeout. With the address unchanged no job is ended
 # here, so nothing is written and nothing more is asked.
+# Two processes on one Hermes home may look at once: each ask is claimed in the store first (claimed_at), so only one
+# of them asks. On a ComfyUI whose /interrupt ignores the prompt id a second interrupt would stop the prompt that
+# started after the first. A look of one tombstone takes seconds; a claim older than _VQ_ENDED_CLAIM_SECONDS was left
+# by a process that ended during its look, and one dated as far ahead was made before the clock was set back: the next
+# look takes either, so no claim keeps a tombstone from being looked at.
 _VQ_ENDED_TABLE = ("CREATE TABLE IF NOT EXISTS engine_tombstones (engine TEXT NOT NULL, prompt_id TEXT NOT NULL,"
-                   " ended_at REAL NOT NULL, PRIMARY KEY (engine, prompt_id))")
+                   " ended_at REAL NOT NULL, claimed_at REAL, PRIMARY KEY (engine, prompt_id))")
+_VQ_ENDED_CLAIM_SECONDS = 60.0
 
 
 def _vq_ended_keep(engine: Any, prompt_id: Any) -> None:
@@ -342,14 +348,28 @@ def _vq_ended_any() -> bool:
 
 def _vq_ended_pass() -> None:
     """Each tombstone's engine is asked to stop its prompt; the tombstone ends with that engine's answer. An engine that
-    gives none is asked again at the next look, also for its other tombstones (one wait per engine and look)."""
+    gives none is asked again at the next look, also for its other tombstones (one wait per engine and look). Each ask
+    is claimed first; a tombstone another process asks about now is left to it, and a claim is given back when the
+    tombstone stays (an ask that raises is no answer), unless another process took it meanwhile."""
     silent: set[str] = set()
     for engine, prompt_id in _vq_ended_live():
         if engine in silent:
             continue
-        if _comfy_endpoint_module.stop_prompt(engine, prompt_id):
+        now, claim = time.time(), float(_VQ_ENDED_CLAIM_SECONDS)
+        claimed = _vq_tomb_exec("UPDATE engine_tombstones SET claimed_at = ? WHERE engine = ? AND prompt_id = ? AND"
+                                " (claimed_at IS NULL OR claimed_at < ? OR claimed_at > ?)",
+                                (now, engine, prompt_id, now - claim, now + claim))
+        if claimed != 1:
+            continue  # claimed by a look under way (or ended meanwhile)
+        try:
+            answered = _comfy_endpoint_module.stop_prompt(engine, prompt_id)
+        except Exception:  # noqa: BLE001 - taken for no answer, so the claim is given back below
+            answered = False
+        if answered:
             _vq_tomb_exec("DELETE FROM engine_tombstones WHERE engine = ? AND prompt_id = ?", (engine, prompt_id))
         else:
+            _vq_tomb_exec("UPDATE engine_tombstones SET claimed_at = NULL WHERE engine = ? AND prompt_id = ?"
+                          " AND claimed_at = ?", (engine, prompt_id, now))
             silent.add(engine)
 
 
