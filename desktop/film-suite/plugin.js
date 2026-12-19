@@ -66106,7 +66106,7 @@ function useShootJobs(ctx) {
         if (!isActive(job)) continue;
         if (ctx.cancellingRef.current.has(job.id)) continue;
         const age = stamp - (job.startedAt || stamp);
-        if (age > MAX_AUTO_POLL_MS && job.status !== "waiting") continue;
+        if (age > MAX_AUTO_POLL_MS && job.status !== "waiting" && ctx.lastPolled.current.has(job.id)) continue;
         const last2 = ctx.lastPolled.current.get(job.id) || 0;
         if (stamp - last2 >= pollCadence(age)) {
           ctx.pollRef.current?.(job);

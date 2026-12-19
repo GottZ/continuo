@@ -337,3 +337,205 @@ def _vq_stop(timeout: float = 10.0) -> None:  # noqa: F811
     finally:
         state["halt"] = False
     _vq_stop_before_engine(timeout)
+
+
+# --- A take ends in its true state with nobody watching ----------------------------------------------------------------
+# A poll moves an open take on to its end; nothing else does for a lone take. The page polls for 45 minutes after a take
+# starts and not while its window is hidden; the line's starter polls the active takes only while the line has work;
+# Generate x N follows its batch in memory for up to 8 hours. A lone take that renders longer, a take whose window is
+# hidden or closed, and every take after a restart of Hermes stayed queued or running although ComfyUI had finished it.
+# One watcher thread per process (the tombstone watcher's pattern) asks about every open local take of the ledger
+# through poll(), the call the page's /poll makes, but only about a take that got no answer to a poll of this process
+# for _VT_LOOK_SECONDS: while the page or the starter polls it, the watcher sends nothing. A refusal or an error is no
+# answer about the take. No age ends the looking, and the watcher ends no take itself: a take whose engine does not
+# answer stays open and is asked again once per interval. A take whose poll answers an error (its file cannot be
+# published, say) is asked again after 2, 4, 8 ... up to 2**_VT_MISSES_MAX intervals, so a failure that stays is not
+# fetched again every 30 seconds. The watcher ends when no take is open; a submit, a poll or a Jobs list that names an
+# open take and a start of Hermes start it again. A watcher whose look has not returned for _VT_HUNG_SECONDS is replaced
+# by the next start; the old one leaves when its look returns.
+_VT_LOOK_SECONDS = 30.0  # a take that got no answer to a poll of this process for this long is asked by the watcher
+_VT_MISSES_MAX = 6  # a take whose polls keep answering an error is asked at most every 2**6 intervals (32 minutes)
+_VT_HUNG_SECONDS = 300.0  # above one bounded look (_VQ_STEP_SECONDS) plus the interval: a watcher this silent is stuck
+_VT_LOOKS_KEPT = 512  # when each recent take was last asked about (the oldest entries go first)
+_VT_OPEN = ("queued", "running")  # receipt states of a take open in the ledger (submitting reads as queued)
+
+
+def _vt_state() -> dict[str, Any]:
+    holder = sys.modules.setdefault("_film_suite_video_line_state", type(sys)("_film_suite_video_line_state"))
+    if not hasattr(holder, "take_watch"):
+        holder.take_watch = {"lock": threading.Lock(), "thread": None, "store": None, "beat": 0.0, "halt": False,
+                             "looks": {}, "misses": {}}
+    return holder.take_watch
+
+
+def _vt_looked(studio_job_id: str) -> None:
+    """This process asked about the take now and got its answer, or the watcher asks about it now."""
+    try:
+        looks = _vt_state()["looks"]
+        looks.pop(studio_job_id, None)  # the newest at the end: the oldest go first
+        looks[studio_job_id] = time.monotonic()
+        while len(looks) > _VT_LOOKS_KEPT:
+            looks.pop(next(iter(looks)), None)
+    except Exception:  # noqa: BLE001 - a poll never fails for this note; the watcher may then ask once more
+        pass
+
+
+def _vt_about(studio_job_id: Any, result: Any) -> Any:
+    """The answer's details when it is an answer about this take, else None (a refusal, an error)."""
+    details = result.get("details") if isinstance(result, Mapping) else None
+    if type(studio_job_id) is str and isinstance(details, Mapping) and details.get("id") == studio_job_id:
+        return details
+    return None
+
+
+def _vt_answered(studio_job_id: Any, result: Any) -> None:
+    """An answer about a take notes the look; one that names it open starts the watcher."""
+    try:
+        details = _vt_about(studio_job_id, result)
+        if details is None:
+            return
+        _vt_looked(studio_job_id)
+        _vt_state()["misses"].pop(studio_job_id, None)
+        if details.get("status") in _VT_OPEN:
+            _vt_watch_start()
+    except Exception:  # noqa: BLE001 - the next submit, poll or start looks again
+        pass
+
+
+def _vt_watcher() -> Any:
+    """This process's running take watcher, or None."""
+    thread = _vt_state()["thread"]
+    return thread if thread is not None and thread.is_alive() else None
+
+
+def _vt_watch_start() -> None:
+    """Start the watcher unless one runs for this ledger and its last look returned in time."""
+    try:
+        store = globals().get("_comfy_job_store")
+        if store is None:
+            return
+        state = _vt_state()
+        with state["lock"]:
+            fresh = time.monotonic() - float(state["beat"]) < float(_VT_HUNG_SECONDS)
+            if state["halt"] or (_vt_watcher() is not None and state["store"] is store and fresh):
+                return
+            thread = threading.Thread(target=_vt_watch, args=(store,), name="fs-video-takes", daemon=True)
+            state["thread"], state["store"], state["beat"] = thread, store, time.monotonic()
+            thread.start()
+    except Exception:  # noqa: BLE001 - the page and Hermes still poll
+        pass
+
+
+def _vt_watch_open() -> None:
+    """At a start of Hermes: the watcher looks whether a take was left open in an existing ledger (it ends at once when
+    none is). The ledger is opened here as a poll would open it; one that was never written is not created."""
+    try:
+        if globals().get("_comfy_job_store") is None and not _vq_path().with_name("generation-jobs.sqlite3").is_file():
+            return
+        _comfy_store()
+        _vt_watch_start()
+    except Exception:  # noqa: BLE001 - a later submit, poll or Jobs list starts it
+        pass
+
+
+async def _vt_ask(rows: list[Any]) -> None:
+    misses = _vt_state()["misses"]
+    for row in rows:
+        _vt_looked(row.studio_job_id)  # the next look counts from this one, answered or not
+        try:  # the take's own project, as the starter polls it (a Contract-3 row has none and reads None)
+            result = await asyncio.wait_for(poll(PollRequest(id=row.studio_job_id, expected_project_id=row.project_id)),
+                                            float(_VQ_STEP_SECONDS))
+        except Exception:  # noqa: BLE001 - not answered: asked again after the interval
+            result = None
+        if _vt_about(row.studio_job_id, result) is None:
+            misses[row.studio_job_id] = misses.get(row.studio_job_id, 0) + 1
+
+
+def _vt_watch(store: Any) -> None:
+    state = _vt_state()
+    me = threading.current_thread()
+
+    def mine() -> bool:
+        return not state["halt"] and state["thread"] is me and globals().get("_comfy_job_store") is store
+    try:
+        while mine():
+            state["beat"] = time.monotonic()
+            try:
+                rows = store.active_rows(VIDEO_LINE_CONNECTION)
+            except Exception:  # noqa: BLE001 - unreadable: looked at again after the interval
+                rows = None
+            if rows is not None and not rows:
+                with state["lock"]:
+                    if state["thread"] is me:
+                        state["thread"] = None
+                try:
+                    if store.active_rows(VIDEO_LINE_CONNECTION):  # opened while this watcher was leaving
+                        _vt_watch_start()
+                except Exception:  # noqa: BLE001
+                    pass
+                return
+            looks, misses, now = state["looks"], state["misses"], time.monotonic()
+            for row in rows or []:
+                looks.setdefault(row.studio_job_id, now)  # first seen here: asked one interval from now
+            for key in [key for key in misses if rows is not None and key not in {row.studio_job_id for row in rows}]:
+                misses.pop(key, None)  # ended takes
+            due = [row for row in rows or [] if now - looks.get(row.studio_job_id, now)
+                   >= float(_VT_LOOK_SECONDS) * 2 ** min(misses.get(row.studio_job_id, 0), _VT_MISSES_MAX)]
+            if due:
+                try:  # its own loop; a helper thread a timed-out look leaves blocked is not waited for
+                    _vq_loop_run(_vt_ask(due))
+                except Exception:  # noqa: BLE001 - asked again after the interval
+                    pass
+            wake = time.monotonic() + float(_VT_LOOK_SECONDS)  # one ledger read per interval, never a tight loop
+            while mine() and time.monotonic() < wake:
+                time.sleep(min(0.05, float(_VT_LOOK_SECONDS)))
+    finally:
+        with state["lock"]:
+            if state["thread"] is me:
+                state["thread"] = None
+
+
+_v4_submit_route_before_takes = _v4_submit_route
+
+
+async def _v4_submit_route(request: SubmitRequest) -> dict[str, Any]:  # noqa: F811
+    result = await _v4_submit_route_before_takes(request)
+    details = result.get("details") if isinstance(result, Mapping) else None
+    _vt_answered(details.get("id") if isinstance(details, Mapping) else None, result)  # sent now: followed to its end
+    return result
+
+
+_poll_route_before_takes = _poll_route
+
+
+async def _poll_route(request: PollRequest) -> dict[str, Any]:  # noqa: F811
+    result = await _poll_route_before_takes(request)
+    _vt_answered(request.id.strip(), result)  # also a take this process did not send (another process, a restart)
+    return result
+
+
+_video_jobs_for_scope_before_takes = _video_jobs_for_scope
+
+
+def _video_jobs_for_scope(project_id: str | None, limit: int) -> list[dict[str, Any]]:  # noqa: F811
+    listed = _video_jobs_for_scope_before_takes(project_id, limit)
+    if any(isinstance(job, Mapping) and job.get("raw_state") in ("submitting", "queued", "running") for job in listed):
+        _vt_watch_start()  # a take another process sent, which may have ended since, is followed here too
+    return listed
+
+
+_vq_stop_before_takes = _vq_stop
+
+
+def _vq_stop(timeout: float = 10.0) -> None:  # noqa: F811
+    """Stop this process's take watcher too and wait for it (plugin unload; a test's end). None starts while the
+    starter and the tombstone watcher stop."""
+    state = _vt_state()
+    state["halt"] = True
+    try:
+        thread = state["thread"]
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout)
+        _vq_stop_before_takes(timeout)
+    finally:
+        state["halt"] = False

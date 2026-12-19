@@ -254,7 +254,9 @@ export function useShootJobs(ctx) {
         const age = stamp - (job.startedAt || stamp)
         // A take waiting in the shared line has not started: the cap counts from when it leaves the line (startedAt is
         // stamped then); while it waits it keeps the slow cadence and a pushed jobs.changed reads it at once.
-        if (age > MAX_AUTO_POLL_MS && job.status !== 'waiting') continue
+        // Past the cap the backend follows the take to its end and jobs.changed reads it here; a take this page has not
+        // read yet (a reload, a window opened again) is read once, so one that ended meanwhile shows how it ended.
+        if (age > MAX_AUTO_POLL_MS && job.status !== 'waiting' && ctx.lastPolled.current.has(job.id)) continue
         const last = ctx.lastPolled.current.get(job.id) || 0
         if (stamp - last >= pollCadence(age)) {
           // Poll through the frozen provider/target the job was submitted

@@ -1166,7 +1166,11 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # A folder the engine names is compared by its text: +3 _dl_key, _dl_local, _dl_our_names. 2154 -> 2157.
     # Delete a take (2109 -> 2184) and the model downloads (2109 -> 2157) on one head: 2109 + 75 + 48 = 2232.
     # dev (2232, with the model downloads) and /recipe/stamp refusing a removed take (+1) on one head: 2233.
-    assert len(declarations) == 2233
+    # A take ends with nobody watching: +22 in generation/video_line_engine_1.py (the take watcher: _VT_LOOK_SECONDS,
+    # _VT_MISSES_MAX, _VT_HUNG_SECONDS, _VT_LOOKS_KEPT, _VT_OPEN, _vt_state, _vt_looked, _vt_about, _vt_answered,
+    # _vt_watcher, _vt_watch_start, _vt_watch_open, _vt_ask, _vt_watch; _v4_submit_route, _poll_route,
+    # _video_jobs_for_scope and _vq_stop wrapped append-only with their _before_takes names). 2233 -> 2255.
+    assert len(declarations) == 2255
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1685,8 +1689,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # dev (445c1daa..) and /recipe/stamp refusing a removed take (9af39df2..) on one head: -> 1b94de9d..
     # Then body changed _take_removed_job (its docstring: a job without a row was never deleted here and goes on to the stamp;
     # only a ledger that cannot be read is refused by the stamp's own reads). 2233 unchanged; 1b94de9d.. -> fd801614..
+    # A take ends with nobody watching: +22 above (the take watcher in generation/video_line_engine_1.py); body changed
+    # _vq_on_startup (a start of Hermes also starts the take watcher). 2233 -> 2255; fd801614.. -> 4cad1a46..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'fd8016141054bf13a0ea9f271b990919b90c67aa5a7dbb630c500d53b99d487f'
+        '4cad1a465009ac15ef642d43a18b2b5df04f01998cdc681f6b5da8f1256bc81f'
     )
 
 

@@ -534,6 +534,8 @@ def _vq_on_startup() -> None:
             globals().get("_vq_tomb_watch_start", lambda: None)()
     except Exception:  # noqa: BLE001 - a later admission, poll or list wakes it
         pass
+    # A take left open in the ledger is followed to its end with no page open (video_line_engine_1.py).
+    globals().get("_vt_watch_open", lambda: None)()
 
 
 router.on_startup.append(_vq_on_startup)
