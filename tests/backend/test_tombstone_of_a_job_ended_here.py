@@ -29,8 +29,8 @@ class _Comfy:
     instead of True) it answers that status. ``GET /queue`` lists the prompts; ``POST /queue`` with ``{"delete": [...]}`` drops the waiting prompts
     named; ``POST /interrupt`` with a ``prompt_id`` stops that prompt only while it runs, without one whatever runs.
     ``reply`` answers the jobs endpoint, ``queue_reply`` both ``/queue`` requests and ``interrupt_reply`` ``/interrupt``
-    instead (a status, ``"text"`` for a body that is no JSON, ``"json"`` for JSON without an answer); ``on_request`` runs
-    before each answer."""
+    instead (a status, ``"text"`` for a body that is no JSON, ``"json"`` for JSON without an answer, or a function that
+    writes the whole answer itself); ``on_request`` runs before each answer."""
 
     def __init__(self, name: str, port: int = 0, *, jobs_api: bool | int = True) -> None:
         self.name, self.jobs_api = name, jobs_api
@@ -64,6 +64,8 @@ class _Comfy:
                     self._send(200, b"ok", "text/plain")
                 elif reply == "json":
                     self._json({"status": "ok"})
+                elif callable(reply):
+                    reply(self)
                 else:
                     self._json({}, reply)
                 return True
@@ -77,8 +79,7 @@ class _Comfy:
                 if self.path == "/queue":
                     if self._instead(comfy.queue_reply):
                         return None
-                    return self._json({"queue_running": [[1, pid, {}, {}, []] for pid in comfy.running],
-                                       "queue_pending": [[2, pid, {}, {}, []] for pid in comfy.waiting]})
+                    return self._send(200, comfy.queue_answer())
                 return self._json({}, 404)
 
             def do_POST(self) -> None:  # noqa: N802 - http.server hook
@@ -115,6 +116,11 @@ class _Comfy:
         self.port = self.server.server_address[1]
         self.origin = f"http://127.0.0.1:{self.port}"
         self.closed = False
+
+    def queue_answer(self) -> bytes:
+        """The body of its answer to ``GET /queue``."""
+        return json.dumps({"queue_running": [[1, pid, {}, {}, []] for pid in self.running],
+                           "queue_pending": [[2, pid, {}, {}, []] for pid in self.waiting]}).encode("utf-8")
 
     def asked(self) -> list[tuple[str, str]]:
         return [(method, path) for method, path, _body in self.requests]
@@ -247,6 +253,71 @@ def test_what_answers_without_a_queue_that_could_hold_the_prompt_ends_it_without
     assert _stop(a.origin, "a-1") is True
     assert a.asked() == ([("POST", "/api/jobs/a-1/cancel"), ("GET", "/queue")] if str(reply).startswith("queue")
                          else [("POST", "/api/jobs/a-1/cancel")])
+
+
+def _queue_of(engine: _Comfy, size: int) -> bytes:
+    """The engine's queue: a-1 waiting and one more waiting prompt whose id makes its answer ``size`` bytes long."""
+    engine.waiting, engine.running = ["a-1", ""], []
+    engine.waiting[1] = "x" * (size - len(engine.queue_answer()))
+    answer = engine.queue_answer()
+    assert len(answer) == size
+    return answer
+
+
+def _framed(body: bytes, length: int | str | None):
+    """An answer to send instead: ``body`` with ``length`` as its Content-Length (None: none, so the answer ends with
+    the connection)."""
+    def answer(handler) -> None:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        if length is not None:
+            handler.send_header("Content-Length", str(length))
+        handler.end_headers()
+        handler.wfile.write(body)
+    return answer
+
+
+_LONGEST = 16 * 1024 * 1024  # the longest JSON answer ComfyUIClient reads (MAX_JSON_BYTES)
+
+
+def test_a_queue_answer_as_long_as_the_client_reads_still_has_the_waiting_prompt_deleted(comfies):
+    """An engine without the jobs endpoint with much work waiting answers a long queue (a prompt from ComfyUI's own
+    page carries its whole workflow). Its answer is read as far as ComfyUIClient reads one (16 MiB), and the prompt is
+    found in it."""
+    assert _module("comfyui_client").MAX_JSON_BYTES == _LONGEST
+    comfies("b")
+    a = comfies("a", jobs_api=404)
+    _queue_of(a, _LONGEST)
+    padding = a.waiting[1]
+    assert _stop(a.origin, "a-1") is True
+    assert a.asked() == [("POST", "/api/jobs/a-1/cancel"), ("GET", "/queue"), ("POST", "/queue")]
+    assert json.loads(a.requests[2][2]) == {"delete": ["a-1"]} and a.waiting == [padding]
+
+
+@pytest.mark.parametrize("framing", ["longer", "longer without a length", "cut", "cut to nothing"])
+def test_a_queue_answer_not_read_whole_is_no_answer(comfies, framing):
+    """A queue answer longer than ComfyUIClient reads, or shorter than its Content-Length (the connection ended
+    early), cannot tell whether the prompt is there: the tombstone stays for the next look, nothing is deleted. Each
+    answer lists a-1 as waiting as far as it goes."""
+    comfies("b")
+    a = comfies("a", jobs_api=404)
+    body = _queue_of(a, _LONGEST + 1 if framing.startswith("longer") else 4096)
+    a.queue_reply = {"longer": _framed(body, len(body)), "longer without a length": _framed(body, None),
+                     "cut": _framed(body[:2048], len(body)), "cut to nothing": _framed(b"", len(body))}[framing]
+    assert _stop(a.origin, "a-1") is False
+    assert a.asked() == [("POST", "/api/jobs/a-1/cancel"), ("GET", "/queue")] and "a-1" in a.waiting
+
+
+def test_a_content_length_that_is_no_number_is_ignored_as_http_client_ignores_it(comfies):
+    """A Content-Length that is no number (here a superscript two, a digit to str.isdigit but none to int) is ignored:
+    the answer ends with the connection, it is read whole and the prompt's delete is sent; nothing raises out of the
+    stop."""
+    comfies("b")
+    a = comfies("a", jobs_api=404)
+    a.queue_reply = _framed(_queue_of(a, 4096), "\u00b2")
+    assert _stop(a.origin, "a-1") is True
+    assert a.asked() == [("POST", "/api/jobs/a-1/cancel"), ("GET", "/queue"), ("POST", "/queue")]
+    assert json.loads(a.requests[2][2]) == {"delete": ["a-1"]}
 
 
 def test_only_the_jobs_engine_is_asked_never_the_address_in_use_nor_an_address_never_asked(comfies, monkeypatch):
