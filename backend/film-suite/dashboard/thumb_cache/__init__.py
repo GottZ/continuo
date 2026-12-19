@@ -11,10 +11,10 @@ as base64 in JSON) to be shrunk there. Here each preview is made once, kept unde
   project keeps its previews.
 * Bounded: at most ``MAX_BYTES`` on disk. A preview not looked at for ``MAX_IDLE_SECONDS`` is removed, and when the
   folder is full the least recently looked at go first. A deleted take is never looked at again, so its preview goes.
-* Made off the page's answer path (``submit``): at most ``workers`` previews are made at once on the cache's own
-  threads, and a key that is already being made is not made twice. A warm-up list (``warm``, newest list first) puts
-  one preview at a time on those threads, so requests queue behind at most one warm-up preview. A caller that already
-  runs on a worker thread of its own (``make_here``) draws in that thread, as before the cache, and keeps the result.
+* Made off the route's own threads (``submit``): at most ``workers`` previews are made at once on the cache's own
+  threads, and a key that is already being made is not made twice; a caller that gives up leaves the preview to be
+  made and kept. A caller that already runs on a worker thread of its own (``make_here``) draws in that thread, as
+  before the cache, and keeps the result. Nothing is made unless it is asked for.
 * A failure is remembered for ``FAILURE_TTL_SECONDS``: the caller answers "unavailable" at once and the page keeps
   its old way of showing the item. No broken picture, no retry loop.
 
@@ -32,7 +32,7 @@ import time
 from collections import OrderedDict
 from concurrent.futures import Future
 from pathlib import Path
-from typing import Any, Callable, Iterable, Optional, Tuple
+from typing import Any, Callable, Optional, Tuple
 
 # The one Windows file-sharing retry rule for replaced files (studio_core/win_io.py, stdlib, by path).
 _win_io_spec = importlib.util.spec_from_file_location(
@@ -52,15 +52,11 @@ SWEEP_EVERY_SECONDS = 60 * 60
 EDGE_BYTES = 64 * 1024
 # A preview is a small JPEG; anything larger is not one and is neither kept nor served.
 MAX_PREVIEW_BYTES = 4 * 1024 * 1024
-# A warm-up list is cut to this many items, and only the newest lists are kept waiting.
-WARM_MAX_ITEMS = 500
-WARM_MAX_LISTS = 8
 _TEMP_MAX_AGE_SECONDS = 60 * 60
 _FAILURES_MAX = 4096
 _HEX = frozenset("0123456789abcdef")
 
 Render = Callable[[], bytes]
-WarmTask = Callable[[], Optional[Tuple[str, Render]]]
 
 
 def default_workers() -> int:
@@ -136,10 +132,6 @@ class ThumbCache:
         self._bytes: dict[str, int] = {}
         self._swept: dict[str, float] = {}
         self._sweeping: set[str] = set()
-        self._warm_lists: "OrderedDict[str, list[WarmTask]]" = OrderedDict()
-        self._warm_wake = threading.Condition(self._lock)
-        self._warm_thread: Optional[threading.Thread] = None
-        self._warm_busy = False
 
     # -- where --------------------------------------------------------------------------------------------------
 
@@ -272,18 +264,8 @@ class ThumbCache:
         with self._lock:
             threads = [thread for thread in self._threads if thread.is_alive()]
             self._threads = []
-            self._warm_lists.clear()
-            self._warm_wake.notify_all()
         for _thread in threads:
             self._jobs.put((None, None))
-
-    def later(self, job: Callable[[], Any]) -> Future:
-        """Run ``job`` on the cache's threads (housekeeping that must not hold up an answer)."""
-        future: Future = Future()
-        with self._lock:
-            self._start_workers()
-        self._jobs.put((future, job))
-        return future
 
     def _finished(self, key: str, future: Future) -> None:
         with self._lock:
@@ -309,52 +291,6 @@ class ThumbCache:
                 future.set_result(job())
             except BaseException as exc:  # noqa: BLE001 - handed to the waiter
                 future.set_exception(exc)
-
-    # -- warm-up ------------------------------------------------------------------------------------------------
-
-    def warm(self, name: str, tasks: Iterable[WarmTask]) -> None:
-        """Make the previews ``tasks`` name, one at a time, never on an answer path. Each task returns ``(key,
-        render)`` or None (nothing to make). A newer list under the same name replaces the one still waiting."""
-        items = list(tasks)[:WARM_MAX_ITEMS]
-        with self._lock:
-            self._warm_lists.pop(name, None)
-            if items:
-                self._warm_lists[name] = items
-            while len(self._warm_lists) > WARM_MAX_LISTS:
-                self._warm_lists.popitem(last=False)
-            if self._warm_lists and (self._warm_thread is None or not self._warm_thread.is_alive()):
-                self._warm_thread = threading.Thread(target=self._warm_loop, name="film-suite-thumbs-warm", daemon=True)
-                self._warm_thread.start()
-            self._warm_wake.notify()
-
-    def warm_idle(self) -> bool:
-        """No warm-up list is waiting and none of its previews is being drawn."""
-        with self._lock:
-            return not self._warm_lists and not self._warm_busy
-
-    def _warm_loop(self) -> None:
-        while True:
-            with self._lock:
-                while not self._warm_lists:
-                    if not self._warm_wake.wait(timeout=30.0) and not self._warm_lists:
-                        self._warm_thread = None
-                        return
-                name, items = next(reversed(self._warm_lists.items()))  # the newest list: the project shown now
-                task = items.pop(0)
-                if not items:
-                    del self._warm_lists[name]
-                self._warm_busy = True
-            try:
-                found = task()
-                if found:
-                    key, render = found
-                    if not self.has(key) and not self.failed_recently(key):
-                        self.submit(key, render).result()  # one at a time: requests are never queued behind a list
-            except Exception:  # noqa: BLE001 - a warm-up never fails anything; the request makes it later
-                pass
-            finally:
-                with self._lock:
-                    self._warm_busy = False
 
     # -- bounds -------------------------------------------------------------------------------------------------
 

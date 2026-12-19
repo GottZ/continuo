@@ -1168,14 +1168,13 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # A folder the engine names is compared by its text: +3 _dl_key, _dl_local, _dl_our_names. 2154 -> 2157.
     # Delete a take (2109 -> 2184) and the model downloads (2109 -> 2157) on one head: 2109 + 75 + 48 = 2232.
     # dev (2232, with the model downloads) and /recipe/stamp refusing a removed take (+1) on one head: 2233.
-    # Thumbnail cache: new media/thumbs_1.py +36 (the cache module load: spec, check, module, exec; THUMB_REQUEST_WAIT_SECONDS,
-    # THUMB_FEED_SIZE, _THUMB_SOURCES_MAX, _thumb_folder, _thumb_cache_before_reload and its close, _THUMB_CACHE, _THUMB_SOURCES,
-    # _THUMB_SOURCES_LOCK, MediaFeedThumbRequest, _ThumbRefused, _thumb_unknown, _thumb_known, _thumb_learn,
-    # _thumb_picture_services, _thumb_picture_digest, _thumb_picture_jpeg, _thumb_learn_pictures, _thumb_take_source,
-    # _thumb_clip_jpeg, media_feed_thumb, _thumb_warm_tasks, _media_feed_before_thumbs, _media_feed_with_thumbs,
-    # media_feed and the /media/feed rebinding, _render_thumbnail_uncached, _THUMB_OLD_POSTERS, _render_thumbnail,
-    # _media_poster_frame, _media_poster, _thumb_clear_old_posters). 2233 -> 2269.
-    assert len(declarations) == 2269
+    # Thumbnail cache: new media/thumbs_1.py +33 (the cache module load: spec, check, module, exec; THUMB_REQUEST_WAIT_SECONDS,
+    # THUMB_FEED_SIZE, _THUMB_SOURCES_MAX, THUMB_LEARN_EVERY_SECONDS, _thumb_folder, _thumb_cache_before_reload and its
+    # close, _THUMB_CACHE, _THUMB_SOURCES, _THUMB_SOURCES_LOCK, _THUMB_LEARNING, MediaFeedThumbRequest, _ThumbRefused,
+    # _thumb_unknown, _thumb_known, _thumb_learn, _thumb_picture_services, _thumb_picture_digest, _thumb_picture_jpeg,
+    # _thumb_learn_pictures, _thumb_take_source, _thumb_clip_jpeg, media_feed_thumb, _render_thumbnail_uncached,
+    # _THUMB_OLD_POSTERS, _render_thumbnail, _media_poster_frame, _media_poster, _thumb_clear_old_posters). 2233 -> 2266.
+    assert len(declarations) == 2266
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1694,11 +1693,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # dev (445c1daa..) and /recipe/stamp refusing a removed take (9af39df2..) on one head: -> 1b94de9d..
     # Then body changed _take_removed_job (its docstring: a job without a row was never deleted here and goes on to the stamp;
     # only a ledger that cannot be read is refused by the stamp's own reads). 2233 unchanged; 1b94de9d.. -> fd801614..
-    # Thumbnail cache: new media/thumbs_1.py (POST /media/feed/thumb; /media/feed warms what it lists; /media/thumb's
-    # _render_thumbnail and _media_poster rebound to the kept previews); no existing body changed. 2233 -> 2269;
-    # fd801614.. -> c09c0de8..
+    # Thumbnail cache: new media/thumbs_1.py (POST /media/feed/thumb; /media/thumb's _render_thumbnail and _media_poster
+    # rebound to the kept previews); no existing body changed. 2233 -> 2266; fd801614.. -> dd324040..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'c09c0de83cbfa5c98ed21d0d442724f32afe16a4ec4eb1cbec6065a0d0279d55'
+        'dd3240401ebbb59d3d35cfd1a87d94ac8dc5aaf0f97fdc9e7ac1ed97d7963203'
     )
 
 

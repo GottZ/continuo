@@ -3,9 +3,9 @@
 A take of the scope's Media feed answers a small JPEG: a picture take shrunk from its published file (instead of the
 whole picture going to the page), a clip take its poster frame (instead of ffmpeg on every look). The preview is drawn
 once and read back from disk afterwards, also by a new process; a replaced file gets a new one. A take of another
-scope answers like an unknown one and no path leaves the backend. /media/feed warms what it lists. The folder grid's
-/media/thumb keeps its pictures and clip posters in the same bounded folder, and the poster files of its old unbounded
-folder go.
+scope answers like an unknown one and no path leaves the backend. /media/feed answers as before and starts nothing. The
+folder grid's /media/thumb keeps its pictures and clip posters in the same bounded folder, and the poster files of its
+old unbounded folder go.
 """
 from __future__ import annotations
 
@@ -121,7 +121,8 @@ class MediaFeedThumbTests(unittest.TestCase):
         """A new process: a fresh cache object and no memory of resolved takes, over the same folder."""
         cache = self.api._thumb_cache_module.ThumbCache(lambda: self.root / "thumbs")
         for patch in (mock.patch.object(self.api, "_THUMB_CACHE", cache),
-                      mock.patch.object(self.api, "_THUMB_SOURCES", collections.OrderedDict())):
+                      mock.patch.object(self.api, "_THUMB_SOURCES", collections.OrderedDict()),
+                      mock.patch.object(self.api, "_THUMB_LEARNING", {})):
             patch.start()
             self.addCleanup(patch.stop)
         self.api.MEDIA_THUMB_CACHE.clear()
@@ -234,24 +235,30 @@ class MediaFeedThumbTests(unittest.TestCase):
 
     def test_a_request_that_gives_up_leaves_the_preview_to_be_made_for_the_next_look(self) -> None:
         _path, record = self.clip()
+        cache = self.api._thumb_cache_module.ThumbCache(lambda: self.root / "thumbs", workers=1)
         release, calls = threading.Event(), []
 
-        def slow(source, width):
+        def frame(source, width):
             calls.append(source)
-            release.wait(10)
             return _JPEG
 
-        with self.shoot(record), mock.patch.object(self.api, "_video_poster_jpeg", side_effect=slow), \
+        with self.shoot(record), mock.patch.object(self.api, "_THUMB_CACHE", cache), \
+                mock.patch.object(self.api, "_video_poster_jpeg", side_effect=frame), \
                 mock.patch.object(self.api, "THUMB_REQUEST_WAIT_SECONDS", 0.2):
-            gave_up = self.thumb(_CLIP_ID)
+            busy = cache.submit(self.api._thumb_cache_module.content_key("sha256:" + "0" * 64, "picture:320"),
+                                lambda: release.wait(10) and _JPEG)
+            gave_up = self.thumb(_CLIP_ID)  # its preview is still queued behind the busy one
             release.set()
+            busy.result(10)
             deadline = time.monotonic() + 10
-            while not list((self.root / "thumbs").rglob("*.jpg")) and time.monotonic() < deadline:
+            while len(list((self.root / "thumbs").rglob("*.jpg"))) < 2 and time.monotonic() < deadline:
                 time.sleep(0.05)
+            kept = len(list((self.root / "thumbs").rglob("*.jpg")))
             later = self.thumb(_CLIP_ID)
         self.assertEqual((gave_up.status_code, gave_up.json()["error"]["code"]), (409, "thumb_unavailable"))
+        self.assertEqual(kept, 2, "the clip's preview was made and kept after its request had given up, unasked")
         self.assertEqual(later.status_code, 200, later.text)
-        self.assertEqual(len(calls), 1, "the frame was drawn once, after the first request had given up")
+        self.assertEqual(len(calls), 1, "the frame was drawn once, after the request had given up")
 
     def test_a_later_look_in_the_same_process_skips_the_ledger_read(self) -> None:
         job = self.published("op-memo", "a remembered picture", digest="f")
@@ -285,33 +292,30 @@ class MediaFeedThumbTests(unittest.TestCase):
         self.assertEqual((changed.status_code, changed.json()["error"]["code"]), (409, "thumb_unavailable"))
         self.assertEqual(frame.call_count, 1, "no frame of a file the resolver refuses")
 
-    # -- warm-up -------------------------------------------------------------------------------------------------
+    # -- one ledger read per scope; the feed starts nothing -------------------------------------------------------
 
-    def test_the_feed_warms_the_previews_of_the_takes_it_lists(self) -> None:
-        job = self.published("op-warm", "a warm picture", digest="c")
-        job_id = job["image_producer_job_id"]
-        self.reader.pictures[job_id] = _png(800, 800)
-        ready = self.stores.video("c-warm", "a warm clip", state="ready")
-        path, record = self.clip()
-        record.studio_job_id = ready.studio_job_id
+    def test_the_first_picture_look_reads_the_scope_s_pictures_in_one_go(self) -> None:
+        first = self.published("op-one", "the first picture", digest="1")
+        second = self.published("op-two", "the second picture", digest="2")
+        for job in (first, second):
+            self.reader.pictures[job["image_producer_job_id"]] = _png(200, 100)
         services = mock.patch.object(self.api, "_thumb_picture_services", wraps=self.api._thumb_picture_services)
-        with self.shoot(record), mock.patch.object(self.api, "_video_poster_jpeg", return_value=_JPEG) as frame, services as ledger:
+        with services as ledger:
+            self.assertEqual(self.thumb(first["image_producer_job_id"]).status_code, 200)
+            reads = ledger.call_count  # the scope's pictures, and the picture drawn
+            self.assertEqual(self.thumb(second["image_producer_job_id"]).status_code, 200)
+        self.assertEqual(ledger.call_count, reads + 1, "the second picture needs no ledger read of its own, only its drawing")
+
+    def test_the_feed_answers_as_before_and_starts_no_work_of_its_own(self) -> None:
+        job = self.published("op-feed", "a listed picture", digest="3")
+        self.reader.pictures[job["image_producer_job_id"]] = _png(200, 100)
+        with mock.patch.object(self.api, "_thumb_picture_services", side_effect=AssertionError("the feed made a preview")):
             listed = self.post("/media/feed", {"schema": _SCHEMA, "owner_scope": _SCOPE})
-            self.assertEqual(listed.status_code, 200, listed.text)
-            self.assertEqual({item["item_id"] for item in listed.json()["items"]}, {job_id, ready.studio_job_id})
-            deadline = time.monotonic() + 20
-            while not self.cache.warm_idle() and time.monotonic() < deadline:
-                time.sleep(0.05)
-            self.assertTrue(self.cache.warm_idle())
-            self.assertEqual(frame.call_count, 1)
-            self.assertEqual(self.reader.reads, [job_id])
-            # One ledger read for the listed pictures, one more to read the picture that was drawn.
-            self.assertEqual(ledger.call_count, 2)
-            # Both looks are now answered from the kept previews.
-            self.assertEqual(self.thumb(job_id).status_code, 200)
-            self.assertEqual(self.thumb(ready.studio_job_id).status_code, 200)
-            self.assertEqual(frame.call_count, 1)
-            self.assertEqual(self.reader.reads, [job_id])
+            time.sleep(0.2)
+        self.assertEqual(listed.status_code, 200, listed.text)
+        self.assertEqual([item["item_id"] for item in listed.json()["items"]], [job["image_producer_job_id"]])
+        self.assertEqual(list((self.root / "thumbs").rglob("*")), [])
+        self.assertEqual(self.reader.reads, [])
 
 
 class FolderThumbTests(unittest.TestCase):
@@ -335,7 +339,8 @@ class FolderThumbTests(unittest.TestCase):
     def restart(self) -> None:
         cache = self.api._thumb_cache_module.ThumbCache(lambda: Path(self.tmp.name) / "thumbs")
         for patch in (mock.patch.object(self.api, "_THUMB_CACHE", cache),
-                      mock.patch.object(self.api, "_THUMB_SOURCES", collections.OrderedDict())):
+                      mock.patch.object(self.api, "_THUMB_SOURCES", collections.OrderedDict()),
+                      mock.patch.object(self.api, "_THUMB_LEARNING", {})):
             patch.start()
             self.addCleanup(patch.stop)
         self.api.MEDIA_THUMB_CACHE.clear()

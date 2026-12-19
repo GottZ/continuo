@@ -12,9 +12,10 @@ from __future__ import annotations
 # answers like an unknown one and no path leaves the backend. The page keeps its old read whenever this route has no
 # preview (an older backend, a preview that could not be made).
 #
-# /media/feed warms the previews of the items it lists, after its answer and one at a time. /media/thumb keeps folder
-# pictures and clip posters in the same bounded folder; its clip posters were kept in media-posters without a bound
-# before, and those files go once.
+# Nothing starts by itself: the page asks for every tile it shows, and a preview is made when it is first asked for.
+# /media/feed stays a plain read (work it left running would outlive its caller). /media/thumb keeps folder pictures
+# and clip posters in the same bounded folder; its clip posters were kept in media-posters without a bound before, and
+# those files go once.
 
 _thumb_cache_spec = importlib.util.spec_from_file_location(
     "film_suite_thumb_cache", Path(__file__).with_name("thumb_cache") / "__init__.py"
@@ -27,9 +28,11 @@ _thumb_cache_spec.loader.exec_module(_thumb_cache_module)
 # How long one request waits for its own preview, under the page's own time limits (30 s for a folder tile, 60 s for
 # a take tile); the page's old read takes over after that, and the preview is still kept for the next look.
 THUMB_REQUEST_WAIT_SECONDS = 25.0
-# The size the page asks for (FILM_SUITE_THUMB_PX): the feed warms this one.
+# The size the page asks for (FILM_SUITE_THUMB_PX).
 THUMB_FEED_SIZE = 320
 _THUMB_SOURCES_MAX = 20_000
+# A scope's pictures are read from its ledger in one go at most this often (a later picture is read alone).
+THUMB_LEARN_EVERY_SECONDS = 30.0
 
 
 def _thumb_folder() -> Path:
@@ -47,6 +50,8 @@ _THUMB_CACHE = _thumb_cache_module.ThumbCache(_thumb_folder)
 # preview always reads the take again (owner, removed, the receipt's sha256), and a removed clip is refused on every look.
 _THUMB_SOURCES: "collections.OrderedDict[tuple[str, str], str]" = collections.OrderedDict()
 _THUMB_SOURCES_LOCK = _thread.allocate_lock()
+# Per scope: one ledger read for all its pictures at a time, and when the last one ran.
+_THUMB_LEARNING: dict[str, list[Any]] = {}
 
 
 class MediaFeedThumbRequest(_ProjectRequest):
@@ -115,17 +120,24 @@ def _thumb_picture_jpeg(owner_scope: str, item_id: str, size: int) -> bytes:
     return _render_thumbnail_uncached(io.BytesIO(data), size)
 
 
-def _thumb_learn_pictures(owner_scope: str, item_ids: list[str]) -> None:
-    """One ledger read for every listed picture the warm-up does not know yet (instead of one per picture)."""
-    missing = [item_id for item_id in item_ids if _thumb_known(owner_scope, item_id) is None]
-    if not missing:
-        return
-    jobs, states, _reader = _thumb_picture_services(owner_scope)
-    for item_id in missing:
-        try:
-            _thumb_learn(owner_scope, item_id, _thumb_picture_digest(jobs, states, item_id))
-        except Exception:  # noqa: BLE001 - not this scope's or not ready: its request answers for itself
-            continue
+def _thumb_learn_pictures(owner_scope: str) -> None:
+    """Remember every published picture the scope owns, with one ledger read (the newest 500, as /media/feed reads
+    them): a grid asks for all its pictures at once, and one picture's read holds the Image root for each of them."""
+    with _THUMB_SOURCES_LOCK:
+        learning = _THUMB_LEARNING.setdefault(owner_scope, [_thread.allocate_lock(), float("-inf")])
+    with learning[0]:
+        if time.monotonic() - learning[1] < THUMB_LEARN_EVERY_SECONDS:
+            return
+        learning[1] = time.monotonic()
+        jobs, states, _reader = _thumb_picture_services(owner_scope)
+        for job in jobs.list_recent(limit=500):
+            item_id = job.get("image_producer_job_id") if isinstance(job, dict) else None
+            if not isinstance(item_id, str) or job.get("state") != "published" or _thumb_known(owner_scope, item_id):
+                continue
+            try:
+                _thumb_learn(owner_scope, item_id, _thumb_picture_digest(jobs, states, item_id))
+            except Exception:  # noqa: BLE001 - not this scope's, or no recorded sha256: its own request answers
+                continue
 
 
 def _thumb_take_source(owner_scope: str, item_id: str, size: int) -> tuple[str, Any]:
@@ -136,13 +148,15 @@ def _thumb_take_source(owner_scope: str, item_id: str, size: int) -> tuple[str, 
     if item_id.startswith("imgjob_"):
         digest = _thumb_known(owner_scope, item_id)
         if digest is None:
-            with _IMAGE_FILM_ROOT_LOCK:
-                digest = _thumb_known(owner_scope, item_id)  # the warm-up may have read it while this request waited
-                services = _thumb_picture_services(owner_scope) if digest is None else None
-            if services is not None:
-                jobs, states, _reader = services
-                digest = _thumb_picture_digest(jobs, states, item_id)
-                _thumb_learn(owner_scope, item_id, digest)
+            try:
+                _thumb_learn_pictures(owner_scope)
+            except Exception:  # noqa: BLE001 - the picture's own read below answers
+                pass
+            digest = _thumb_known(owner_scope, item_id)
+        if digest is None:  # older than the newest 500, newer than the last read, or not this scope's
+            jobs, states, _reader = _thumb_picture_services(owner_scope)
+            digest = _thumb_picture_digest(jobs, states, item_id)
+            _thumb_learn(owner_scope, item_id, digest)
         return (_thumb_cache_module.content_key("sha256:" + digest, f"picture:{size}"),
                 lambda: _thumb_picture_jpeg(owner_scope, item_id, size))
     known = _thumb_known(owner_scope, item_id)
@@ -203,49 +217,6 @@ async def media_feed_thumb(request: MediaFeedThumbRequest):
     return {"schema": _MEDIA_FEED_SCHEMA, "mime_type": "image/jpeg", "data_base64": base64.b64encode(body).decode("ascii")}
 
 
-def _thumb_warm_tasks(owner_scope: str, items: list[Any]) -> list[Any]:
-    """The feed's warm-up list: first one ledger read for its pictures, then each listed take's preview in order."""
-    listed = [item["item_id"] for item in items if isinstance(item, dict) and item.get("kind") in ("image", "video")
-              and isinstance(item.get("item_id"), str)]
-
-    def learn() -> None:
-        try:
-            _thumb_learn_pictures(owner_scope, [item_id for item_id in listed if item_id.startswith("imgjob_")])
-        except Exception:  # noqa: BLE001 - each picture's request reads it alone
-            pass
-
-    def one(item_id: str) -> Any:
-        def task() -> tuple[str, Any] | None:
-            try:
-                return _thumb_take_source(owner_scope, item_id, THUMB_FEED_SIZE)
-            except Exception:  # noqa: BLE001 - nothing to warm; the request answers for itself
-                return None
-        return task
-
-    return [learn, *(one(item_id) for item_id in listed)]
-
-
-_media_feed_before_thumbs = media_feed
-
-
-async def _media_feed_with_thumbs(request: MediaFeedRequest) -> Any:
-    """The Media feed as before; then the previews of the takes it lists are made, off this answer."""
-    answer = await _media_feed_before_thumbs(request)
-    try:
-        if isinstance(answer, dict) and isinstance(answer.get("items"), list):
-            _THUMB_CACHE.warm(request.owner_scope, _thumb_warm_tasks(request.owner_scope, answer["items"]))
-    except Exception:  # noqa: BLE001 - a warm-up never fails the feed
-        pass
-    return answer
-
-
-media_feed = _media_feed_with_thumbs  # noqa: F811 - the facade name answers the same as the route
-for _route in project_router.routes:
-    if getattr(_route, "path", None) == "/media/feed" and "POST" in getattr(_route, "methods", ()):
-        _route.endpoint = _media_feed_with_thumbs
-        _route.dependant.call = _media_feed_with_thumbs
-
-
 # /media/thumb (folder grid, Start covers): the same kept previews for folder pictures and clip posters.
 _render_thumbnail_uncached = _render_thumbnail
 _THUMB_OLD_POSTERS = {"cleared": False}
@@ -274,7 +245,7 @@ def _media_poster(path: Path, stat: os.stat_result, size: int) -> bytes:  # noqa
     """A folder clip's poster frame (10 % in) through the thumbnail cache, drawn in media_thumb's thread when not kept."""
     if not _THUMB_OLD_POSTERS["cleared"]:
         _THUMB_OLD_POSTERS["cleared"] = True
-        _THUMB_CACHE.later(_thumb_clear_old_posters)
+        _thumb_clear_old_posters()  # in this worker thread: one listing of a small folder, once per process
     key = _thumb_cache_module.content_key(_thumb_cache_module.fingerprint(path, stat), f"clip-poster-10pct:{size}")
     body = _THUMB_CACHE.make_here(key, lambda: _media_poster_frame(path, size))
     if body is None:

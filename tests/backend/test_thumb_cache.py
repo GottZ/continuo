@@ -4,7 +4,7 @@
 * A preview made once is read back by a new cache over the same folder (a restart), without drawing it again.
 * One key is drawn once however many ask at the same time; a failure is answered at once for a while, then tried again.
 * The folder stays within its bound (least recently looked at first) and loses what was not looked at for long.
-* A warm-up list is drawn one preview at a time and never holds up a request.
+* A request that gives up leaves the preview to be made; a caller with its own worker thread draws there.
 """
 from __future__ import annotations
 
@@ -167,38 +167,6 @@ def test_a_preview_not_looked_at_for_the_idle_time_goes_and_stale_temporary_file
     assert recent.exists()
 
 
-def test_a_warm_list_is_drawn_one_at_a_time_and_never_holds_up_a_request(tmp_path):
-    cache = _cache(tmp_path, workers=2)
-    hold = threading.Event()
-    lock, state = threading.Lock(), {"now": 0, "most": 0, "drawn": 0}
-
-    def warm_render() -> bytes:
-        with lock:
-            state["now"] += 1
-            state["most"] = max(state["most"], state["now"])
-        hold.wait(10)
-        with lock:
-            state["now"] -= 1
-            state["drawn"] += 1
-        return JPEG
-
-    keys = [thumbs.content_key("sha256:" + str(n) * 64, "picture:320") for n in range(5)]
-    began = time.monotonic()
-    cache.warm("film_owner:scratch", [(lambda key=key: (key, warm_render)) for key in keys])
-    assert time.monotonic() - began < 1.0, "warm() hands the list over and returns"
-    # While the warm-up is held, a request for another preview is answered at once.
-    other = thumbs.content_key("sha256:" + "f" * 64, "picture:320")
-    began = time.monotonic()
-    assert cache.obtain(other, lambda: JPEG, timeout=5) == JPEG
-    assert time.monotonic() - began < 2.0
-    hold.set()
-    deadline = time.monotonic() + 20
-    while not cache.warm_idle() and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert state["drawn"] == 5 and state["most"] == 1
-    assert all(cache.has(key) for key in keys)
-
-
 def test_a_caller_on_its_own_worker_thread_draws_there_and_keeps_the_preview(tmp_path):
     cache = _cache(tmp_path)
     here, calls = threading.get_ident(), []
@@ -214,30 +182,6 @@ def test_a_caller_on_its_own_worker_thread_draws_there_and_keeps_the_preview(tmp
     assert calls == [here], "kept: a second caller reads it"
 
 
-def test_the_newest_warm_list_is_worked_first(tmp_path):
-    cache = _cache(tmp_path, workers=2)
-    hold, order = threading.Event(), []
-
-    def task(name: str, block: bool = False):
-        def run():
-            order.append(name)
-            if block:
-                hold.wait(10)
-            return None
-        return run
-
-    cache.warm("film_owner:prj_" + "1" * 32, [task("old-1", block=True), task("old-2")])
-    deadline = time.monotonic() + 5
-    while not order and time.monotonic() < deadline:
-        time.sleep(0.01)
-    cache.warm("film_owner:prj_" + "2" * 32, [task("new-1"), task("new-2")])
-    hold.set()
-    deadline = time.monotonic() + 10
-    while not cache.warm_idle() and time.monotonic() < deadline:
-        time.sleep(0.02)
-    assert order == ["old-1", "new-1", "new-2", "old-2"]
-
-
 def test_close_lets_the_threads_end(tmp_path):
     cache = _cache(tmp_path, workers=2)
     key = thumbs.content_key("sha256:" + "9" * 64, "picture:320")
@@ -248,3 +192,17 @@ def test_close_lets_the_threads_end(tmp_path):
     for thread in threads:
         thread.join(5)
     assert not any(thread.is_alive() for thread in threads)
+
+
+def test_a_caller_that_gives_up_leaves_the_preview_to_be_made_and_kept(tmp_path):
+    cache = _cache(tmp_path, workers=1)
+    release = threading.Event()
+    blocker = cache.submit(thumbs.content_key("sha256:" + "6" * 64, "picture:320"), lambda: release.wait(10) and JPEG)
+    key = thumbs.content_key("sha256:" + "7" * 64, "picture:320")
+    assert cache.obtain(key, lambda: JPEG, timeout=0.1) is None  # still queued behind the blocker when it gives up
+    release.set()
+    assert blocker.result(10) == JPEG
+    deadline = time.monotonic() + 10
+    while not cache.has(key) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert cache.lookup(key) == JPEG
