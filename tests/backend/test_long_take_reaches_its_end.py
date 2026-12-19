@@ -475,6 +475,90 @@ class PaceTests(_Watch):
             self.assertTrue(self.wait_for(lambda: self.state(job)[0] == "failed", 5), "a hung look stopped the watcher")
 
 
+class BookkeepingTests(_Watch):
+    """What the watcher notes (looks, misses) is written by other threads too: a poll's answer on a request's thread, the
+    late look of a replaced watcher. Neither a change made meanwhile nor any other error in a round ends the watcher."""
+
+    def test_a_take_is_followed_to_its_end_while_other_threads_change_the_misses_the_watcher_reads(self) -> None:
+        job, prompt = self.lone_take("lt-misses")
+        self.forget()  # no watcher runs; the take is open
+        state, other = self.api._vt_state(), "studio:" + "0e" * 16
+        self.addCleanup(lambda: (state["looks"].pop(other, None), state["misses"].pop(other, None)))
+        writes: list[str] = []
+
+        def another_thread_writes() -> None:
+            misses = state["misses"]
+            if other in misses:  # a page's poll gets an answer about the other take
+                self.api._vt_answered(other, {"details": {"id": other, "status": "ready"}})
+                writes.append("answer")
+            else:  # the late look of a replaced watcher counts a miss for the other take
+                misses[other] = misses.get(other, 0) + 1
+                writes.append("miss")
+
+        class Row:
+            """A ledger row whose id, when the watcher reads it, halts the watcher until another thread has written."""
+
+            def __init__(self, row) -> None:
+                self._row = row
+
+            def __getattr__(self, name):
+                if name == "studio_job_id":
+                    writer = threading.Thread(target=another_thread_writes)
+                    writer.start()
+                    writer.join()
+                return getattr(self._row, name)
+        store = self.api._comfy_store()
+        real = store.active_rows
+
+        def rows_the_watcher_reads(connection_id):
+            rows = real(connection_id)
+            return [Row(row) for row in rows] if threading.current_thread().name == "fs-video-takes" else rows
+        with mock.patch.object(store, "active_rows", rows_the_watcher_reads):
+            self.api._vt_watch_start()
+            self.engine_says(prompt, "error")
+            self.assertTrue(self.wait_for(lambda: self.state(job)[0] != "queued"), "a change meanwhile ended the watcher")
+        print("OTHER_THREAD_WRITES:", len(writes), sorted(set(writes)))
+        self.assertEqual(self.state(job), ("failed", "execution_failed"))
+        self.assertEqual(sorted(set(writes)), ["answer", "miss"])
+
+    def test_a_round_whose_bookkeeping_fails_is_done_again_at_the_watchers_pace(self) -> None:
+        job, prompt = self.lone_take("lt-books")
+        self.forget()  # no watcher runs; the take is open
+        state, failing = self.api._vt_state(), [True]
+
+        class Misses(dict):
+            """The watcher's misses; while failing, reading one fails as a change by another thread can make it fail."""
+
+            def get(self, key, default=None):
+                if failing[0]:
+                    raise RuntimeError("dictionary changed size during iteration")
+                return super().get(key, default)
+        original = state["misses"]
+        state["misses"] = Misses()
+        self.addCleanup(state.__setitem__, "misses", original)
+        store, reads = self.api._comfy_store(), []
+        real = store.active_rows
+
+        def counted(connection_id):  # the watcher's ledger reads, one per round
+            if threading.current_thread().name == "fs-video-takes":
+                reads.append(connection_id)
+            return real(connection_id)
+        window = FAST * 10
+        with mock.patch.object(store, "active_rows", counted):
+            self.api._vt_watch_start()
+            self.engine_says(prompt, "error")
+            time.sleep(window)
+            rounds, thread = len(reads), self.watcher()
+            print("FAILED_ROUNDS:", rounds, "in", window, "s at", FAST, "s")
+            self.assertIsNotNone(thread, "a round that failed ended the watcher")
+            self.assertEqual(self.state(job), ("queued", None))  # no round got as far as asking
+            self.assertGreaterEqual(rounds, 3, "a round that failed is not done again")
+            self.assertLessEqual(rounds, window / FAST + 2, "a round that failed is done again at once")
+            failing[0] = False
+            self.assertTrue(self.wait_for(lambda: self.state(job)[0] != "queued"), "the take is not followed after it")
+        self.assertEqual(self.state(job), ("failed", "execution_failed"))
+
+
 def test_the_page_reads_a_take_past_its_cap_once_when_it_opens():
     """The page side: checks/long-take-once.cjs runs the real useShootJobs ticker (a reload, a hidden window, the cap)."""
     root = Path(__file__).resolve().parents[2]

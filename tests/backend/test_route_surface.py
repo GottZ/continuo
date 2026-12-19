@@ -1691,8 +1691,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # only a ledger that cannot be read is refused by the stamp's own reads). 2233 unchanged; 1b94de9d.. -> fd801614..
     # A take ends with nobody watching: +22 above (the take watcher in generation/video_line_engine_1.py); body changed
     # _vq_on_startup (a start of Hermes also starts the take watcher). 2233 -> 2255; fd801614.. -> 4cad1a46..
+    # Then body changed _vt_watch (it reads its misses over a snapshot, and a round that fails is done again after the
+    # interval instead of ending the watcher). 2255 unchanged; 4cad1a46.. -> d0cf595b..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '4cad1a465009ac15ef642d43a18b2b5df04f01998cdc681f6b5da8f1256bc81f'
+        'd0cf595b07511ecefbc27db83cfe730c06106c94ec3921a018ac14b0f25b90c5'
     )
 
 

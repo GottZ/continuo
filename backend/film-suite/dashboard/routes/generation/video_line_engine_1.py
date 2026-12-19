@@ -352,7 +352,8 @@ def _vq_stop(timeout: float = 10.0) -> None:  # noqa: F811
 # published, say) is asked again after 2, 4, 8 ... up to 2**_VT_MISSES_MAX intervals, so a failure that stays is not
 # fetched again every 30 seconds. The watcher ends when no take is open; a submit, a poll or a Jobs list that names an
 # open take and a start of Hermes start it again. A watcher whose look has not returned for _VT_HUNG_SECONDS is replaced
-# by the next start; the old one leaves when its look returns.
+# by the next start; the old one leaves when its look returns. A round that fails (in its notes, say, which a poll's
+# answer on another thread changes meanwhile) is done again after the interval: no error in a round ends the watcher.
 _VT_LOOK_SECONDS = 30.0  # a take that got no answer to a poll of this process for this long is asked by the watcher
 _VT_MISSES_MAX = 6  # a take whose polls keep answering an error is asked at most every 2**6 intervals (32 minutes)
 _VT_HUNG_SECONDS = 300.0  # above one bounded look (_VQ_STEP_SECONDS) plus the interval: a watcher this silent is stuck
@@ -474,18 +475,19 @@ def _vt_watch(store: Any) -> None:
                 except Exception:  # noqa: BLE001
                     pass
                 return
-            looks, misses, now = state["looks"], state["misses"], time.monotonic()
-            for row in rows or []:
-                looks.setdefault(row.studio_job_id, now)  # first seen here: asked one interval from now
-            for key in [key for key in misses if rows is not None and key not in {row.studio_job_id for row in rows}]:
-                misses.pop(key, None)  # ended takes
-            due = [row for row in rows or [] if now - looks.get(row.studio_job_id, now)
-                   >= float(_VT_LOOK_SECONDS) * 2 ** min(misses.get(row.studio_job_id, 0), _VT_MISSES_MAX)]
-            if due:
-                try:  # its own loop; a helper thread a timed-out look leaves blocked is not waited for
+            try:  # other threads write looks and misses meanwhile (a poll's answer, a replaced watcher's late look)
+                looks, misses, now = state["looks"], state["misses"], time.monotonic()
+                for row in rows or []:
+                    looks.setdefault(row.studio_job_id, now)  # first seen here: asked one interval from now
+                for key in [key for key in list(misses)  # a snapshot: a change meanwhile does not break the reading
+                            if rows is not None and key not in {row.studio_job_id for row in rows}]:
+                    misses.pop(key, None)  # ended takes
+                due = [row for row in rows or [] if now - looks.get(row.studio_job_id, now)
+                       >= float(_VT_LOOK_SECONDS) * 2 ** min(misses.get(row.studio_job_id, 0), _VT_MISSES_MAX)]
+                if due:  # its own loop; a helper thread a timed-out look leaves blocked is not waited for
                     _vq_loop_run(_vt_ask(due))
-                except Exception:  # noqa: BLE001 - asked again after the interval
-                    pass
+            except Exception:  # noqa: BLE001 - not asked, or the round failed: done again after the interval
+                pass
             wake = time.monotonic() + float(_VT_LOOK_SECONDS)  # one ledger read per interval, never a tight loop
             while mine() and time.monotonic() < wake:
                 time.sleep(min(0.05, float(_VT_LOOK_SECONDS)))
