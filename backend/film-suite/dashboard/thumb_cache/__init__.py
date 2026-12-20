@@ -121,13 +121,27 @@ def _forget(source: Path) -> None:
             del _FINGERPRINTS[memo]
 
 
+def _read_up_to(raw: Any, count: int) -> bytes:
+    parts, left = [], count
+    while left > 0:
+        part = raw.read(left)
+        if not part:
+            break
+        parts.append(part)
+        left -= len(part)
+    return b"".join(parts)
+
+
 def _edges(handle: Any, size: int) -> str:
+    """The sha256 of the first and last 64 KiB, read from the disk through a copy of the handle's descriptor: a
+    buffered handle could answer a second read from what it read before, and miss a rewrite in between."""
     digest = hashlib.sha256()
-    handle.seek(0)
-    digest.update(handle.read(EDGE_BYTES))
-    if size > EDGE_BYTES:
-        handle.seek(max(EDGE_BYTES, size - EDGE_BYTES))
-        digest.update(handle.read(EDGE_BYTES))
+    with os.fdopen(os.dup(handle.fileno()), "rb", buffering=0) as raw:
+        raw.seek(0)
+        digest.update(_read_up_to(raw, EDGE_BYTES))
+        if size > EDGE_BYTES:
+            raw.seek(max(EDGE_BYTES, size - EDGE_BYTES))
+            digest.update(_read_up_to(raw, EDGE_BYTES))
     return digest.hexdigest()
 
 

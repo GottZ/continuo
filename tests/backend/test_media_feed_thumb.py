@@ -475,6 +475,23 @@ class MediaFeedThumbTests(unittest.TestCase):
         self.assertEqual(done.status_code, 200, done.text)
         self.assertEqual(len(frames), 1, "one drawing for the job, however often it was asked for")
 
+    def test_a_full_backlog_answers_pending_and_draws_nothing(self) -> None:
+        _path, record = self.clip()
+        cache = self.api._thumb_cache_module.ThumbCache(lambda: self.root / "thumbs", workers=1, max_queued=1)
+        release, started = threading.Event(), threading.Event()
+        blocker = cache.submit(self.api._thumb_cache_module.content_key("sha256:" + "0" * 64, "picture:320"),
+                               lambda: (started.set(), release.wait(10)) and _JPEG)
+        self.assertTrue(started.wait(10))
+        waiting = cache.submit(self.api._thumb_cache_module.content_key("sha256:" + "1" * 64, "picture:320"), lambda: _JPEG)
+        with self.shoot(record), mock.patch.object(self.api, "_THUMB_CACHE", cache), \
+                mock.patch.object(self.api, "_video_poster_jpeg", side_effect=AssertionError("no drawing")):
+            full = self.thumb(_CLIP_ID)  # the one queued key has a caller: no room, nothing grows
+        release.set()
+        self.assertEqual(blocker.result(10), _JPEG)
+        self.assertEqual(waiting.result(10), _JPEG)
+        self.assertEqual((full.status_code, full.json()["error"]["code"]), (202, "thumb_pending"), full.text)
+        self.assertEqual(full.json()["retry_after_ms"], 1000, "asked again a little later, not at once")
+
     def test_a_kept_preview_cut_to_its_first_two_bytes_is_drawn_again(self) -> None:
         _path, record = self.clip()
         with self.shoot(record), mock.patch.object(self.api, "_video_poster_jpeg", return_value=_JPEG) as frame:

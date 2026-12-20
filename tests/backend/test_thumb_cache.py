@@ -479,3 +479,108 @@ def test_a_drawing_that_fails_because_its_file_went_away_is_no_failure(tmp_path)
     os.replace(clip.with_name("aside.mp4"), clip)
     assert clip.read_bytes() == body
     assert cache.make_here(key, draw) == _marker(clip), "back again: drawn at once, not refused as a failure"
+
+
+class _FrozenStat:
+    """``os`` as the cache module sees it, but the path's stat stays what it was (a file system that reports no change)."""
+
+    def __init__(self, target: Path, frozen: os.stat_result) -> None:
+        self.target, self.frozen = Path(target), frozen
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    def stat(self, path, *args, **kwargs):
+        return self.frozen if Path(path) == self.target else os.stat(path, *args, **kwargs)
+
+
+def test_a_rewrite_the_file_system_does_not_report_is_seen_in_the_file_s_bytes(tmp_path, monkeypatch):
+    # Windows reports no change time: a rewrite in place that keeps the size and sets the old modified time back shows
+    # only in the bytes read through the held handle.
+    cache = _cache(tmp_path / "thumbs")
+    clip = tmp_path / "take.mp4"
+    identity = _file(clip, b"A" * 100_000)
+    key = thumbs.content_key(identity, "clip-poster:320")
+    monkeypatch.setattr(thumbs, "os", _FrozenStat(clip, os.stat(clip)))
+
+    def draw() -> bytes:
+        with thumbs.held_source(clip, identity):
+            with open(clip, "r+b") as handle:
+                handle.write(b"B" * 100_000)
+            return _marker(clip)
+
+    with pytest.raises(thumbs.SourceChanged):
+        cache.make_here(key, draw)
+    assert not cache.has(key)
+
+
+def test_a_path_pointed_at_a_look_alike_file_after_it_was_opened_is_not_drawn(tmp_path, monkeypatch):
+    if os.name == "nt":
+        pytest.skip("on Windows a file held open cannot be replaced at its path")
+    cache = _cache(tmp_path / "thumbs")
+    clip = tmp_path / "take.mp4"
+    identity = _file(clip, b"A" * 300_000)
+    key = thumbs.content_key(identity, "clip-poster:320")
+    info = clip.stat()
+    real_open = open
+
+    def open_then_swap(path, *args, **kwargs):  # B, same size and modified time, takes the path right after the open
+        handle = real_open(path, *args, **kwargs)
+        if Path(path) == clip:
+            look_alike = clip.with_name("look-alike.mp4")
+            look_alike.write_bytes(b"A" * 65_536 + b"B" * (300_000 - 2 * 65_536) + b"A" * 65_536)  # same first and last 64 KiB
+            os.utime(look_alike, ns=(info.st_atime_ns, info.st_mtime_ns))
+            os.replace(look_alike, clip)
+        return handle
+
+    monkeypatch.setattr(thumbs, "open", open_then_swap, raising=False)
+    with pytest.raises(thumbs.SourceChanged):
+        cache.make_here(key, lambda: _drawn_with_hold(clip, identity))
+    assert not cache.has(key)
+
+
+def _drawn_with_hold(clip: Path, identity: str) -> bytes:
+    with thumbs.held_source(clip, identity):
+        return _marker(clip)
+
+
+def test_a_file_found_changed_is_read_again_not_answered_from_memory(tmp_path):
+    clip = tmp_path / "take.mp4"
+    right = _file(clip, b"A" * 100_000)
+    memo = thumbs._memo_key(clip, clip.stat())
+    wrong = right[: -64] + "0" * 64  # what a read torn by a rewrite could have left in the memory
+    thumbs._remember(memo, wrong)
+    assert thumbs.fingerprint(clip) == wrong
+    with pytest.raises(thumbs.SourceChanged):
+        with thumbs.held_source(clip, wrong):
+            pass
+    assert thumbs.fingerprint(clip) == right
+
+
+def test_a_full_backlog_drops_the_work_nobody_asked_for_the_longest(tmp_path):
+    now = [1000.0]
+    cache = _cache(tmp_path, workers=1, max_queued=2, monotonic=lambda: now[0])
+    release, blocker = _held(cache)
+    calls: list = []
+    first = cache.submit(_key(8), lambda: calls.append("first") or JPEG)
+    second = cache.submit(_key(9), lambda: calls.append("second") or JPEG)
+    cache.leave(_key(9), second)  # abandoned
+    now[0] += 10
+    cache.leave(_key(8), first)  # between two asks of a page that still shows it
+    third = cache.submit(_key(10), lambda: calls.append("third") or JPEG)
+    with pytest.raises(thumbs.Pending):
+        second.result(0)
+    release.set()
+    assert blocker.result(10) == JPEG and third.result(10) == JPEG and first.result(10) == JPEG
+    assert sorted(calls) == ["first", "third"]
+
+
+def test_close_ends_the_old_threads_even_when_new_work_comes_after(tmp_path):
+    cache = _cache(tmp_path, workers=2)
+    assert cache.obtain(_key(11), lambda: JPEG, timeout=10) == JPEG
+    old = list(cache._threads)
+    cache.close()
+    assert cache.obtain(_key(12), lambda: JPEG, timeout=10) == JPEG  # starts threads of its own
+    for thread in old:
+        thread.join(5)
+    assert not any(thread.is_alive() for thread in old)

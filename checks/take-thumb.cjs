@@ -66,6 +66,7 @@ built.then(async result => {
     const slots = [], cleanups = new Map(), due = []
     let at = 0
     const self = {
+      sets: 0,
       slot: init => { const k = at++; if (!(k in slots)) slots[k] = init(); return [k, slots[k]] },
       effect: (fn, deps) => { const [k, box] = self.slot(() => ({ deps: null })); if (!box.deps || !deps || deps.some((d, j) => d !== box.deps[j])) { box.deps = deps; due.push([k, fn]) } },
       render: fn => { at = 0; host = self; try { fn() } finally { host = null } for (const [k, run] of due.splice(0)) { const stop = cleanups.get(k); if (typeof stop === 'function') stop(); cleanups.set(k, run()) } },
@@ -76,7 +77,7 @@ built.then(async result => {
   const react = { createElement: () => null, Fragment: 'f', forwardRef: f => f, memo: f => f, createContext: v => ({ _v: v }), useContext: c => c && c._v,
     useRef: v => (host ? host.slot(() => ({ current: v }))[1] : { current: v }),
     useEffect: (fn, deps) => { if (host) host.effect(fn, deps) },
-    useState: v => { if (!host) return [typeof v === 'function' ? v() : v, () => {}]; const [, box] = host.slot(() => ({ value: typeof v === 'function' ? v() : v })); return [box.value, n => { box.value = typeof n === 'function' ? n(box.value) : n }] },
+    useState: v => { if (!host) return [typeof v === 'function' ? v() : v, () => {}]; const [, box] = host.slot(() => ({ value: typeof v === 'function' ? v() : v })); const owner = host; return [box.value, n => { owner.sets += 1; box.value = typeof n === 'function' ? n(box.value) : n }] },
     useMemo: f => f(), useCallback: f => f, useLayoutEffect: () => {}, useSyncExternalStore: () => null }
   const req = name => name === 'react' ? { ...react, default: react } : name === 'react/jsx-runtime' ? { jsx: () => null, jsxs: () => null, Fragment: 'f' }
     : name === '@hermes/plugin-sdk' ? new Proxy({ atom, useValue: a => (a && a.get ? a.get() : null), useQuery: () => ({}) }, { get: (o, k) => (k in o ? o[k] : deep()) }) : deep()
@@ -168,10 +169,12 @@ built.then(async result => {
   answer = route => {
     if (route !== '/media/feed/thumb') return poster
     away.abort()
-    return pending
+    return { ...pending, retry_after_ms: 5000 }
   }
+  const leftAt = Date.now()  // the real clock (the page under test reads its own fake clock)
   const gone = await mediaThumbQuery(scope, clip).queryFn({ signal: away.signal }).then(() => 'answered', () => 'stopped')
-  step(gone === 'stopped' && routes().join() === '/media/feed/thumb', 'a tile that went away while pending reads nothing more')
+  step(gone === 'stopped' && routes().join() === '/media/feed/thumb' && Date.now() - leftAt < 1000,
+    'a tile that went away while pending reads nothing more and does not wait for the next ask')
 
   // 6. A refusal arrives after the tile went away: the old read is not started for nobody.
   const late = new AbortController()
@@ -234,6 +237,28 @@ built.then(async result => {
     step(whileOpen.length >= 2 && whileOpen.every(route => route === '/media/feed/thumb') && afterClose.length === 0
       && routes().join() === '/media/feed/thumb' && shown.urls.get(take.ref) === 'data:image/jpeg;base64,/9j/a2VwdA==',
     'a closed timeline stops asking for a pending poster, and asks for it again when it opens again')
+
+    // 10. A poster read by an earlier run (the clips changed meanwhile) still shows when it ends: the newer run skipped
+    //     it while it was busy, so its end must make the timeline draw again.
+    const late = { ref: 'studio:' + '4'.repeat(32), kind: 'take' }, other = { ref: 'studio:' + '5'.repeat(32), kind: 'take' }
+    let lateReady = false
+    answer = (route, opts) => (route !== '/media/feed/thumb' ? poster
+      : opts.body.item_id === late.ref && lateReady ? kept : { ...pending, retry_after_ms: 20 })
+    const changing = hookHost()
+    changing.render(() => useTimelinePosters(scope, [late]))
+    await sleep(60)
+    changing.render(() => useTimelinePosters(scope, [late, other]))  // a clip added: a new run, the late poster is busy
+    await sleep(60)
+    const before = changing.sets
+    lateReady = true
+    await sleep(150)
+    const drawnAgain = changing.sets > before
+    let lateShown = null
+    changing.render(() => { lateShown = useTimelinePosters(scope, [late, other]) })
+    changing.unmount()
+    routes()
+    step(drawnAgain && lateShown.urls.get(late.ref) === 'data:image/jpeg;base64,/9j/a2VwdA==',
+      'a poster that an earlier run finished after the clips changed still makes the timeline draw again')
   }
 
   if (results.some(ok => !ok)) process.exit(1)
