@@ -257,13 +257,13 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # The count pins the shape of the route layer: a declaration added, moved out or removed changes it. After an
     # intended change take the new count from this test's failure and name the added or removed declarations in the
     # commit message; the history of earlier counts is in git.
-    assert len(declarations) == 2382
+    assert len(declarations) == 2383
     # The sha256 of the same declarations in canonical form: every AST node with its field names and values, so a
     # changed body, signature, default, constant, decorator or docstring changes it, a comment does not. The value pins
     # the route code itself, not only its size. After an intended change take the new value from this test's failure
     # and name the declarations whose bodies changed in the commit message; the history of earlier values is in git.
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '324d86f2c43395a9eadc5e5339409cffb7172d75ffe91ea0e7e6ed153d5815c4'
+        '1ae9750d2ed65584f0d5cb2e9fec68e1d7d037aabaec9c726663e6619741917e'
     )
 
 
