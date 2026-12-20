@@ -257,19 +257,21 @@ class EngineChangeTests(_Watch):
             self.assertEqual(self.state(job), ("queued", None), "an empty answer of the engine in use ended the take")
             self.assertGreaterEqual(self.history_reads(prompt), 2, "the watcher stopped asking")
 
-    def test_a_take_whose_engine_cannot_be_read_stays_open_on_an_empty_answer(self) -> None:
-        job, prompt = self.lone_take("lt-unread")
-        self.forget()
-        self.age(job, 600)
+    def test_a_take_whose_engine_cannot_be_read_counts_as_one_whose_engine_is_unknown(self) -> None:
+        """A ledger that cannot say the take's engine (locked, say) names none: the watcher's poll of that take stays
+        undecided. Asked of _vt_undecided itself, because with #56 the poll's own routing reads the same engine first."""
+        asked = SimpleNamespace(studio_job_id="studio:" + "3c" * 16)
 
         def busy(studio_job_id):
             raise RuntimeError("database is locked")
-        with mock.patch.object(self.api._comfy_store(), "engine_of", create=True, new=busy):
-            self.restart()
-            self.assertTrue(self.wait_for(lambda: self.history_reads(prompt) >= 1, 5), "the take is not asked")
-            self.wait_for(lambda: self.history_reads(prompt) >= 2 or self.state(job)[0] != "queued")
-            self.assertEqual(self.state(job), ("queued", None), "an engine that could not be read counted as known")
-            self.assertGreaterEqual(self.history_reads(prompt), 2, "the watcher stopped asking")
+        mark = self.api._VT_ASKING.set(asked.studio_job_id)
+        try:
+            with mock.patch.object(self.api._comfy_store(), "engine_of", create=True, new=busy):
+                self.assertTrue(self.api._vt_undecided(asked), "an engine that could not be read counted as known")
+            with mock.patch.object(self.api._comfy_store(), "engine_of", create=True, new=lambda studio_job_id: "http://127.0.0.1:8188"):
+                self.assertFalse(self.api._vt_undecided(asked), "a named engine counted as unknown")
+        finally:
+            self.api._VT_ASKING.reset(mark)
 
     def test_the_watchers_mark_names_the_take_it_asks_about(self) -> None:
         """What the watcher's poll starts runs in its context (Generate x N submits and follows its next take there, on
