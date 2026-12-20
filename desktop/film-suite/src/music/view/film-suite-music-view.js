@@ -147,7 +147,7 @@ function FilmSuiteMusicView({ wb, suite }) {
     const added = await fxForSong.toMedia()
     if (!added || !added.ok || !added.path) { setUseNote(`Not placed · ${(added && added.message) || 'The Effects result could not be added to Media'}`); return }
     // Placed in the project whose Media now holds the result.
-    const r = await useSongFileInCut(fxForSong.project || activeProject, { ...payload, path: added.path })
+    const r = await useSongFileInCut(fxForSong.project || activeProject, { ...payload, path: added.path, dryRef: added.dryRef, wetRef: added.added })
     if (!r || !r.ok) setUseNote(useInCutRefusal(r))
   }
   // w17-ainsp item 1 (Tafel 2 D2.s2a footer; DESIGN.md Inspector 6 + Disabled): the footer is always there with a song;

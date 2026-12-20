@@ -1539,6 +1539,7 @@ print(json.dumps(out))
   if (want('Settings')) await timed('Settings', require('./page-live/settings.cjs')(PL)) // lane w41-settings: Continuo's page in Hermes Settings > Plugins
   for (const [n, f] of [['FrameBar', 'frame-bar'], ['Start', 'start'], ['Jobs', 'jobs'], ['ScriptShell', 'script-shell']]) if (want(n)) await timed(n, require('./page-live/' + f + '.cjs')(PL)) // lane w1-frame: want('FrameBar') want('Start') want('Jobs') want('ScriptShell')
   if (want('WindowControls')) await timed('WindowControls', require('./page-live/window-controls.cjs')(PL)) // lane 1.2.6 (issue #18): nothing of Continuo under Hermes' self-drawn window buttons; classic unchanged
+  if (want('WindowControlsOverlays')) await timed('WindowControlsOverlays', require('./page-live/window-controls-overlays.cjs')(PL)) // Media library + large view under the window buttons; no second room under Hermes' own band (Hermes 2026.8429)
   if (want('ScriptWrite')) await timed('ScriptWrite', require('./page-live/script-write.cjs')(PL)) // lane w2-script: the Script page Write on the editor core
   if (want('ScriptShots')) await timed('ScriptShots', require('./page-live/script-shots.cjs')(PL)) // lane w5-script: shots at the margin, + Frame
   if (want('W10Shared')) await timed('W10Shared', require('./page-live/shared-parts.cjs')(PL)) // lane w10-shared: vocabulary, counters, prose, pictures, AA, running card, Start mosaic
@@ -1604,6 +1605,7 @@ print(json.dumps(out))
   if (want('W15Shell')) await timed('W15Shell', require('./page-live/shell-c.cjs')(PL)) // lane w15-shell: Continuo findable (FRM-009), Start centred (FRM-039), lightbox ghost icons (MED-051), project name (FRM-041)
   if (want('W16Ui')) await timed('W16Ui', require('./page-live/ui-polish.cjs')(PL)) // lane w16-ui: lightbox arrows and action icons >= 3:1 at rest and >= 28 px, icon row flush with the meta line (MED-055)
   if (want('W17Acre')) await timed('W17Acre', require('./page-live/audio-create-music.cjs')(PL)) // lane w17-acre: Audio Create for music after Tafel 2d (model groups, controls from the target, take lanes, transport, YuE2 notes)
+  if (want('Ace129')) await timed('Ace129', require('./page-live/audio-create-ace129.cjs')(PL)) // a fourth music target drawn from its own controls (caption, take texts score + plan, sampling groups with reset, ceiling hint), hand = agent body
   if (want('W18Acre')) await timed('W18Acre', require('./page-live/audio-create-voice.cjs')(PL)) // lane w18-acre: Audio Create as boards 2c/2d (no-line state, Voice rows, one Generate, YuE2 note fields, Bars/Sections/chords lanes)
   if (want('W17Pcut')) await timed('W17Pcut', require('./page-live/cut-deliver-rows.cjs')(PL)) // lane w17-pcut: one time notation (CUT-120), hide the Cut inspector (CUT-121), Speed + one clip count (CUT-122/124), Writes as a list (CUT-107/115/090/008)
   if (want('W17Pgem')) await timed('W17Pgem', require('./page-live/project-gem.cjs')(PL)) // lane w17-pgem: Script inspector hide at every width (SCR-075), N · M place (SCR-076), disabled ink, footer shadow

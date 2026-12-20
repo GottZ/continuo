@@ -42,6 +42,9 @@ function useShotPlan(projectRef, visible = true) {
       const out = await rest('/projects/shot-plan/write', { method: 'POST', body, timeoutMs: 20_000 }).catch(e => ({ ok: false, reason_code: 'unreachable', message: String((e && e.message) || e) }))
       if (!order.live(t)) return changed
       if (out && out.ok) { show(t, out); $planNotice.set(''); return out }
+      // A refusal the route marks retryable (shot_marks_unavailable: the Media shot marks could not be read) saved
+      // nothing and asks the artist to try again later: its own words go where a conflict shows, never sent again here.
+      if (out && out.retryable && out.message) { $planNotice.set(out.message); return out }
       if (!out || out.reason_code !== 'plan_conflict') return out
       const before = ref.current
       const fresh = await read()

@@ -187,7 +187,8 @@ async def _v4_submit_route(request: SubmitRequest) -> dict[str, Any]:
             request, project_id, identity_args
         )
 
-        studio_job_id = _vq_reserved_for(request.client_request_id) or ("studio:" + uuid.uuid4().hex)  # w46-a: a line take keeps its id
+        studio_job_id = (_vq_reserved_for(request.client_request_id) or _place_job_reserved_for(request.client_request_id)
+                         or ("studio:" + uuid.uuid4().hex))  # a line take keeps its id; so does a take for a place
         ops = _private_ops()
         prepared = ops.prepare(
             studio_job_id=studio_job_id,

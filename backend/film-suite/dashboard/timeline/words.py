@@ -13,6 +13,7 @@ names with ERRORS / MESSAGES / WORDS ...) does not apply to it; that test also p
 from __future__ import annotations
 
 OP_PHRASES: dict[str, str] = {
+    "add_alternative": "Add alternative",
     "add_audio_track": "Add sound track",
     "add_hold": "Add hold",
     "add_marker": "Add marker",
@@ -21,6 +22,7 @@ OP_PHRASES: dict[str, str] = {
     "add_transition": "Add transition",
     "append": "Add to end",
     "auto_duck": "Duck music",
+    "bind_place": "Own alternatives",
     "clear_volume_keys": "Clear volume keys",
     "delete": "Delete",
     "delete_timeline": "Delete cut",

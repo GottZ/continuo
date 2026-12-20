@@ -167,6 +167,8 @@ provides_tools:
   - continuo_project_naming_write
   - continuo_project_open
   - continuo_project_open_recent
+  - continuo_project_work_folders_read
+  - continuo_project_work_folders_write
   - continuo_project_rename
   - continuo_project_sample
   - continuo_project_state

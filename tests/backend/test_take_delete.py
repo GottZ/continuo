@@ -95,6 +95,9 @@ class _ProjectStore:
     def list_chains(self, directory, *, project_id):
         return self.chains
 
+    def read_place_jobs(self, directory, *, project_id):  # 1.3.0's store: the place jobs of takes per place (none here)
+        return {"revision": 0, "jobs": []}
+
 
 class _Reviews:
     def __init__(self) -> None:
@@ -494,7 +497,7 @@ class TakeDeleteTests(unittest.TestCase):
             self.assertEqual(self.api._takes_removed(SCOPE), set())
             self.assertFalse(self.api._take_removed(TAKE, SCOPE))
 
-    # --- After the independent review ------------------------------------------------------------------------------
+    # --- Reused paths, places in Cut, races with the trash, work in flight ------------------------------------------
 
     def test_a_newer_take_at_the_same_path_gets_its_file_kept_and_only_the_record_is_finished(self) -> None:
         # An earlier run moved the take's files to the trash and stopped before the record; a newer take then got the
@@ -533,7 +536,7 @@ class TakeDeleteTests(unittest.TestCase):
         self.assertEqual((plan["blocked"]["reason_code"], plan["used"]["slots"], plan["used"]["alternatives"]), ("take_in_cut", ["Shot 1"], []))
 
     def test_a_take_that_is_only_an_alternative_is_deleted_and_can_no_longer_be_swapped_in(self) -> None:
-        # The maintainer's rule for a place with several takes: only an alternative may go; it stays listed there as
+        # A place with several takes: only an alternative may go; it stays listed there as
         # deleted and can no longer be selected (Swap take, by hand and by Hermes, through the same route).
         self.timeline["slots"] = [{"id": "s1", "name": "Shot 1", "shot_id": "sh1", "takes": [TAKE, OTHER], "selected": OTHER}]
         plan = self.plan()

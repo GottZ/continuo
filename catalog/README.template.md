@@ -69,6 +69,11 @@ Play a song, set IN and OUT and analyse it. The built-in analysis finds beats, b
 optional song engine names them (Intro, Verse, Chorus). **Use in Cut** places the song or the IN-OUT range under the
 cut.
 
+With ACE Music V1 Flash, describe the sound and add lyrics or make an instrumental. You can also supply a plan
+or score. Use a ComfyUI build with native ACE Music Flash nodes and the matching checkpoint. Start ComfyUI
+without `--use-ck-attention` on **every** version. Continuo blocks Flash with that flag for sound quality:
+a run can finish but lose the sung words.
+
 ## Hermes works beside you
 
 ![A change Hermes made, shown on the page with Undo](docs/media/06-hermes.png)
@@ -76,6 +81,22 @@ cut.
 Hermes uses the same project and the same job list as you. When it rewrites a scene or moves a clip, the open page
 shows the change with before and after, and Undo takes it back. Each edit from Hermes names the revision it read. If
 you changed the scene or the cut since then, the edit is refused and nothing is saved.
+
+## Changes in 1.2.10
+
+- **Image (#44).** Image lists older jobs it cannot validate separately with the reason, without rewriting them.
+  A damaged job identity can still block Image.
+- **Model downloads (#49).** With ComfyUI on this computer, choose **Download** in the Image model picker for
+  missing files with a known source. Continuo checks the size and SHA-256 before placing each file. A stopped
+  download leaves a partial file for resuming. Hermes cannot start these downloads for you.
+- **Delete a take (#51).** A video take in use in a cut is protected. For an unused take, review the files in the
+  confirmation on the page, even when Hermes asks. Confirming moves the take and its eligible companion files to
+  the system trash. Undo in Cut does not restore those files.
+- **Audio.** Using an Effects result in Cut no longer replaces unrelated music just because the filenames match.
+- **Subtitles.** Quick changes to size and colour are saved in order. When you switch between copies of a project,
+  Continuo checks the open folder before saving subtitle edits or a new transcription.
+
+After updating, restart Hermes and the desktop app together so both use the same version of Continuo.
 
 ## Install
 

@@ -126,9 +126,11 @@ def _control_source(request: ControlExtractRequest) -> Any:
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
         try:
-            job = jobs.get_job(request.source_id)
+            job = _image_job_in_scope(jobs, states, request.source_id)  # issue #44: a set-aside picture is named to its own scope only
             states.require_owned(((job.get("request_snapshot") or {}).get("context_basis") or {}).get("context_id"))
-        except Exception:  # noqa: BLE001 - unknown or another scope's: not found
+        except Exception as exc:  # noqa: BLE001 - unknown or another scope's: not found
+            if _image_job_unreadable_in(exc) is not None:
+                raise  # the own scope's set-aside picture (the scope helper decided): _control_failure names it
             raise RecipeError("That picture is not in this project.") from None
         if job.get("state") != "published":
             raise RecipeError("The picture is not ready yet.")
@@ -178,6 +180,9 @@ def _control_public_item(item: Mapping[str, Any], store_root: Path) -> dict[str,
 
 def _control_failure(exc: BaseException) -> JSONResponse:
     extract = _control_extract()
+    unreadable = _image_job_unreadable_in(exc)
+    if unreadable is not None:  # issue #44: answered like the other image routes (workflow references: 409)
+        return JSONResponse(status_code=409, content=_image_job_unreadable_answer(unreadable))
     if isinstance(exc, extract.ControlError):
         status = 503 if exc.code == "comfy_down" else 422
         return _control_error(status, exc.code, str(exc))

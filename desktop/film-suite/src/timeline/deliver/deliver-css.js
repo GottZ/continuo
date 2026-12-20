@@ -3,6 +3,7 @@ import { SEL } from "../view/sel-look.js";
 import { PROJECT_OUTPUT_CSS } from "../../project/settings/project-output.js";
 const DELIVER_PAGE_CSS = `
 .tldp{--tld-ic:14px;--tld-mark:16px;--tld-go:32px;--tld-viewer-min:120px;--tld-bar-h:40px;--tld-meter:6px;--tld-viewer-compact:220px;position:absolute;inset:0;z-index:6;display:grid;grid-template-columns:minmax(260px,300px) minmax(0,1fr) minmax(260px,320px);min-width:0;min-height:0;background:var(--fw-s1);color:var(--fw-t2);font-size:var(--fw-fs,.75rem)}
+.tldp-mid>.tlv-note .tlv-htext{white-space:normal;overflow-wrap:anywhere}
 .tldp.is-compact{display:flex;flex-direction:column;overflow:auto}
 .tldp .tld-h{margin:0;font-size:var(--fw-fs-title,.875rem);font-weight:600;color:var(--fw-t1)}
 .tldp .tld-h2{margin:4px 0 0;font-size:var(--fw-fs,.75rem);font-weight:600;color:var(--fw-t1)}

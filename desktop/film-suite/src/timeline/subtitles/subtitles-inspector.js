@@ -34,7 +34,7 @@ function ColourField({ label, value, testid, onCommit }) {
   return jsxs('div', { className: 'tlsub-col', 'data-testid': testid, children: [
     jsx('input', { type: 'color', className: 'tlsub-well', 'aria-label': label, value: value.toLowerCase(), onChange: e => onCommit(e.target.value.toUpperCase()) }, 'w'),
     jsx('input', { type: 'text', className: 'fw-input tlsub-hex', 'aria-label': `${label} hex`, maxLength: 7, spellCheck: false, value: draft,
-      onChange: e => setDraft(e.target.value), onBlur: () => { const t = draft.startsWith('#') ? draft : '#' + draft; if (ok(t) && t.toUpperCase() !== value.toUpperCase()) onCommit(t.toUpperCase()); else setDraft(value) },
+      onChange: e => setDraft(e.target.value), onBlur: () => { const t = draft.startsWith('#') ? draft : '#' + draft; if (ok(t) && t.toUpperCase() !== value.toUpperCase()) onCommit(t.toUpperCase()); setDraft(value) },
       onKeyDown: e => { if (e.key === 'Enter') e.currentTarget.blur() } }, 'h')
   ] })
 }
@@ -130,7 +130,7 @@ function SubtitleInspector({ subs, model, selection, playhead, onSelect, onClose
       // Lane w24-rest (subtitles look e): the head names the object (Subtitle n), the text lives in its field below.
       jsx(InspectorHead, { name: cue ? `Subtitle ${data.cues.findIndex(c => c.id === cue.id) + 1}` : 'Subtitles', meta: cue ? `ST1 · ${formatTimecode(model.startTc + cue.start, model.rate)}` : `ST1 · ${data.cues.length} ${data.cues.length === 1 ? 'line' : 'lines'}`, testid: 'tl-subs-insp-head' }, 'head'),
       cue ? jsx(CueSection, { subs, data, cue, model, playhead, open, setOpen, onSelect }, 'cue') : null,
-      jsx(StyleSection, { subs, data, open, setOpen }, 'style'),
+      jsx(StyleSection, { subs, data, open, setOpen }, subs.scope),
       jsx(RulesSection, { subs, data, open, setOpen }, 'rules')
     ] }) })
 }

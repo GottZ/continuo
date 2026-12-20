@@ -11,6 +11,7 @@ require('./lib/type-scale.cjs')
 const assert = require('assert')
 const { mount, runSuite, decideNoProject } = require('./lib/mount.cjs')
 
+const loraCatalogs = require('./lib/lora-catalog.cjs')
 const target = process.argv[2]
 const SEED = { 'filmSuite.page.module': 'image' }
 const PROJECT = { project_id: 'prj_' + 'd'.repeat(32), name: 'Style Project', revision: 1, directory: 'D:\\projects\\style' }
@@ -21,6 +22,7 @@ const BOARDS = 3549
 const fakeStyles = (url, opts) => {
   const S = window.__state
   const body = (opts && opts.body) || {}
+  if (url === '/projects/image-producer/loras') return { schema: 'studio.image-loras/1', state: 'ready', loras: [] }
   if (!S.boards) {
     const words = ['Amber', 'Noir', 'Gothic', 'Pastel', 'Ink', 'Neon', 'Chalk', 'Velvet', 'Rust', 'Glass', 'Paper', 'Storm']
     S.boards = Array.from({ length: 3549 }, (_, i) => {
@@ -88,8 +90,8 @@ const fakeStyles = (url, opts) => {
   return undefined
 }
 
-const open = async () => {
-  const m = await mount(target, { seed: SEED, rest: fakeStyles })
+const open = async catalogs => {
+  const m = await mount(target, { seed: SEED, rest: fakeStyles, catalogs })
   await decideNoProject(m)  // suite-level project dialog is modal on first start
   await m.page.evaluate(([png, project]) => { window.__png = png; window.__project = project }, [PNG, PROJECT])
   await m.page.setViewportSize({ width: 1600, height: 1000 })
@@ -104,7 +106,7 @@ const openBrowser = async m => { await m.page.click(q('fim-style-browse')); awai
 
 void runSuite('style-browser', async check => {
   {
-    const m = await open()
+    const m = await open(loraCatalogs())
     try {
       // WP8 ST1: the board list is fetched when Image mounts (before any open),
       // kept at module scope, and the second open paints from memory.
@@ -502,6 +504,16 @@ void runSuite('style-browser', async check => {
   {
     const m = await open()
     try {
+      await check('empty public builder and empty library offer no LoRA or trigger', async () => {
+        const page = m.page
+        if (!(await page.locator(q('fim-lora-add')).count())) await page.click(q('fim-lora') + ' .fw-sec-h')
+        await page.click(q('fim-lora-add'))
+        await page.locator(q('lrb-empty')).waitFor()
+        assert.equal(await page.locator(q('lrb-tile')).count(), 0)
+        assert.equal(await page.locator(q('lrb-trigger')).count(), 0)
+        await page.keyboard.press('Escape')
+        await page.locator(q('lora-browser')).waitFor({ state: 'detached' })
+      })
       // WP8 ST2: "My categories" are the artist's own (per user), no project needed.
       await check('My categories work without a project; Favourites is built in', async () => {
         await openBrowser(m)

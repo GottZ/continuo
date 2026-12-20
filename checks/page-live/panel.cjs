@@ -20,7 +20,8 @@ module.exports = PL => async () => {
     const now = Date.now() / 1000
     // Like the agent: read the current revision; on a conflict (the pane moved on) read again and retry once.
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const aid = attempt ? id.slice(0, -1) + 'f' : id
+      const aid = attempt ? id.slice(0, -1) + (id.endsWith('f') ? 'e' : 'f') : id
+      if (B.acks[aid]) throw Error('Panel action ID already has a receipt')
       const sent = B.revision
       B.pending.push({ schema: 'studio.image-ui-action/1', action_id: aid, window_id: B.window, action, payload, expected_revision: sent, context_key: B.state.context_key, created_at: now, expires_at: now + 30 })
       let ack = null
@@ -238,7 +239,7 @@ module.exports = PL => async () => {
   await page.click(q('[data-testid="fw-aspect-lock"]'))
   // The agent call below reads the bridge revision; wait until the pane has PUBLISHED the unlocked state (not for time),
   // or under gate load the action carries the revision from before the click and is refused twice as a state conflict.
-  await page.waitForFunction(() => { const p = window.__fake.bridge.state && window.__fake.bridge.state.panel; return p && p.size && p.size.aspect_lock === false }, null, { timeout: 5000 })
+  await page.waitForFunction(() => { const p = window.__fake.bridge.state && window.__fake.bridge.state.panel; return p && p.size && p.size.aspect_lock === false && p.size.width === 1920 && p.size.height === 1088 }, null, { timeout: 5000 })
   PL.step(lk.w === 1920 && lk.h === 1088 && lk.fmt === 'custom' && lk.mp === '1.99', at + ' item 9: with Keep aspect on, W 1920 gives H 1088 (16:9 kept, a size between presets reads Custom) ' + JSON.stringify(lk))
   // Agent: set_size takes the same handlers.
   const as1 = await agent('set_size', { format: '3:2', mp: 2 })

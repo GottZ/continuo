@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import ops as _ops
+from . import ops_core as _ops  # the kernel; never ``ops`` at load time (ops.py imports this module)
 from .schema import AUDIO_ROLES, GAIN_MAX_DB, GAIN_MIN_DB, MAX_VOLUME_KEYS, fail, gain_tenths, gain_value
 
 DUCK_DEFAULTS = {"depth_db": 12, "attack_ms": 250, "release_ms": 600, "lookahead_ms": 250, "hold_ms": 500}

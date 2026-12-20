@@ -14,9 +14,12 @@ import json
 import math
 import os
 import re
+import hashlib
 import sqlite3
+import threading
 import time
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
 try:
@@ -54,6 +57,63 @@ class ImageJobNotFoundError(ImageContractError):
     """No local image producer job exists for the requested identity."""
 
 
+# Issue #44: a stored job whose identity columns agree with its own envelope, but whose envelope
+# this version's contract refuses (e.g. a snapshot naming a workflow manifest checksum that is neither current nor in
+# workflow_pin_history.v1.json), is SET ASIDE: never deleted or rewritten, excluded from the working set, listed by
+# unreadable_jobs() with its id, the contract's code and when it was made, and every use of it is refused with
+# ImageJobUnreadableError. A row whose columns disagree with its envelope, or that is no JSON job at all, stays what it
+# was: the ledger refuses to open (corruption or tampering, fail closed). A set-aside row is looked at again on every
+# open and read; one that reads again (the pin history was extended) is an ordinary job without any repair.
+# Only what this version provably does not know is set aside (a closed list, SET_ASIDE_CODES): a workflow pin it does
+# not know, or a later version of the job format. Any other contract refusal (a state no version has, an extra field,
+# a changed snapshot, an earlier or malformed format name) looks like damage or tampering and refuses the ledger.
+UNREADABLE_REASONS = MappingProxyType({
+    "workflow-snapshot-mismatch": "made with a workflow this version does not know",
+    "job-schema": "written by a later version of Continuo",
+})
+SET_ASIDE_CODES = frozenset(UNREADABLE_REASONS)
+UNREADABLE_LIST_MAX = 1000
+_LATER_JOB_SCHEMA_RE = re.compile(r"^studio\.image-producer-job/([1-9][0-9]{0,5})$")
+
+
+def _pin_knowledge() -> Any:
+    """The pin history the contract judges a snapshot by (image_workflow_contract.pin_history(), loaded once per
+    process): the identity a remembered set-aside classification is valid for. None when it cannot be read."""
+    try:
+        from . import image_workflow_contract
+        return image_workflow_contract.pin_history()
+    except Exception:  # noqa: BLE001 - nothing is remembered then
+        return None
+
+
+def unreadable_reason(code: str) -> str:
+    return UNREADABLE_REASONS[code]
+
+
+def _later_job_schema(value: Any) -> bool:
+    """The envelope names a later version of the job format than this version writes (studio.image-producer-job/<n>)."""
+    current = _LATER_JOB_SCHEMA_RE.fullmatch(IMAGE_PRODUCER_JOB_SCHEMA)
+    match = _LATER_JOB_SCHEMA_RE.fullmatch(value) if type(value) is str else None
+    return bool(match and current and int(match.group(1)) > int(current.group(1)))
+
+
+class ImageJobUnreadableError(ImageSchemaError):
+    """A use of a set-aside job: names the job, the contract's code and the reason as a fact. The marker attribute
+    ``image_job_unreadable`` (not the class) is what route boundaries recognise, so a second load of this module under
+    another name is recognised alike."""
+
+    image_job_unreadable = True
+
+    def __init__(self, job_id: str, reason_code: str, created_at: float | None = None, context_id: str | None = None) -> None:
+        self.code = "image_job_unreadable"
+        self.image_producer_job_id = job_id
+        self.context_id = context_id  # the context its snapshot names: a route answers another scope's job like an unknown one
+        self.reason_code = reason_code
+        self.reason = unreadable_reason(reason_code)
+        self.created_at = created_at
+        super().__init__(f"{job_id} is set aside: {self.reason}; it cannot be used")
+
+
 class ImageProducerJobStore:
     """SQLite-backed image ledger with fail-closed durable identity checks."""
 
@@ -65,6 +125,15 @@ class ImageProducerJobStore:
         )
         self._clock = clock
         self._closed = False
+        # Issue #44, cost: the set-aside view (unreadable_jobs) is computed on open and carried by every
+        # write of this store (its ledger-wide check sees every row inside the write transaction); a request answers
+        # it from one read of the ledger's change marker while that marker and the pin history are unchanged. A
+        # commit of any other writer changes the marker and recomputes the view once. A set-aside row's
+        # classification is remembered per (row bytes, pin history), so neither a write nor a read runs the contract
+        # again on a row it already set aside; every readable row is still decoded by every ledger-wide check.
+        self._aside_lock = threading.Lock()
+        self._aside_memo: dict[str, tuple[bytes, Any, str]] = {}
+        self._aside_view: tuple[Any, Any, list[dict[str, Any]]] | None = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
             os.chmod(self.path.parent, 0o700)
@@ -80,12 +149,14 @@ class ImageProducerJobStore:
         connection = self._connect()
         try:
             connection.execute("BEGIN")
-            self._validate_quarantine_relations(connection)
+            knowledge, aside = self._validate_quarantine_relations(connection)
+            marker = self._ledger_marker(connection)  # the same read transaction as the rows: exact
             connection.execute("COMMIT")
         finally:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
             connection.close()
+        self._aside_store(marker, knowledge, aside)
 
     def _connect(self) -> sqlite3.Connection:
         if self._closed:
@@ -189,6 +260,7 @@ class ImageProducerJobStore:
                         connection.execute("ROLLBACK")
                     raise
             self._ensure_time_columns(connection)
+            self._ensure_change_marker(connection)
         finally:
             connection.close()
         try:
@@ -219,6 +291,45 @@ class ImageProducerJobStore:
             if connection.in_transaction:
                 connection.execute("ROLLBACK")
             raise
+
+    # Issue #44, cost: the ledger's own change marker. A one-row table whose counter every insert, update and
+    # delete of a job row raises (triggers in the ledger, so a write by any version or process counts); added beside
+    # the tables like the time columns, without a schema version change (earlier versions ignore it, their writes
+    # still raise it). Read in the same transaction as the rows it describes.
+    _MARKER_SQL = (
+        "CREATE TABLE IF NOT EXISTS image_producer_ledger_marker"
+        " (id INTEGER PRIMARY KEY CHECK (id = 1), changes INTEGER NOT NULL)",
+        "INSERT OR IGNORE INTO image_producer_ledger_marker (id, changes) VALUES (1, 0)",
+        *(f"CREATE TRIGGER IF NOT EXISTS image_producer_jobs_marker_{event.lower()} AFTER {event} ON image_producer_jobs"
+          " BEGIN UPDATE image_producer_ledger_marker SET changes = changes + 1 WHERE id = 1; END"
+          for event in ("INSERT", "UPDATE", "DELETE")),
+    )
+
+    @classmethod
+    def _ensure_change_marker(cls, connection: sqlite3.Connection) -> None:
+        present = {row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'image_producer_ledger_marker' OR name LIKE 'image_producer_jobs_marker_%'")}
+        if len(present) == 4 and connection.execute("SELECT 1 FROM image_producer_ledger_marker WHERE id = 1").fetchone():
+            return
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            for statement in cls._MARKER_SQL:
+                connection.execute(statement)
+            connection.execute("COMMIT")
+        except Exception:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+
+    @staticmethod
+    def _ledger_marker(connection: sqlite3.Connection) -> int | None:
+        """The ledger's change counter as this connection's transaction sees it; None when it cannot be read (the
+        set-aside view is then never reused)."""
+        try:
+            row = connection.execute("SELECT changes FROM image_producer_ledger_marker WHERE id = 1").fetchone()
+        except sqlite3.Error:
+            return None
+        return int(row[0]) if row is not None and type(row[0]) is int else None
 
     def _now(self) -> float:
         value = float(self._clock()) if self._clock is not None else time.time()
@@ -445,25 +556,94 @@ class ImageProducerJobStore:
             raise ImageSchemaError("invalid persisted image producer job") from exc
 
     @staticmethod
-    def _validate_quarantine_relations(connection: sqlite3.Connection, job: Mapping[str, Any] | None = None) -> None:
+    def _set_aside_code(row: sqlite3.Row) -> str | None:
+        """Issue #44: the contract's code when ``row`` is a consistent job this version's contract refuses (it is set
+        aside), else None (the row is corrupt or tampered: the caller fails closed as before). Consistent = the job id
+        is the one its own identity derives (as _make_job derives it) and every identity column equals the envelope."""
         try:
-            job_rows = connection.execute("SELECT * FROM image_producer_jobs").fetchall()
+            job = json.loads(row["job_json"])
+            if type(job) is not dict:
+                return None
+            if _later_job_schema(job.get("schema")):
+                code = "job-schema"  # a later job format: its fields are not this version's to judge
+            else:
+                try:
+                    validate_job(copy.deepcopy(job))
+                except ImageSchemaError:
+                    return None
+                except ContractError as exc:
+                    code = str(exc)
+                else:
+                    return None  # the envelope reads: the failure was its columns (tampering), never set aside
+                if code != "workflow-snapshot-mismatch":
+                    return None  # damage or tampering this version can judge (job-schema included): the ledger refuses
+            snapshot = job["request_snapshot"]
+            snapshot_json = canonical_bytes(snapshot).decode("utf-8")
+            identity = canonical_bytes({
+                "idempotency_key": job["idempotency_key"], "request_snapshot": snapshot,
+                "capability_manifest_sha256": snapshot["capability_manifest_sha256"], "api_graph_sha256": snapshot["api_graph_sha256"],
+                "context_basis": snapshot["context_basis"], "attach_policy": snapshot["attach_policy"]})
+            consistent = (
+                row["image_producer_job_id"] == job["image_producer_job_id"] == "imgjob_" + __import__("hashlib").sha256(identity).hexdigest()[:32]
+                and row["idempotency_key"] == job["idempotency_key"]
+                and row["client_request_id"] == job["client_request_id"]
+                and row["request_snapshot_json"] == snapshot_json
+                and row["request_snapshot_sha256"] == job["request_snapshot_sha256"] == sha256(snapshot_json.encode("utf-8"))
+                and row["provider_prompt_id"] == (job.get("provider") or {}).get("prompt_id")
+                and row["state"] == job["state"]
+            )
+        except Exception:  # noqa: BLE001 - anything unreadable beyond the contract is corruption
+            return None
+        return code if consistent else None
+
+    def _validate_quarantine_relations(
+        self, connection: sqlite3.Connection, job: Mapping[str, Any] | None = None,
+    ) -> tuple[Any, list[dict[str, Any]]]:
+        """Ledger-wide: every readable job row decodes with its identity columns, every quarantine row is valid and
+        owned, every readable job's evidence is complete and in order. A set-aside row (_set_aside_code) is left out
+        of the working set; its quarantine rows are still checked one by one (their relation to an envelope this
+        version cannot read is not). Any other unreadable row fails the whole ledger, as before.
+
+        Returns (pin knowledge, the set-aside jobs in row order, at most UNREADABLE_LIST_MAX) and keeps them for the
+        write that runs this check (it stores them with the marker read before its commit). A row already set aside with these exact bytes under this pin
+        history is not run through the contract again (_aside_known)."""
+        try:
+            job_rows = connection.execute("SELECT * FROM image_producer_jobs ORDER BY rowid ASC").fetchall()
             quarantine_rows = connection.execute(
                 "SELECT * FROM image_producer_quarantine ORDER BY image_producer_job_id, ordinal"
             ).fetchall()
         except sqlite3.Error as exc:
             raise ImageSchemaError("cannot read image quarantine evidence") from exc
+        knowledge = _pin_knowledge()
         jobs: dict[str, dict[str, Any]] = {}
+        set_aside: set[str] = set()
+        listed: list[dict[str, Any]] = []
         for job_row in job_rows:
-            normalized = ImageProducerJobStore._decode_job_row(job_row)
-            jobs[normalized["image_producer_job_id"]] = normalized
+            code = self._aside_known(job_row, knowledge)
+            if code is None:
+                try:
+                    normalized = self._decode_job_row(job_row)
+                except ImageSchemaError:
+                    code = self._aside_classify(job_row, knowledge)
+                    if code is None:
+                        raise
+                else:
+                    jobs[normalized["image_producer_job_id"]] = normalized
+                    continue
+            set_aside.add(job_row["image_producer_job_id"])
+            if len(listed) < UNREADABLE_LIST_MAX:
+                listed.append(self._aside_entry(job_row, code))
         if job is not None:
             current_job = validate_job(dict(job))
+            if current_job["image_producer_job_id"] in set_aside:
+                raise ImageSchemaError("a set-aside image job is never written")
             jobs[current_job["image_producer_job_id"]] = current_job
         rows_by_owner: dict[str, list[sqlite3.Row]] = {}
         for quarantine_row in quarantine_rows:
             ImageProducerJobStore._validate_quarantine_row(quarantine_row)
             owner = quarantine_row["image_producer_job_id"]
+            if owner in set_aside:
+                continue
             if owner not in jobs:
                 raise ImageSchemaError("image quarantine evidence has an orphan row")
             rows_by_owner.setdefault(owner, []).append(quarantine_row)
@@ -475,6 +655,36 @@ class ImageProducerJobStore:
             for ordinal, (record_id, row) in enumerate(zip(record_ids, rows)):
                 if row["record_id"] != record_id or row["ordinal"] != ordinal:
                     raise ImageSchemaError("image job quarantine evidence order or ownership is invalid")
+        return knowledge, listed
+
+    # --- Issue #44: the set-aside classification and view, computed once per ledger change -----------------------
+
+    @staticmethod
+    def _row_digest(row: sqlite3.Row) -> bytes:
+        return hashlib.sha256(repr(tuple(row)).encode("utf-8")).digest()
+
+    def _aside_known(self, row: sqlite3.Row, knowledge: Any) -> str | None:
+        """The code of a row this store already set aside with exactly these bytes under this pin history, else None."""
+        entry = self._aside_memo.get(row["image_producer_job_id"])
+        if entry is None or knowledge is None or entry[1] is not knowledge or entry[0] != self._row_digest(row):
+            return None
+        return entry[2]
+
+    def _aside_classify(self, row: sqlite3.Row, knowledge: Any) -> str | None:
+        code = self._set_aside_code(row)
+        if code is not None and knowledge is not None and type(row["image_producer_job_id"]) is str:
+            with self._aside_lock:
+                self._aside_memo[row["image_producer_job_id"]] = (self._row_digest(row), knowledge, code)
+        return code
+
+    def _aside_entry(self, row: sqlite3.Row, code: str) -> dict[str, Any]:
+        context = ((json.loads(row["job_json"]).get("request_snapshot") or {}).get("context_basis") or {}).get("context_id")
+        return {"image_producer_job_id": row["image_producer_job_id"], "reason_code": code, "reason": unreadable_reason(code),
+                "created_at": self._row_created_at(row), "context_id": context if type(context) is str else None}
+
+    def _aside_store(self, marker: Any, knowledge: Any, listed: list[dict[str, Any]]) -> None:
+        with self._aside_lock:
+            self._aside_view = None if marker is None or knowledge is None else (marker, knowledge, listed)
 
     @classmethod
     def _validate_own_quarantine(cls, job: Mapping[str, Any], rows: list[sqlite3.Row]) -> None:
@@ -521,7 +731,20 @@ class ImageProducerJobStore:
         ledger-wide relation check (orphan rows, every job's evidence) before
         they commit anything.
         """
-        normalized = self._decode_job_row(row)
+        knowledge = _pin_knowledge() if row["image_producer_job_id"] in self._aside_memo else None
+        code = self._aside_known(row, knowledge)
+        if code is None:
+            try:
+                normalized = self._decode_job_row(row)
+            except ImageSchemaError as exc:
+                code = self._aside_classify(row, _pin_knowledge())
+                if code is None:
+                    raise
+                entry = self._aside_entry(row, code)
+                raise ImageJobUnreadableError(entry["image_producer_job_id"], code, entry["created_at"], entry["context_id"]) from exc
+        else:
+            entry = self._aside_entry(row, code)
+            raise ImageJobUnreadableError(entry["image_producer_job_id"], code, entry["created_at"], entry["context_id"])
         if whole_ledger:
             self._validate_quarantine_relations(connection, normalized)
         else:
@@ -530,6 +753,53 @@ class ImageProducerJobStore:
                 self._own_quarantine_rows(connection, normalized["image_producer_job_id"]),
             )
         return normalized
+
+    @staticmethod
+    def _row_created_at(row: sqlite3.Row) -> float | None:
+        try:
+            value = row["created_at"]
+        except (IndexError, KeyError):
+            return None
+        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0 else None
+
+    def unreadable_jobs(self) -> list[dict[str, Any]]:
+        """Issue #44, read only: the set-aside jobs, oldest first, at most UNREADABLE_LIST_MAX: id, the contract's code,
+        the reason as a fact, when it was made (created_at, None when unknown) and the context its snapshot names (for
+        the caller's ownership check only). Answered from the view while the ledger's change marker and the pin
+        history are unchanged (one read of the marker, no job row); otherwise the ledger is read once and the view replaced. A caller on
+        an event loop runs this in a worker thread (the recomputation reads every row)."""
+        knowledge = _pin_knowledge()
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN")
+            marker = self._ledger_marker(connection)
+            with self._aside_lock:
+                view = self._aside_view
+            if view is not None and marker is not None and view[0] == marker and view[1] is knowledge:
+                connection.execute("COMMIT")
+                return [dict(item) for item in view[2][:UNREADABLE_LIST_MAX]]
+            rows = connection.execute("SELECT * FROM image_producer_jobs ORDER BY rowid ASC").fetchall()
+            connection.execute("COMMIT")
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            connection.close()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            code = self._aside_known(row, knowledge)
+            if code is None:
+                try:
+                    self._decode_job_row(row)
+                    continue
+                except ImageSchemaError:
+                    code = self._aside_classify(row, knowledge)
+            if code is None:
+                continue  # not a set-aside row: the ledger-wide check refuses it on open and on every write
+            out.append(self._aside_entry(row, code))
+            if len(out) >= UNREADABLE_LIST_MAX:
+                break
+        self._aside_store(marker, knowledge, out)
+        return [dict(item) for item in out[:UNREADABLE_LIST_MAX]]
 
     @staticmethod
     def _job_values(job: Mapping[str, Any]) -> tuple[Any, ...]:
@@ -645,7 +915,7 @@ class ImageProducerJobStore:
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
-            self._validate_quarantine_relations(connection)
+            seen = self._validate_quarantine_relations(connection)
             existing = connection.execute(
                 "SELECT * FROM image_producer_jobs WHERE idempotency_key = ?",
                 (request.idempotency_key,),
@@ -668,7 +938,9 @@ class ImageProducerJobStore:
             job = self._make_job(request.idempotency_key, request.client_request_id or request.idempotency_key, dict(request.request_snapshot))
             validate_job(job)
             self._insert_job(connection, job, self._now())
+            marker = self._ledger_marker(connection)  # inside the write transaction: no other writer can commit now
             connection.execute("COMMIT")
+            self._aside_store(marker, *seen)
             return copy.deepcopy(job), False
         except sqlite3.IntegrityError as exc:
             if connection.in_transaction:
@@ -812,9 +1084,11 @@ class ImageProducerJobStore:
             job = self._row_job(connection, row)
             updated = mutator(job)
             validate_job(updated)
-            self._validate_quarantine_relations(connection, updated)
+            seen = self._validate_quarantine_relations(connection, updated)
             self._update_job(connection, updated, self._now())
+            marker = self._ledger_marker(connection)  # inside the write transaction: no other writer can commit now
             connection.execute("COMMIT")
+            self._aside_store(marker, *seen)
             return copy.deepcopy(updated)
         except Exception:
             if connection.in_transaction:
@@ -915,9 +1189,11 @@ class ImageProducerJobStore:
                 "provider_prompt_id": provider_prompt_id,
             }
             validate_job(job)
-            self._validate_quarantine_relations(connection, job)
+            seen = self._validate_quarantine_relations(connection, job)
             self._update_job(connection, job, self._now())
+            marker = self._ledger_marker(connection)  # inside the write transaction: no other writer can commit now
             connection.execute("COMMIT")
+            self._aside_store(marker, *seen)
             return copy.deepcopy(job)
         except Exception:
             if connection.in_transaction:
@@ -999,9 +1275,11 @@ class ImageProducerJobStore:
             }
             job["state"] = "quarantined"
             validate_job(job)
-            self._validate_quarantine_relations(connection, job)
+            seen = self._validate_quarantine_relations(connection, job)
             self._update_job(connection, job, self._now())
+            marker = self._ledger_marker(connection)  # inside the write transaction: no other writer can commit now
             connection.execute("COMMIT")
+            self._aside_store(marker, *seen)
             return copy.deepcopy(job)
         except Exception:
             if connection.in_transaction:
@@ -1123,9 +1401,11 @@ class ImageProducerJobStore:
             if job["state"] != "published":
                 job["state"] = "quarantined"
             validate_job(job)
-            self._validate_quarantine_relations(connection, job)
+            seen = self._validate_quarantine_relations(connection, job)
             self._update_job(connection, job, self._now())
+            marker = self._ledger_marker(connection)  # inside the write transaction: no other writer can commit now
             connection.execute("COMMIT")
+            self._aside_store(marker, *seen)
             return copy.deepcopy(job)
         except Exception:
             if connection.in_transaction:

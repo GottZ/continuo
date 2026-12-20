@@ -81,7 +81,69 @@ def _missing_module(exc: BaseException) -> str | None:
     return None
 
 
+def _image_job_unreadable_in(exc: BaseException) -> Any:
+    """Issue #44: the set-aside job a refusal comes from (ImageJobUnreadableError anywhere in the cause chain), found by
+    its marker attribute, not by class: a plugin loaded twice in one process has two classes of that name."""
+    cause, seen = exc, 0
+    while cause is not None and seen < 8:
+        if getattr(cause, "image_job_unreadable", False) is True and type(getattr(cause, "image_producer_job_id", None)) is str:
+            return cause
+        cause, seen = cause.__cause__ or cause.__context__, seen + 1
+    return None
+
+
+def _image_job_in_scope(jobs: Any, states: Any, job_id: str) -> Any:
+    """The image job ``job_id`` (jobs.get_job). Issue #44: a set-aside job is named only to the scope that owns its
+    context; for any other scope the lookup raises KeyError, exactly as for an id that does not exist. The scope is
+    decided first; only then does the caller's boundary name the set-aside job (image_job_unreadable)."""
+    try:
+        return jobs.get_job(job_id)
+    except Exception as exc:  # noqa: BLE001 - narrowed below, everything else unchanged
+        unreadable = _image_job_unreadable_in(exc)
+        if unreadable is None:
+            raise
+        try:
+            states.require_owned(getattr(unreadable, "context_id", None))
+        except Exception:  # noqa: BLE001 - another scope's (or no) context: unknown
+            pass
+        else:
+            raise
+    raise KeyError(job_id)  # outside the except: no exception chain carries the set-aside job
+
+
+def _image_job_unreadable_answer(unreadable: Any) -> dict[str, Any]:
+    return {"error": {"code": "image_job_unreadable", "message": str(unreadable)[:300],
+                      "image_producer_job_id": unreadable.image_producer_job_id, "reason": str(unreadable.reason)[:200]}}
+
+
+# Issue #44: the set-aside jobs an answer names (jobs list, the open answer's modules.image): the scope's own only (the
+# context its snapshot names is owned by this scope), at most _IMAGE_UNREADABLE_SHOWN, with the total.
+_IMAGE_UNREADABLE_SHOWN = 20
+
+
+def _image_unreadable_for(jobs: Any, states: Any) -> dict[str, Any] | None:
+    try:
+        rows = jobs.unreadable_jobs()
+    except Exception:  # noqa: BLE001 - an answer never fails for this list
+        return None
+    owned, mine = [], {}  # one ownership check per context, not per job (set-aside jobs share contexts)
+    for row in rows:
+        context = row.get("context_id")
+        if context not in mine:
+            try:
+                states.require_owned(context)
+                mine[context] = True
+            except Exception:  # noqa: BLE001 - another scope's job: not named here
+                mine[context] = False
+        if mine[context]:
+            owned.append({key: row.get(key) for key in ("image_producer_job_id", "reason_code", "reason", "created_at")})
+    return {"total": len(owned), "jobs": owned[:_IMAGE_UNREADABLE_SHOWN]} if owned else None
+
+
 def _image_film_error_response(exc: BaseException) -> dict[str, Any]:
+    unreadable = _image_job_unreadable_in(exc)
+    if unreadable is not None:
+        return _image_job_unreadable_answer(unreadable)
     try:
         code = getattr(exc, "code", None)
     except BaseException:

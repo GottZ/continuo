@@ -1,0 +1,985 @@
+{
+ "note": "GET /object_info/<class> of ComfyUI 0.48.0 for the classes of ace-music-flash-v1; the checkpoint list holds the one public file name only",
+ "classes": {
+  "CheckpointLoaderSimple": {
+   "input": {
+    "required": {
+     "ckpt_name": [
+      [
+       "ace_music_v1_flash_int8_convrot.safetensors"
+      ],
+      {
+       "tooltip": "The name of the checkpoint (model) to load."
+      }
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "ckpt_name"
+    ]
+   },
+   "output": [
+    "MODEL",
+    "CLIP",
+    "VAE"
+   ],
+   "output_name": [
+    "MODEL",
+    "CLIP",
+    "VAE"
+   ],
+   "name": "CheckpointLoaderSimple",
+   "python_module": "nodes"
+  },
+  "PrimitiveStringMultiline": {
+   "input": {
+    "required": {
+     "value": [
+      "STRING",
+      {
+       "multiline": true
+      }
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "value"
+    ]
+   },
+   "output": [
+    "STRING"
+   ],
+   "output_name": [
+    "STRING"
+   ],
+   "name": "PrimitiveStringMultiline",
+   "python_module": "comfy_extras.nodes_primitive"
+  },
+  "PrimitiveFloat": {
+   "input": {
+    "required": {
+     "value": [
+      "FLOAT",
+      {
+       "min": -9223372036854775807,
+       "max": 9223372036854775807,
+       "step": 0.1
+      }
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "value"
+    ]
+   },
+   "output": [
+    "FLOAT"
+   ],
+   "output_name": [
+    "FLOAT"
+   ],
+   "name": "PrimitiveFloat",
+   "python_module": "comfy_extras.nodes_primitive"
+  },
+  "SeedNode": {
+   "input": {
+    "required": {
+     "seed": [
+      "INT",
+      {
+       "min": 0,
+       "max": 9223372036854775807,
+       "control_after_generate": "fixed"
+      }
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "seed"
+    ]
+   },
+   "output": [
+    "INT"
+   ],
+   "output_name": [
+    "seed"
+   ],
+   "name": "SeedNode",
+   "python_module": "comfy_extras.nodes_seed"
+  },
+  "AceMusicFlashGenerateABC": {
+   "input": {
+    "required": {
+     "clip": [
+      "CLIP",
+      {}
+     ],
+     "caption": [
+      "STRING",
+      {
+       "multiline": true,
+       "dynamicPrompts": true
+      }
+     ],
+     "lyrics": [
+      "STRING",
+      {
+       "multiline": true,
+       "dynamicPrompts": true
+      }
+     ],
+     "duration": [
+      "FLOAT",
+      {
+       "default": 30,
+       "min": 0.08,
+       "max": 600,
+       "step": 0.04
+      }
+     ],
+     "seed": [
+      "INT",
+      {
+       "default": 0,
+       "min": 0,
+       "max": 18446744073709551615,
+       "control_after_generate": true
+      }
+     ],
+     "max_abc_tokens": [
+      "INT",
+      {
+       "advanced": true,
+       "default": 8192,
+       "min": 1,
+       "max": 8192
+      }
+     ]
+    },
+    "optional": {
+     "plan_mode": [
+      "COMFY_DYNAMICCOMBO_V3",
+      {
+       "display_name": "Plan mode",
+       "options": [
+        {
+         "key": "generate",
+         "inputs": {
+          "required": {},
+          "optional": {
+           "plan_temperature": [
+            "FLOAT",
+            {
+             "advanced": true,
+             "default": 1.0,
+             "min": 0.05,
+             "max": 2.0,
+             "step": 0.05
+            }
+           ],
+           "plan_top_k": [
+            "INT",
+            {
+             "advanced": true,
+             "default": 30,
+             "min": 1,
+             "max": 1000
+            }
+           ],
+           "plan_top_p": [
+            "FLOAT",
+            {
+             "advanced": true,
+             "default": 0.9,
+             "min": 0.01,
+             "max": 1.0,
+             "step": 0.01
+            }
+           ],
+           "plan_repetition_penalty": [
+            "FLOAT",
+            {
+             "advanced": true,
+             "default": 1.0,
+             "min": 1.0,
+             "max": 2.0,
+             "step": 0.005
+            }
+           ],
+           "plan_penalty_window": [
+            "INT",
+            {
+             "tooltip": "Number of recent tokens checked for repetition. Zero disables the penalty.",
+             "advanced": true,
+             "default": 0,
+             "min": 0,
+             "max": 100
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "use supplied plan",
+         "inputs": {
+          "required": {},
+          "optional": {
+           "plan": [
+            "STRING",
+            {
+             "tooltip": "Write a plan, connect the plan output of Generate ABC, or leave it empty.",
+             "default": "",
+             "multiline": true,
+             "placeholder": "YAML plan"
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "abc_temperature": [
+      "FLOAT",
+      {
+       "advanced": true,
+       "default": 0.7,
+       "min": 0.05,
+       "max": 2.0,
+       "step": 0.05
+      }
+     ],
+     "abc_top_k": [
+      "INT",
+      {
+       "advanced": true,
+       "default": 30,
+       "min": 1,
+       "max": 1000
+      }
+     ],
+     "abc_top_p": [
+      "FLOAT",
+      {
+       "advanced": true,
+       "default": 0.9,
+       "min": 0.01,
+       "max": 1.0,
+       "step": 0.01
+      }
+     ],
+     "abc_repetition_penalty": [
+      "FLOAT",
+      {
+       "advanced": true,
+       "default": 1.005,
+       "min": 1.0,
+       "max": 2.0,
+       "step": 0.005
+      }
+     ],
+     "abc_penalty_window": [
+      "INT",
+      {
+       "tooltip": "Number of recent tokens checked for repetition. Zero disables the penalty.",
+       "advanced": true,
+       "default": 100,
+       "min": 0,
+       "max": 100
+      }
+     ],
+     "loop_depth": [
+      "INT",
+      {
+       "tooltip": "Number of passes through the language model's shared layers for each generated token.",
+       "advanced": true,
+       "default": 2,
+       "min": 1,
+       "max": 20
+      }
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "clip",
+     "caption",
+     "lyrics",
+     "duration",
+     "seed",
+     "max_abc_tokens"
+    ],
+    "optional": [
+     "plan_mode",
+     "abc_temperature",
+     "abc_top_k",
+     "abc_top_p",
+     "abc_repetition_penalty",
+     "abc_penalty_window",
+     "loop_depth"
+    ]
+   },
+   "output": [
+    "STRING",
+    "STRING"
+   ],
+   "output_name": [
+    "abc",
+    "plan"
+   ],
+   "name": "AceMusicFlashGenerateABC",
+   "python_module": "comfy_extras.nodes_ace"
+  },
+  "TextEncodeAceMusicFlash": {
+   "input": {
+    "required": {
+     "clip": [
+      "CLIP",
+      {}
+     ],
+     "caption": [
+      "STRING",
+      {
+       "multiline": true,
+       "dynamicPrompts": true
+      }
+     ],
+     "lyrics": [
+      "STRING",
+      {
+       "multiline": true,
+       "dynamicPrompts": true
+      }
+     ],
+     "duration": [
+      "FLOAT",
+      {
+       "tooltip": "Maximum duration in seconds. The song can finish earlier.",
+       "default": 30,
+       "min": 0.08,
+       "max": 600,
+       "step": 0.04
+      }
+     ],
+     "seed": [
+      "INT",
+      {
+       "default": 0,
+       "min": 0,
+       "max": 18446744073709551615,
+       "control_after_generate": true
+      }
+     ],
+     "use_abc": [
+      "BOOLEAN",
+      {
+       "display_name": "generate missing ABC",
+       "tooltip": "Generate a score here if the ABC input is empty.",
+       "advanced": true,
+       "default": false
+      }
+     ]
+    },
+    "optional": {
+     "plan_mode": [
+      "COMFY_DYNAMICCOMBO_V3",
+      {
+       "display_name": "Plan mode",
+       "options": [
+        {
+         "key": "generate",
+         "inputs": {
+          "required": {},
+          "optional": {
+           "plan_temperature": [
+            "FLOAT",
+            {
+             "advanced": true,
+             "default": 1.0,
+             "min": 0.05,
+             "max": 2.0,
+             "step": 0.05
+            }
+           ],
+           "plan_top_k": [
+            "INT",
+            {
+             "advanced": true,
+             "default": 30,
+             "min": 1,
+             "max": 1000
+            }
+           ],
+           "plan_top_p": [
+            "FLOAT",
+            {
+             "advanced": true,
+             "default": 0.9,
+             "min": 0.01,
+             "max": 1.0,
+             "step": 0.01
+            }
+           ],
+           "plan_repetition_penalty": [
+            "FLOAT",
+            {
+             "advanced": true,
+             "default": 1.0,
+             "min": 1.0,
+             "max": 2.0,
+             "step": 0.005
+            }
+           ],
+           "plan_penalty_window": [
+            "INT",
+            {
+             "tooltip": "Number of recent tokens checked for repetition. Zero disables the penalty.",
+             "advanced": true,
+             "default": 0,
+             "min": 0,
+             "max": 100
+            }
+           ]
+          }
+         }
+        },
+        {
+         "key": "use supplied plan",
+         "inputs": {
+          "required": {},
+          "optional": {
+           "plan": [
+            "STRING",
+            {
+             "tooltip": "Write a plan, connect the plan output of Generate ABC, or leave it empty.",
+             "default": "",
+             "multiline": true,
+             "placeholder": "YAML plan"
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "abc": [
+      "STRING",
+      {
+       "tooltip": "Connect Generate ABC, paste a score, or leave empty for music without a score.",
+       "default": "",
+       "multiline": true
+      }
+     ],
+     "music_temperature": [
+      "FLOAT",
+      {
+       "advanced": true,
+       "default": 1.0,
+       "min": 0.05,
+       "max": 2.0,
+       "step": 0.05
+      }
+     ],
+     "music_top_k": [
+      "INT",
+      {
+       "advanced": true,
+       "default": 100,
+       "min": 1,
+       "max": 1000
+      }
+     ],
+     "music_top_p": [
+      "FLOAT",
+      {
+       "advanced": true,
+       "default": 0.95,
+       "min": 0.01,
+       "max": 1.0,
+       "step": 0.01
+      }
+     ],
+     "music_repetition_penalty": [
+      "FLOAT",
+      {
+       "advanced": true,
+       "default": 1.2,
+       "min": 1.0,
+       "max": 2.0,
+       "step": 0.005
+      }
+     ],
+     "music_penalty_window": [
+      "INT",
+      {
+       "tooltip": "Number of recent tokens checked for repetition. Zero disables the penalty.",
+       "advanced": true,
+       "default": 50,
+       "min": 0,
+       "max": 100
+      }
+     ],
+     "abc_temperature": [
+      "FLOAT",
+      {
+       "advanced": true,
+       "default": 0.7,
+       "min": 0.05,
+       "max": 2.0,
+       "step": 0.05
+      }
+     ],
+     "abc_top_k": [
+      "INT",
+      {
+       "advanced": true,
+       "default": 30,
+       "min": 1,
+       "max": 1000
+      }
+     ],
+     "abc_top_p": [
+      "FLOAT",
+      {
+       "advanced": true,
+       "default": 0.9,
+       "min": 0.01,
+       "max": 1.0,
+       "step": 0.01
+      }
+     ],
+     "abc_repetition_penalty": [
+      "FLOAT",
+      {
+       "advanced": true,
+       "default": 1.005,
+       "min": 1.0,
+       "max": 2.0,
+       "step": 0.005
+      }
+     ],
+     "abc_penalty_window": [
+      "INT",
+      {
+       "tooltip": "Number of recent tokens checked for repetition. Zero disables the penalty.",
+       "advanced": true,
+       "default": 100,
+       "min": 0,
+       "max": 100
+      }
+     ],
+     "loop_depth": [
+      "INT",
+      {
+       "tooltip": "Number of passes through the language model's shared layers for each generated token.",
+       "advanced": true,
+       "default": 2,
+       "min": 1,
+       "max": 20
+      }
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "clip",
+     "caption",
+     "lyrics",
+     "duration",
+     "seed",
+     "use_abc"
+    ],
+    "optional": [
+     "plan_mode",
+     "abc",
+     "music_temperature",
+     "music_top_k",
+     "music_top_p",
+     "music_repetition_penalty",
+     "music_penalty_window",
+     "abc_temperature",
+     "abc_top_k",
+     "abc_top_p",
+     "abc_repetition_penalty",
+     "abc_penalty_window",
+     "loop_depth"
+    ]
+   },
+   "output": [
+    "CONDITIONING",
+    "FLOAT"
+   ],
+   "output_name": [
+    "CONDITIONING",
+    "seconds"
+   ],
+   "name": "TextEncodeAceMusicFlash",
+   "python_module": "comfy_extras.nodes_ace"
+  },
+  "EmptyAceMusicFlashLatentAudio": {
+   "input": {
+    "required": {
+     "seconds": [
+      "FLOAT",
+      {
+       "default": 30,
+       "min": 0.04,
+       "max": 600,
+       "step": 0.04
+      }
+     ],
+     "batch_size": [
+      "INT",
+      {
+       "default": 1,
+       "min": 1,
+       "max": 4096
+      }
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "seconds",
+     "batch_size"
+    ]
+   },
+   "output": [
+    "LATENT"
+   ],
+   "output_name": [
+    "LATENT"
+   ],
+   "name": "EmptyAceMusicFlashLatentAudio",
+   "python_module": "comfy_extras.nodes_ace"
+  },
+  "ConditioningZeroOut": {
+   "input": {
+    "required": {
+     "conditioning": [
+      "CONDITIONING"
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "conditioning"
+    ]
+   },
+   "output": [
+    "CONDITIONING"
+   ],
+   "output_name": [
+    "CONDITIONING"
+   ],
+   "name": "ConditioningZeroOut",
+   "python_module": "nodes"
+  },
+  "KSampler": {
+   "input": {
+    "required": {
+     "model": [
+      "MODEL",
+      {
+       "tooltip": "The model used for denoising the input latent."
+      }
+     ],
+     "seed": [
+      "INT",
+      {
+       "default": 0,
+       "min": 0,
+       "max": 18446744073709551615,
+       "control_after_generate": true,
+       "tooltip": "The random seed used for creating the noise."
+      }
+     ],
+     "steps": [
+      "INT",
+      {
+       "default": 20,
+       "min": 1,
+       "max": 10000,
+       "tooltip": "The number of steps used in the denoising process."
+      }
+     ],
+     "cfg": [
+      "FLOAT",
+      {
+       "default": 8.0,
+       "min": 0.0,
+       "max": 100.0,
+       "step": 0.1,
+       "round": 0.01,
+       "tooltip": "The Classifier-Free Guidance scale balances creativity and adherence to the prompt. Higher values result in images more closely matching the prompt however too high values will negatively impact quality."
+      }
+     ],
+     "sampler_name": [
+      [
+       "euler",
+       "euler_cfg_pp",
+       "euler_ancestral",
+       "euler_ancestral_cfg_pp",
+       "heun",
+       "heunpp2",
+       "exp_heun_2_x0",
+       "exp_heun_2_x0_sde",
+       "dpm_2",
+       "dpm_2_ancestral",
+       "lms",
+       "ab3",
+       "dpm_fast",
+       "dpm_adaptive",
+       "dpmpp_2s_ancestral",
+       "dpmpp_2s_ancestral_cfg_pp",
+       "dpmpp_sde",
+       "dpmpp_sde_gpu",
+       "dpmpp_2m",
+       "dpmpp_2m_cfg_pp",
+       "dpmpp_2m_sde",
+       "dpmpp_2m_sde_gpu",
+       "dpmpp_2m_sde_heun",
+       "dpmpp_2m_sde_heun_gpu",
+       "dpmpp_3m_sde",
+       "dpmpp_3m_sde_gpu",
+       "ddpm",
+       "lcm",
+       "ipndm",
+       "ipndm_v",
+       "deis",
+       "cfgpp_ud10_ab",
+       "res_multistep",
+       "res_multistep_cfg_pp",
+       "res_multistep_ancestral",
+       "res_multistep_ancestral_cfg_pp",
+       "gradient_estimation",
+       "gradient_estimation_cfg_pp",
+       "er_sde",
+       "seeds_2",
+       "seeds_3",
+       "sa_solver",
+       "sa_solver_pece",
+       "ddim",
+       "uni_pc",
+       "uni_pc_bh2",
+       "legacy_rk",
+       "rk",
+       "rk_beta",
+       "deis_3m_ode",
+       "deis_2m_ode",
+       "deis_3m",
+       "deis_2m",
+       "res_6s_ode",
+       "res_5s_ode",
+       "res_3s_ode",
+       "res_2s_ode",
+       "res_3m_ode",
+       "res_2m_ode",
+       "res_6s",
+       "res_5s",
+       "res_3s",
+       "res_2s",
+       "res_3m",
+       "res_2m"
+      ],
+      {
+       "tooltip": "The algorithm used when sampling, this can affect the quality, speed, and style of the generated output."
+      }
+     ],
+     "scheduler": [
+      [
+       "simple",
+       "sgm_uniform",
+       "karras",
+       "exponential",
+       "ddim_uniform",
+       "beta",
+       "normal",
+       "linear_quadratic",
+       "kl_optimal",
+       "beta57",
+       "bong_tangent"
+      ],
+      {
+       "tooltip": "The scheduler controls how noise is gradually removed to form the image."
+      }
+     ],
+     "positive": [
+      "CONDITIONING",
+      {
+       "tooltip": "The conditioning describing the attributes you want to include in the image."
+      }
+     ],
+     "negative": [
+      "CONDITIONING",
+      {
+       "tooltip": "The conditioning describing the attributes you want to exclude from the image."
+      }
+     ],
+     "latent_image": [
+      "LATENT",
+      {
+       "tooltip": "The latent image to denoise."
+      }
+     ],
+     "denoise": [
+      "FLOAT",
+      {
+       "default": 1.0,
+       "min": 0.0,
+       "max": 1.0,
+       "step": 0.01,
+       "tooltip": "The amount of denoising applied, lower values will maintain the structure of the initial image allowing for image to image sampling."
+      }
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "model",
+     "seed",
+     "steps",
+     "cfg",
+     "sampler_name",
+     "scheduler",
+     "positive",
+     "negative",
+     "latent_image",
+     "denoise"
+    ]
+   },
+   "output": [
+    "LATENT"
+   ],
+   "output_name": [
+    "LATENT"
+   ],
+   "name": "KSampler",
+   "python_module": "nodes"
+  },
+  "VAEDecodeAudio": {
+   "input": {
+    "required": {
+     "samples": [
+      "LATENT",
+      {}
+     ],
+     "vae": [
+      "VAE",
+      {}
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "samples",
+     "vae"
+    ]
+   },
+   "output": [
+    "AUDIO"
+   ],
+   "output_name": [
+    "AUDIO"
+   ],
+   "name": "VAEDecodeAudio",
+   "python_module": "comfy_extras.nodes_audio"
+  },
+  "AudioAdjustVolume": {
+   "input": {
+    "required": {
+     "audio": [
+      "AUDIO",
+      {}
+     ],
+     "volume": [
+      "INT",
+      {
+       "tooltip": "Volume adjustment in decibels (dB). 0 = no change, +6 = double, -6 = half, etc",
+       "default": 1,
+       "min": -100,
+       "max": 100
+      }
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "audio",
+     "volume"
+    ]
+   },
+   "output": [
+    "AUDIO"
+   ],
+   "output_name": [
+    "AUDIO"
+   ],
+   "name": "AudioAdjustVolume",
+   "python_module": "comfy_extras.nodes_audio"
+  },
+  "PreviewAudio": {
+   "input": {
+    "required": {
+     "audio": [
+      "AUDIO",
+      {}
+     ]
+    },
+    "hidden": {
+     "prompt": [
+      "PROMPT"
+     ],
+     "extra_pnginfo": [
+      "EXTRA_PNGINFO"
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "audio"
+    ],
+    "hidden": [
+     "prompt",
+     "extra_pnginfo"
+    ]
+   },
+   "output": [
+    "AUDIO"
+   ],
+   "output_name": [
+    "audio"
+   ],
+   "name": "PreviewAudio",
+   "python_module": "comfy_extras.nodes_audio"
+  },
+  "PreviewAny": {
+   "input": {
+    "required": {
+     "source": [
+      "*",
+      {}
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "source"
+    ]
+   },
+   "output": [
+    "STRING"
+   ],
+   "output_name": [
+    "STRING"
+   ],
+   "name": "PreviewAny",
+   "python_module": "comfy_extras.nodes_preview_any"
+  }
+ }
+}

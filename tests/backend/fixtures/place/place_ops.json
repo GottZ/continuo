@@ -1,0 +1,3972 @@
+{
+ "suite": "R4-PLACE public verbs bind_place and add_alternative (both twins)",
+ "note": "A (c1) and C (c3) are takes of the legacy Video shot, B (c2) registered footage; expectations written by hand.",
+ "cases": [
+  {
+   "name": "A-B-C: B (registered footage) and C (legacy Video shot take) each get three alternatives, nothing selected",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ],
+   "expect": {
+    "slots": [
+     {
+      "id": "video-shot",
+      "name": "Video shot",
+      "shot_id": null,
+      "takes": [
+       "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "studio:cccccccccccccccccccccccccccccccc"
+      ],
+      "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     {
+      "id": "place_1",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+       "file:3333333333333333333333333333333333333333333333333333333333333333"
+      ],
+      "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     },
+     {
+      "id": "place_2",
+      "name": "c3",
+      "shot_id": null,
+      "takes": [
+       "studio:cccccccccccccccccccccccccccccccc",
+       "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2",
+       "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+      ],
+      "selected": "studio:cccccccccccccccccccccccccccccccc"
+     }
+    ],
+    "results": [
+     {
+      "op": "bind_place",
+      "place": "place_1",
+      "created": true
+     },
+     {
+      "op": "add_alternative",
+      "place": "place_1",
+      "added": true
+     },
+     {
+      "op": "add_alternative",
+      "place": "place_1",
+      "added": true
+     },
+     {
+      "op": "add_alternative",
+      "place": "place_2",
+      "added": true
+     },
+     {
+      "op": "add_alternative",
+      "place": "place_2",
+      "added": true
+     }
+    ],
+    "spots": [
+     [
+      "c1",
+      "source",
+      {
+       "kind": "take",
+       "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "slot": "video-shot"
+      }
+     ],
+     [
+      "c2",
+      "source",
+      {
+       "kind": "media",
+       "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "slot": "place_1"
+      }
+     ],
+     [
+      "c3",
+      "source",
+      {
+       "kind": "take",
+       "ref": "studio:cccccccccccccccccccccccccccccccc",
+       "slot": "place_2"
+      }
+     ],
+     [
+      "c2",
+      "source_in_frame",
+      10
+     ],
+     [
+      "c3",
+      "source_in_frame",
+      10
+     ]
+    ]
+   }
+  },
+  {
+   "name": "two places select independently through swap_take; the Video shot and A stay",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "swap_take",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+     "kind": "take",
+     "media_info": {
+      "frames": 121,
+      "width": 1280,
+      "height": 704,
+      "has_audio": true
+     },
+     "source_rate": {
+      "num": 24,
+      "den": 1
+     }
+    },
+    {
+     "op": "swap_take",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2",
+     "kind": "take",
+     "media_info": {
+      "frames": 121,
+      "width": 1280,
+      "height": 704,
+      "has_audio": true
+     },
+     "source_rate": {
+      "num": 24,
+      "den": 1
+     }
+    }
+   ],
+   "expect": {
+    "slots": [
+     {
+      "id": "video-shot",
+      "name": "Video shot",
+      "shot_id": null,
+      "takes": [
+       "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "studio:cccccccccccccccccccccccccccccccc"
+      ],
+      "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     {
+      "id": "place_1",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+       "file:3333333333333333333333333333333333333333333333333333333333333333"
+      ],
+      "selected": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+     },
+     {
+      "id": "place_2",
+      "name": "c3",
+      "shot_id": null,
+      "takes": [
+       "studio:cccccccccccccccccccccccccccccccc",
+       "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2",
+       "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+      ],
+      "selected": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+     }
+    ],
+    "spots": [
+     [
+      "c1",
+      "source",
+      {
+       "kind": "take",
+       "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "slot": "video-shot"
+      }
+     ],
+     [
+      "c2",
+      "source",
+      {
+       "kind": "take",
+       "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+       "slot": "place_1"
+      }
+     ],
+     [
+      "c3",
+      "source",
+      {
+       "kind": "take",
+       "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2",
+       "slot": "place_2"
+      }
+     ]
+    ]
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ]
+  },
+  {
+   "name": "C cannot play an alternative of B's place",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "swap_take",
+     "clip": "c3",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+     "kind": "take",
+     "media_info": {
+      "frames": 121,
+      "width": 1280,
+      "height": 704,
+      "has_audio": true
+     }
+    }
+   ],
+   "expect": {
+    "code": "not_an_alternative"
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ]
+  },
+  {
+   "name": "an alternative already there is a no-op",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+   ],
+   "expect": {
+    "identical": true,
+    "results": [
+     {
+      "op": "add_alternative",
+      "place": "place_1",
+      "added": false
+     }
+    ]
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ]
+  },
+  {
+   "name": "binding an own place again is a no-op",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "bind_place",
+     "clip": "c3"
+    }
+   ],
+   "expect": {
+    "identical": true,
+    "results": [
+     {
+      "op": "bind_place",
+      "place": "place_2",
+      "created": false
+     }
+    ]
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ]
+  },
+  {
+   "name": "the clip's own original binds it and adds nothing",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "expect": {
+    "slots": [
+     {
+      "id": "video-shot",
+      "name": "Video shot",
+      "shot_id": null,
+      "takes": [
+       "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "studio:cccccccccccccccccccccccccccccccc"
+      ],
+      "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     {
+      "id": "place_1",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    ],
+    "results": [
+     {
+      "op": "add_alternative",
+      "place": "place_1",
+      "added": false
+     }
+    ],
+    "spots": [
+     [
+      "c2",
+      "source",
+      {
+       "kind": "media",
+       "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "slot": "place_1"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "name": "a path is refused",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "C:/clips/b.mp4"
+    }
+   ],
+   "expect": {
+    "code": "unverified_ref"
+   }
+  },
+  {
+   "name": "a file URL is refused",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:///C:/clips/b.mp4"
+    }
+   ],
+   "expect": {
+    "code": "unverified_ref"
+   }
+  },
+  {
+   "name": "an upper-case digest is refused",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+    }
+   ],
+   "expect": {
+    "code": "unverified_ref"
+   }
+  },
+  {
+   "name": "a place id is refused as an alternative",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "place_1"
+    }
+   ],
+   "expect": {
+    "code": "unverified_ref"
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ]
+  },
+  {
+   "name": "a non-string ref is refused",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": 7
+    }
+   ],
+   "expect": {
+    "code": "unverified_ref"
+   }
+  },
+  {
+   "name": "the caller's kind is not an argument",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+     "kind": "take"
+    }
+   ],
+   "expect": {
+    "code": "invalid_op"
+   }
+  },
+  {
+   "name": "the caller's media_info is not an argument",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+     "media_info": {
+      "frames": 121,
+      "width": 1280,
+      "height": 704,
+      "has_audio": true
+     }
+    }
+   ],
+   "expect": {
+    "code": "invalid_op"
+   }
+  },
+  {
+   "name": "bind_place takes no ref",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "bind_place",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+   ],
+   "expect": {
+    "code": "invalid_op"
+   }
+  },
+  {
+   "name": "add_alternative needs a ref",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2"
+    }
+   ],
+   "expect": {
+    "code": "invalid_op"
+   }
+  },
+  {
+   "name": "an unknown clip is refused",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "bind_place",
+     "clip": "c9"
+    }
+   ],
+   "expect": {
+    "code": "not_found"
+   }
+  },
+  {
+   "name": "a clip whose kind does not match its ref has no place",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "take",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    }
+   ],
+   "expect": {
+    "code": "unverified_ref"
+   }
+  },
+  {
+   "name": "a locked track refuses a new place",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    }
+   ],
+   "expect": {
+    "code": "locked"
+   },
+   "locked": true
+  },
+  {
+   "name": "a locked track refuses a new alternative",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    }
+   ],
+   "expect": {
+    "code": "locked"
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ],
+   "locked": true
+  },
+  {
+   "name": "a locked track answers an existing alternative as a no-op",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    }
+   ],
+   "expect": {
+    "identical": true,
+    "results": [
+     {
+      "op": "add_alternative",
+      "place": "place_1",
+      "added": false
+     }
+    ]
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ],
+   "locked": true
+  },
+  {
+   "name": "a full place refuses one more",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24,
+     "slot": "place_1"
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "file:0000000000000000000000000000000000000000000000000000000000000001",
+      "file:0000000000000000000000000000000000000000000000000000000000000002",
+      "file:0000000000000000000000000000000000000000000000000000000000000003",
+      "file:0000000000000000000000000000000000000000000000000000000000000004",
+      "file:0000000000000000000000000000000000000000000000000000000000000005",
+      "file:0000000000000000000000000000000000000000000000000000000000000006",
+      "file:0000000000000000000000000000000000000000000000000000000000000007",
+      "file:0000000000000000000000000000000000000000000000000000000000000008",
+      "file:0000000000000000000000000000000000000000000000000000000000000009",
+      "file:000000000000000000000000000000000000000000000000000000000000000a",
+      "file:000000000000000000000000000000000000000000000000000000000000000b",
+      "file:000000000000000000000000000000000000000000000000000000000000000c",
+      "file:000000000000000000000000000000000000000000000000000000000000000d",
+      "file:000000000000000000000000000000000000000000000000000000000000000e",
+      "file:000000000000000000000000000000000000000000000000000000000000000f",
+      "file:0000000000000000000000000000000000000000000000000000000000000010",
+      "file:0000000000000000000000000000000000000000000000000000000000000011",
+      "file:0000000000000000000000000000000000000000000000000000000000000012",
+      "file:0000000000000000000000000000000000000000000000000000000000000013",
+      "file:0000000000000000000000000000000000000000000000000000000000000014",
+      "file:0000000000000000000000000000000000000000000000000000000000000015",
+      "file:0000000000000000000000000000000000000000000000000000000000000016",
+      "file:0000000000000000000000000000000000000000000000000000000000000017",
+      "file:0000000000000000000000000000000000000000000000000000000000000018",
+      "file:0000000000000000000000000000000000000000000000000000000000000019",
+      "file:000000000000000000000000000000000000000000000000000000000000001a",
+      "file:000000000000000000000000000000000000000000000000000000000000001b",
+      "file:000000000000000000000000000000000000000000000000000000000000001c",
+      "file:000000000000000000000000000000000000000000000000000000000000001d",
+      "file:000000000000000000000000000000000000000000000000000000000000001e",
+      "file:000000000000000000000000000000000000000000000000000000000000001f",
+      "file:0000000000000000000000000000000000000000000000000000000000000020",
+      "file:0000000000000000000000000000000000000000000000000000000000000021",
+      "file:0000000000000000000000000000000000000000000000000000000000000022",
+      "file:0000000000000000000000000000000000000000000000000000000000000023",
+      "file:0000000000000000000000000000000000000000000000000000000000000024",
+      "file:0000000000000000000000000000000000000000000000000000000000000025",
+      "file:0000000000000000000000000000000000000000000000000000000000000026",
+      "file:0000000000000000000000000000000000000000000000000000000000000027",
+      "file:0000000000000000000000000000000000000000000000000000000000000028",
+      "file:0000000000000000000000000000000000000000000000000000000000000029",
+      "file:000000000000000000000000000000000000000000000000000000000000002a",
+      "file:000000000000000000000000000000000000000000000000000000000000002b",
+      "file:000000000000000000000000000000000000000000000000000000000000002c",
+      "file:000000000000000000000000000000000000000000000000000000000000002d",
+      "file:000000000000000000000000000000000000000000000000000000000000002e",
+      "file:000000000000000000000000000000000000000000000000000000000000002f",
+      "file:0000000000000000000000000000000000000000000000000000000000000030",
+      "file:0000000000000000000000000000000000000000000000000000000000000031",
+      "file:0000000000000000000000000000000000000000000000000000000000000032",
+      "file:0000000000000000000000000000000000000000000000000000000000000033",
+      "file:0000000000000000000000000000000000000000000000000000000000000034",
+      "file:0000000000000000000000000000000000000000000000000000000000000035",
+      "file:0000000000000000000000000000000000000000000000000000000000000036",
+      "file:0000000000000000000000000000000000000000000000000000000000000037",
+      "file:0000000000000000000000000000000000000000000000000000000000000038",
+      "file:0000000000000000000000000000000000000000000000000000000000000039",
+      "file:000000000000000000000000000000000000000000000000000000000000003a",
+      "file:000000000000000000000000000000000000000000000000000000000000003b",
+      "file:000000000000000000000000000000000000000000000000000000000000003c",
+      "file:000000000000000000000000000000000000000000000000000000000000003d",
+      "file:000000000000000000000000000000000000000000000000000000000000003e",
+      "file:000000000000000000000000000000000000000000000000000000000000003f",
+      "file:0000000000000000000000000000000000000000000000000000000000000040",
+      "file:0000000000000000000000000000000000000000000000000000000000000041",
+      "file:0000000000000000000000000000000000000000000000000000000000000042",
+      "file:0000000000000000000000000000000000000000000000000000000000000043",
+      "file:0000000000000000000000000000000000000000000000000000000000000044",
+      "file:0000000000000000000000000000000000000000000000000000000000000045",
+      "file:0000000000000000000000000000000000000000000000000000000000000046",
+      "file:0000000000000000000000000000000000000000000000000000000000000047",
+      "file:0000000000000000000000000000000000000000000000000000000000000048",
+      "file:0000000000000000000000000000000000000000000000000000000000000049",
+      "file:000000000000000000000000000000000000000000000000000000000000004a",
+      "file:000000000000000000000000000000000000000000000000000000000000004b",
+      "file:000000000000000000000000000000000000000000000000000000000000004c",
+      "file:000000000000000000000000000000000000000000000000000000000000004d",
+      "file:000000000000000000000000000000000000000000000000000000000000004e",
+      "file:000000000000000000000000000000000000000000000000000000000000004f",
+      "file:0000000000000000000000000000000000000000000000000000000000000050",
+      "file:0000000000000000000000000000000000000000000000000000000000000051",
+      "file:0000000000000000000000000000000000000000000000000000000000000052",
+      "file:0000000000000000000000000000000000000000000000000000000000000053",
+      "file:0000000000000000000000000000000000000000000000000000000000000054",
+      "file:0000000000000000000000000000000000000000000000000000000000000055",
+      "file:0000000000000000000000000000000000000000000000000000000000000056",
+      "file:0000000000000000000000000000000000000000000000000000000000000057",
+      "file:0000000000000000000000000000000000000000000000000000000000000058",
+      "file:0000000000000000000000000000000000000000000000000000000000000059",
+      "file:000000000000000000000000000000000000000000000000000000000000005a",
+      "file:000000000000000000000000000000000000000000000000000000000000005b",
+      "file:000000000000000000000000000000000000000000000000000000000000005c",
+      "file:000000000000000000000000000000000000000000000000000000000000005d",
+      "file:000000000000000000000000000000000000000000000000000000000000005e",
+      "file:000000000000000000000000000000000000000000000000000000000000005f",
+      "file:0000000000000000000000000000000000000000000000000000000000000060",
+      "file:0000000000000000000000000000000000000000000000000000000000000061",
+      "file:0000000000000000000000000000000000000000000000000000000000000062",
+      "file:0000000000000000000000000000000000000000000000000000000000000063",
+      "file:0000000000000000000000000000000000000000000000000000000000000064",
+      "file:0000000000000000000000000000000000000000000000000000000000000065",
+      "file:0000000000000000000000000000000000000000000000000000000000000066",
+      "file:0000000000000000000000000000000000000000000000000000000000000067",
+      "file:0000000000000000000000000000000000000000000000000000000000000068",
+      "file:0000000000000000000000000000000000000000000000000000000000000069",
+      "file:000000000000000000000000000000000000000000000000000000000000006a",
+      "file:000000000000000000000000000000000000000000000000000000000000006b",
+      "file:000000000000000000000000000000000000000000000000000000000000006c",
+      "file:000000000000000000000000000000000000000000000000000000000000006d",
+      "file:000000000000000000000000000000000000000000000000000000000000006e",
+      "file:000000000000000000000000000000000000000000000000000000000000006f",
+      "file:0000000000000000000000000000000000000000000000000000000000000070",
+      "file:0000000000000000000000000000000000000000000000000000000000000071",
+      "file:0000000000000000000000000000000000000000000000000000000000000072",
+      "file:0000000000000000000000000000000000000000000000000000000000000073",
+      "file:0000000000000000000000000000000000000000000000000000000000000074",
+      "file:0000000000000000000000000000000000000000000000000000000000000075",
+      "file:0000000000000000000000000000000000000000000000000000000000000076",
+      "file:0000000000000000000000000000000000000000000000000000000000000077",
+      "file:0000000000000000000000000000000000000000000000000000000000000078",
+      "file:0000000000000000000000000000000000000000000000000000000000000079",
+      "file:000000000000000000000000000000000000000000000000000000000000007a",
+      "file:000000000000000000000000000000000000000000000000000000000000007b",
+      "file:000000000000000000000000000000000000000000000000000000000000007c",
+      "file:000000000000000000000000000000000000000000000000000000000000007d",
+      "file:000000000000000000000000000000000000000000000000000000000000007e",
+      "file:000000000000000000000000000000000000000000000000000000000000007f",
+      "file:0000000000000000000000000000000000000000000000000000000000000080",
+      "file:0000000000000000000000000000000000000000000000000000000000000081",
+      "file:0000000000000000000000000000000000000000000000000000000000000082",
+      "file:0000000000000000000000000000000000000000000000000000000000000083",
+      "file:0000000000000000000000000000000000000000000000000000000000000084",
+      "file:0000000000000000000000000000000000000000000000000000000000000085",
+      "file:0000000000000000000000000000000000000000000000000000000000000086",
+      "file:0000000000000000000000000000000000000000000000000000000000000087",
+      "file:0000000000000000000000000000000000000000000000000000000000000088",
+      "file:0000000000000000000000000000000000000000000000000000000000000089",
+      "file:000000000000000000000000000000000000000000000000000000000000008a",
+      "file:000000000000000000000000000000000000000000000000000000000000008b",
+      "file:000000000000000000000000000000000000000000000000000000000000008c",
+      "file:000000000000000000000000000000000000000000000000000000000000008d",
+      "file:000000000000000000000000000000000000000000000000000000000000008e",
+      "file:000000000000000000000000000000000000000000000000000000000000008f",
+      "file:0000000000000000000000000000000000000000000000000000000000000090",
+      "file:0000000000000000000000000000000000000000000000000000000000000091",
+      "file:0000000000000000000000000000000000000000000000000000000000000092",
+      "file:0000000000000000000000000000000000000000000000000000000000000093",
+      "file:0000000000000000000000000000000000000000000000000000000000000094",
+      "file:0000000000000000000000000000000000000000000000000000000000000095",
+      "file:0000000000000000000000000000000000000000000000000000000000000096",
+      "file:0000000000000000000000000000000000000000000000000000000000000097",
+      "file:0000000000000000000000000000000000000000000000000000000000000098",
+      "file:0000000000000000000000000000000000000000000000000000000000000099",
+      "file:000000000000000000000000000000000000000000000000000000000000009a",
+      "file:000000000000000000000000000000000000000000000000000000000000009b",
+      "file:000000000000000000000000000000000000000000000000000000000000009c",
+      "file:000000000000000000000000000000000000000000000000000000000000009d",
+      "file:000000000000000000000000000000000000000000000000000000000000009e",
+      "file:000000000000000000000000000000000000000000000000000000000000009f",
+      "file:00000000000000000000000000000000000000000000000000000000000000a0",
+      "file:00000000000000000000000000000000000000000000000000000000000000a1",
+      "file:00000000000000000000000000000000000000000000000000000000000000a2",
+      "file:00000000000000000000000000000000000000000000000000000000000000a3",
+      "file:00000000000000000000000000000000000000000000000000000000000000a4",
+      "file:00000000000000000000000000000000000000000000000000000000000000a5",
+      "file:00000000000000000000000000000000000000000000000000000000000000a6",
+      "file:00000000000000000000000000000000000000000000000000000000000000a7",
+      "file:00000000000000000000000000000000000000000000000000000000000000a8",
+      "file:00000000000000000000000000000000000000000000000000000000000000a9",
+      "file:00000000000000000000000000000000000000000000000000000000000000aa",
+      "file:00000000000000000000000000000000000000000000000000000000000000ab",
+      "file:00000000000000000000000000000000000000000000000000000000000000ac",
+      "file:00000000000000000000000000000000000000000000000000000000000000ad",
+      "file:00000000000000000000000000000000000000000000000000000000000000ae",
+      "file:00000000000000000000000000000000000000000000000000000000000000af",
+      "file:00000000000000000000000000000000000000000000000000000000000000b0",
+      "file:00000000000000000000000000000000000000000000000000000000000000b1",
+      "file:00000000000000000000000000000000000000000000000000000000000000b2",
+      "file:00000000000000000000000000000000000000000000000000000000000000b3",
+      "file:00000000000000000000000000000000000000000000000000000000000000b4",
+      "file:00000000000000000000000000000000000000000000000000000000000000b5",
+      "file:00000000000000000000000000000000000000000000000000000000000000b6",
+      "file:00000000000000000000000000000000000000000000000000000000000000b7",
+      "file:00000000000000000000000000000000000000000000000000000000000000b8",
+      "file:00000000000000000000000000000000000000000000000000000000000000b9",
+      "file:00000000000000000000000000000000000000000000000000000000000000ba",
+      "file:00000000000000000000000000000000000000000000000000000000000000bb",
+      "file:00000000000000000000000000000000000000000000000000000000000000bc",
+      "file:00000000000000000000000000000000000000000000000000000000000000bd",
+      "file:00000000000000000000000000000000000000000000000000000000000000be",
+      "file:00000000000000000000000000000000000000000000000000000000000000bf",
+      "file:00000000000000000000000000000000000000000000000000000000000000c0",
+      "file:00000000000000000000000000000000000000000000000000000000000000c1",
+      "file:00000000000000000000000000000000000000000000000000000000000000c2",
+      "file:00000000000000000000000000000000000000000000000000000000000000c3",
+      "file:00000000000000000000000000000000000000000000000000000000000000c4",
+      "file:00000000000000000000000000000000000000000000000000000000000000c5",
+      "file:00000000000000000000000000000000000000000000000000000000000000c6",
+      "file:00000000000000000000000000000000000000000000000000000000000000c7"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+   ],
+   "expect": {
+    "code": "too_many_alternatives"
+   }
+  },
+  {
+   "name": "a full place answers a stored alternative as a no-op",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24,
+     "slot": "place_1"
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "file:0000000000000000000000000000000000000000000000000000000000000001",
+      "file:0000000000000000000000000000000000000000000000000000000000000002",
+      "file:0000000000000000000000000000000000000000000000000000000000000003",
+      "file:0000000000000000000000000000000000000000000000000000000000000004",
+      "file:0000000000000000000000000000000000000000000000000000000000000005",
+      "file:0000000000000000000000000000000000000000000000000000000000000006",
+      "file:0000000000000000000000000000000000000000000000000000000000000007",
+      "file:0000000000000000000000000000000000000000000000000000000000000008",
+      "file:0000000000000000000000000000000000000000000000000000000000000009",
+      "file:000000000000000000000000000000000000000000000000000000000000000a",
+      "file:000000000000000000000000000000000000000000000000000000000000000b",
+      "file:000000000000000000000000000000000000000000000000000000000000000c",
+      "file:000000000000000000000000000000000000000000000000000000000000000d",
+      "file:000000000000000000000000000000000000000000000000000000000000000e",
+      "file:000000000000000000000000000000000000000000000000000000000000000f",
+      "file:0000000000000000000000000000000000000000000000000000000000000010",
+      "file:0000000000000000000000000000000000000000000000000000000000000011",
+      "file:0000000000000000000000000000000000000000000000000000000000000012",
+      "file:0000000000000000000000000000000000000000000000000000000000000013",
+      "file:0000000000000000000000000000000000000000000000000000000000000014",
+      "file:0000000000000000000000000000000000000000000000000000000000000015",
+      "file:0000000000000000000000000000000000000000000000000000000000000016",
+      "file:0000000000000000000000000000000000000000000000000000000000000017",
+      "file:0000000000000000000000000000000000000000000000000000000000000018",
+      "file:0000000000000000000000000000000000000000000000000000000000000019",
+      "file:000000000000000000000000000000000000000000000000000000000000001a",
+      "file:000000000000000000000000000000000000000000000000000000000000001b",
+      "file:000000000000000000000000000000000000000000000000000000000000001c",
+      "file:000000000000000000000000000000000000000000000000000000000000001d",
+      "file:000000000000000000000000000000000000000000000000000000000000001e",
+      "file:000000000000000000000000000000000000000000000000000000000000001f",
+      "file:0000000000000000000000000000000000000000000000000000000000000020",
+      "file:0000000000000000000000000000000000000000000000000000000000000021",
+      "file:0000000000000000000000000000000000000000000000000000000000000022",
+      "file:0000000000000000000000000000000000000000000000000000000000000023",
+      "file:0000000000000000000000000000000000000000000000000000000000000024",
+      "file:0000000000000000000000000000000000000000000000000000000000000025",
+      "file:0000000000000000000000000000000000000000000000000000000000000026",
+      "file:0000000000000000000000000000000000000000000000000000000000000027",
+      "file:0000000000000000000000000000000000000000000000000000000000000028",
+      "file:0000000000000000000000000000000000000000000000000000000000000029",
+      "file:000000000000000000000000000000000000000000000000000000000000002a",
+      "file:000000000000000000000000000000000000000000000000000000000000002b",
+      "file:000000000000000000000000000000000000000000000000000000000000002c",
+      "file:000000000000000000000000000000000000000000000000000000000000002d",
+      "file:000000000000000000000000000000000000000000000000000000000000002e",
+      "file:000000000000000000000000000000000000000000000000000000000000002f",
+      "file:0000000000000000000000000000000000000000000000000000000000000030",
+      "file:0000000000000000000000000000000000000000000000000000000000000031",
+      "file:0000000000000000000000000000000000000000000000000000000000000032",
+      "file:0000000000000000000000000000000000000000000000000000000000000033",
+      "file:0000000000000000000000000000000000000000000000000000000000000034",
+      "file:0000000000000000000000000000000000000000000000000000000000000035",
+      "file:0000000000000000000000000000000000000000000000000000000000000036",
+      "file:0000000000000000000000000000000000000000000000000000000000000037",
+      "file:0000000000000000000000000000000000000000000000000000000000000038",
+      "file:0000000000000000000000000000000000000000000000000000000000000039",
+      "file:000000000000000000000000000000000000000000000000000000000000003a",
+      "file:000000000000000000000000000000000000000000000000000000000000003b",
+      "file:000000000000000000000000000000000000000000000000000000000000003c",
+      "file:000000000000000000000000000000000000000000000000000000000000003d",
+      "file:000000000000000000000000000000000000000000000000000000000000003e",
+      "file:000000000000000000000000000000000000000000000000000000000000003f",
+      "file:0000000000000000000000000000000000000000000000000000000000000040",
+      "file:0000000000000000000000000000000000000000000000000000000000000041",
+      "file:0000000000000000000000000000000000000000000000000000000000000042",
+      "file:0000000000000000000000000000000000000000000000000000000000000043",
+      "file:0000000000000000000000000000000000000000000000000000000000000044",
+      "file:0000000000000000000000000000000000000000000000000000000000000045",
+      "file:0000000000000000000000000000000000000000000000000000000000000046",
+      "file:0000000000000000000000000000000000000000000000000000000000000047",
+      "file:0000000000000000000000000000000000000000000000000000000000000048",
+      "file:0000000000000000000000000000000000000000000000000000000000000049",
+      "file:000000000000000000000000000000000000000000000000000000000000004a",
+      "file:000000000000000000000000000000000000000000000000000000000000004b",
+      "file:000000000000000000000000000000000000000000000000000000000000004c",
+      "file:000000000000000000000000000000000000000000000000000000000000004d",
+      "file:000000000000000000000000000000000000000000000000000000000000004e",
+      "file:000000000000000000000000000000000000000000000000000000000000004f",
+      "file:0000000000000000000000000000000000000000000000000000000000000050",
+      "file:0000000000000000000000000000000000000000000000000000000000000051",
+      "file:0000000000000000000000000000000000000000000000000000000000000052",
+      "file:0000000000000000000000000000000000000000000000000000000000000053",
+      "file:0000000000000000000000000000000000000000000000000000000000000054",
+      "file:0000000000000000000000000000000000000000000000000000000000000055",
+      "file:0000000000000000000000000000000000000000000000000000000000000056",
+      "file:0000000000000000000000000000000000000000000000000000000000000057",
+      "file:0000000000000000000000000000000000000000000000000000000000000058",
+      "file:0000000000000000000000000000000000000000000000000000000000000059",
+      "file:000000000000000000000000000000000000000000000000000000000000005a",
+      "file:000000000000000000000000000000000000000000000000000000000000005b",
+      "file:000000000000000000000000000000000000000000000000000000000000005c",
+      "file:000000000000000000000000000000000000000000000000000000000000005d",
+      "file:000000000000000000000000000000000000000000000000000000000000005e",
+      "file:000000000000000000000000000000000000000000000000000000000000005f",
+      "file:0000000000000000000000000000000000000000000000000000000000000060",
+      "file:0000000000000000000000000000000000000000000000000000000000000061",
+      "file:0000000000000000000000000000000000000000000000000000000000000062",
+      "file:0000000000000000000000000000000000000000000000000000000000000063",
+      "file:0000000000000000000000000000000000000000000000000000000000000064",
+      "file:0000000000000000000000000000000000000000000000000000000000000065",
+      "file:0000000000000000000000000000000000000000000000000000000000000066",
+      "file:0000000000000000000000000000000000000000000000000000000000000067",
+      "file:0000000000000000000000000000000000000000000000000000000000000068",
+      "file:0000000000000000000000000000000000000000000000000000000000000069",
+      "file:000000000000000000000000000000000000000000000000000000000000006a",
+      "file:000000000000000000000000000000000000000000000000000000000000006b",
+      "file:000000000000000000000000000000000000000000000000000000000000006c",
+      "file:000000000000000000000000000000000000000000000000000000000000006d",
+      "file:000000000000000000000000000000000000000000000000000000000000006e",
+      "file:000000000000000000000000000000000000000000000000000000000000006f",
+      "file:0000000000000000000000000000000000000000000000000000000000000070",
+      "file:0000000000000000000000000000000000000000000000000000000000000071",
+      "file:0000000000000000000000000000000000000000000000000000000000000072",
+      "file:0000000000000000000000000000000000000000000000000000000000000073",
+      "file:0000000000000000000000000000000000000000000000000000000000000074",
+      "file:0000000000000000000000000000000000000000000000000000000000000075",
+      "file:0000000000000000000000000000000000000000000000000000000000000076",
+      "file:0000000000000000000000000000000000000000000000000000000000000077",
+      "file:0000000000000000000000000000000000000000000000000000000000000078",
+      "file:0000000000000000000000000000000000000000000000000000000000000079",
+      "file:000000000000000000000000000000000000000000000000000000000000007a",
+      "file:000000000000000000000000000000000000000000000000000000000000007b",
+      "file:000000000000000000000000000000000000000000000000000000000000007c",
+      "file:000000000000000000000000000000000000000000000000000000000000007d",
+      "file:000000000000000000000000000000000000000000000000000000000000007e",
+      "file:000000000000000000000000000000000000000000000000000000000000007f",
+      "file:0000000000000000000000000000000000000000000000000000000000000080",
+      "file:0000000000000000000000000000000000000000000000000000000000000081",
+      "file:0000000000000000000000000000000000000000000000000000000000000082",
+      "file:0000000000000000000000000000000000000000000000000000000000000083",
+      "file:0000000000000000000000000000000000000000000000000000000000000084",
+      "file:0000000000000000000000000000000000000000000000000000000000000085",
+      "file:0000000000000000000000000000000000000000000000000000000000000086",
+      "file:0000000000000000000000000000000000000000000000000000000000000087",
+      "file:0000000000000000000000000000000000000000000000000000000000000088",
+      "file:0000000000000000000000000000000000000000000000000000000000000089",
+      "file:000000000000000000000000000000000000000000000000000000000000008a",
+      "file:000000000000000000000000000000000000000000000000000000000000008b",
+      "file:000000000000000000000000000000000000000000000000000000000000008c",
+      "file:000000000000000000000000000000000000000000000000000000000000008d",
+      "file:000000000000000000000000000000000000000000000000000000000000008e",
+      "file:000000000000000000000000000000000000000000000000000000000000008f",
+      "file:0000000000000000000000000000000000000000000000000000000000000090",
+      "file:0000000000000000000000000000000000000000000000000000000000000091",
+      "file:0000000000000000000000000000000000000000000000000000000000000092",
+      "file:0000000000000000000000000000000000000000000000000000000000000093",
+      "file:0000000000000000000000000000000000000000000000000000000000000094",
+      "file:0000000000000000000000000000000000000000000000000000000000000095",
+      "file:0000000000000000000000000000000000000000000000000000000000000096",
+      "file:0000000000000000000000000000000000000000000000000000000000000097",
+      "file:0000000000000000000000000000000000000000000000000000000000000098",
+      "file:0000000000000000000000000000000000000000000000000000000000000099",
+      "file:000000000000000000000000000000000000000000000000000000000000009a",
+      "file:000000000000000000000000000000000000000000000000000000000000009b",
+      "file:000000000000000000000000000000000000000000000000000000000000009c",
+      "file:000000000000000000000000000000000000000000000000000000000000009d",
+      "file:000000000000000000000000000000000000000000000000000000000000009e",
+      "file:000000000000000000000000000000000000000000000000000000000000009f",
+      "file:00000000000000000000000000000000000000000000000000000000000000a0",
+      "file:00000000000000000000000000000000000000000000000000000000000000a1",
+      "file:00000000000000000000000000000000000000000000000000000000000000a2",
+      "file:00000000000000000000000000000000000000000000000000000000000000a3",
+      "file:00000000000000000000000000000000000000000000000000000000000000a4",
+      "file:00000000000000000000000000000000000000000000000000000000000000a5",
+      "file:00000000000000000000000000000000000000000000000000000000000000a6",
+      "file:00000000000000000000000000000000000000000000000000000000000000a7",
+      "file:00000000000000000000000000000000000000000000000000000000000000a8",
+      "file:00000000000000000000000000000000000000000000000000000000000000a9",
+      "file:00000000000000000000000000000000000000000000000000000000000000aa",
+      "file:00000000000000000000000000000000000000000000000000000000000000ab",
+      "file:00000000000000000000000000000000000000000000000000000000000000ac",
+      "file:00000000000000000000000000000000000000000000000000000000000000ad",
+      "file:00000000000000000000000000000000000000000000000000000000000000ae",
+      "file:00000000000000000000000000000000000000000000000000000000000000af",
+      "file:00000000000000000000000000000000000000000000000000000000000000b0",
+      "file:00000000000000000000000000000000000000000000000000000000000000b1",
+      "file:00000000000000000000000000000000000000000000000000000000000000b2",
+      "file:00000000000000000000000000000000000000000000000000000000000000b3",
+      "file:00000000000000000000000000000000000000000000000000000000000000b4",
+      "file:00000000000000000000000000000000000000000000000000000000000000b5",
+      "file:00000000000000000000000000000000000000000000000000000000000000b6",
+      "file:00000000000000000000000000000000000000000000000000000000000000b7",
+      "file:00000000000000000000000000000000000000000000000000000000000000b8",
+      "file:00000000000000000000000000000000000000000000000000000000000000b9",
+      "file:00000000000000000000000000000000000000000000000000000000000000ba",
+      "file:00000000000000000000000000000000000000000000000000000000000000bb",
+      "file:00000000000000000000000000000000000000000000000000000000000000bc",
+      "file:00000000000000000000000000000000000000000000000000000000000000bd",
+      "file:00000000000000000000000000000000000000000000000000000000000000be",
+      "file:00000000000000000000000000000000000000000000000000000000000000bf",
+      "file:00000000000000000000000000000000000000000000000000000000000000c0",
+      "file:00000000000000000000000000000000000000000000000000000000000000c1",
+      "file:00000000000000000000000000000000000000000000000000000000000000c2",
+      "file:00000000000000000000000000000000000000000000000000000000000000c3",
+      "file:00000000000000000000000000000000000000000000000000000000000000c4",
+      "file:00000000000000000000000000000000000000000000000000000000000000c5",
+      "file:00000000000000000000000000000000000000000000000000000000000000c6",
+      "file:00000000000000000000000000000000000000000000000000000000000000c7"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:00000000000000000000000000000000000000000000000000000000000000c7"
+    }
+   ],
+   "expect": {
+    "identical": true,
+    "results": [
+     {
+      "op": "add_alternative",
+      "place": "place_1",
+      "added": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a split shares the place; adding to the right part gives it its own copy",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c4",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+   ],
+   "expect": {
+    "slots": [
+     {
+      "id": "video-shot",
+      "name": "Video shot",
+      "shot_id": null,
+      "takes": [
+       "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "studio:cccccccccccccccccccccccccccccccc"
+      ],
+      "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     {
+      "id": "place_1",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     },
+     {
+      "id": "place_2",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+      ],
+      "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    ],
+    "results": [
+     {
+      "op": "add_alternative",
+      "place": "place_2",
+      "added": true
+     }
+    ],
+    "spots": [
+     [
+      "c2",
+      "source.slot",
+      "place_1"
+     ],
+     [
+      "c4",
+      "source.slot",
+      "place_2"
+     ]
+    ]
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "split",
+     "at_frame": 72
+    }
+   ]
+  },
+  {
+   "name": "a split shares the place; binding the left part forks it",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    }
+   ],
+   "expect": {
+    "slots": [
+     {
+      "id": "video-shot",
+      "name": "Video shot",
+      "shot_id": null,
+      "takes": [
+       "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "studio:cccccccccccccccccccccccccccccccc"
+      ],
+      "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     {
+      "id": "place_1",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     },
+     {
+      "id": "place_2",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    ],
+    "results": [
+     {
+      "op": "bind_place",
+      "place": "place_2",
+      "created": true,
+      "forked_from": "place_1"
+     }
+    ],
+    "spots": [
+     [
+      "c2",
+      "source.slot",
+      "place_2"
+     ],
+     [
+      "c4",
+      "source.slot",
+      "place_1"
+     ]
+    ]
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "split",
+     "at_frame": 72
+    }
+   ]
+  },
+  {
+   "name": "put_slot still cannot write a place",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "put_slot",
+     "slot": {
+      "id": "place_1",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "C:/x.mp4"
+      ],
+      "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    }
+   ],
+   "expect": {
+    "code": "place_reserved"
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ]
+  },
+  {
+   "name": "a new clip cannot join a place it is not an alternative of",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "append",
+     "clip": {
+      "source": {
+       "kind": "media",
+       "ref": "file:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+       "slot": "place_1"
+      },
+      "media_info": {
+       "frames": 121,
+       "width": 1280,
+       "height": 704,
+       "has_audio": true
+      },
+      "duration_frames": 24
+     }
+    }
+   ],
+   "expect": {
+    "code": "not_an_alternative"
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ]
+  },
+  {
+   "name": "a new clip cannot name a place that does not exist",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "append",
+     "clip": {
+      "source": {
+       "kind": "media",
+       "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "slot": "place_9"
+      },
+      "media_info": {
+       "frames": 121,
+       "width": 1280,
+       "height": 704,
+       "has_audio": true
+      },
+      "duration_frames": 24
+     }
+    }
+   ],
+   "expect": {
+    "code": "invalid_timeline"
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ]
+  },
+  {
+   "name": "a swap on a place refuses a kind that is not the ref's",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "swap_take",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333",
+     "kind": "take",
+     "media_info": {
+      "frames": 121,
+      "width": 1280,
+      "height": 704,
+      "has_audio": true
+     },
+     "source_rate": {
+      "num": 24,
+      "den": 1
+     }
+    }
+   ],
+   "expect": {
+    "code": "unverified_ref"
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ]
+  },
+  {
+   "name": "a swap on a place without kind takes the ref's kind",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "swap_take",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+     "media_info": {
+      "frames": 121,
+      "width": 1280,
+      "height": 704,
+      "has_audio": true
+     },
+     "source_rate": {
+      "num": 24,
+      "den": 1
+     }
+    }
+   ],
+   "expect": {
+    "spots": [
+     [
+      "c2",
+      "source",
+      {
+       "kind": "take",
+       "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+       "slot": "place_1"
+      }
+     ]
+    ]
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c3",
+     "ref": "imgjob_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+    }
+   ]
+  },
+  {
+   "name": "a place id the history held is not issued again",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    }
+   ],
+   "expect": {
+    "slots": [
+     {
+      "id": "video-shot",
+      "name": "Video shot",
+      "shot_id": null,
+      "takes": [
+       "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "studio:cccccccccccccccccccccccccccccccc"
+      ],
+      "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     {
+      "id": "place_3",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    ],
+    "results": [
+     {
+      "op": "bind_place",
+      "place": "place_3",
+      "created": true
+     }
+    ]
+   },
+   "reserved": [
+    "place_1",
+    "place_2"
+   ]
+  },
+  {
+   "name": "a fork skips reserved ids too",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "add_alternative",
+     "clip": "c4",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+   ],
+   "expect": {
+    "slots": [
+     {
+      "id": "video-shot",
+      "name": "Video shot",
+      "shot_id": null,
+      "takes": [
+       "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "studio:cccccccccccccccccccccccccccccccc"
+      ],
+      "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     {
+      "id": "place_1",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     },
+     {
+      "id": "place_6",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+      ],
+      "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    ],
+    "results": [
+     {
+      "op": "add_alternative",
+      "place": "place_6",
+      "added": true
+     }
+    ]
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "split",
+     "at_frame": 72
+    }
+   ],
+   "reserved": [
+    "place_5"
+   ]
+  },
+  {
+   "name": "a swap fork skips reserved ids",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "ops": [
+    {
+     "op": "swap_take",
+     "clip": "c4",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+     "kind": "take",
+     "media_info": {
+      "frames": 121,
+      "width": 1280,
+      "height": 704,
+      "has_audio": true
+     },
+     "source_rate": {
+      "num": 24,
+      "den": 1
+     }
+    }
+   ],
+   "expect": {
+    "slots": [
+     {
+      "id": "video-shot",
+      "name": "Video shot",
+      "shot_id": null,
+      "takes": [
+       "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "studio:cccccccccccccccccccccccccccccccc"
+      ],
+      "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     {
+      "id": "place_1",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+       "file:3333333333333333333333333333333333333333333333333333333333333333"
+      ],
+      "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     },
+     {
+      "id": "place_8",
+      "name": "c2",
+      "shot_id": null,
+      "takes": [
+       "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+       "file:3333333333333333333333333333333333333333333333333333333333333333"
+      ],
+      "selected": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+     }
+    ],
+    "spots": [
+     [
+      "c4",
+      "source.slot",
+      "place_8"
+     ],
+     [
+      "c2",
+      "source.slot",
+      "place_1"
+     ]
+    ]
+   },
+   "before": [
+    {
+     "op": "bind_place",
+     "clip": "c2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    },
+    {
+     "op": "add_alternative",
+     "clip": "c2",
+     "ref": "file:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+     "op": "split",
+     "at_frame": 72
+    }
+   ],
+   "reserved": [
+    "place_7",
+    "place_2"
+   ]
+  }
+ ],
+ "documents": [
+  {
+   "name": "a place listing a path is refused",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24,
+     "slot": "place_1"
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "C:/clips/x.mp4"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "code": "unverified_ref"
+  },
+  {
+   "name": "a place listing an upper-case digest is refused",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24,
+     "slot": "place_1"
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "file:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "code": "unverified_ref"
+  },
+  {
+   "name": "a clip on a place it is not an alternative of is refused",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24,
+     "slot": "place_1"
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+     ],
+     "selected": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+   ],
+   "code": "not_an_alternative"
+  },
+  {
+   "name": "a clip naming a missing place is refused",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24,
+     "slot": "place_7"
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "code": "invalid_timeline"
+  },
+  {
+   "name": "a place clip whose kind is not its ref's is refused",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "take",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24,
+     "slot": "place_1"
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "code": "unverified_ref"
+  },
+  {
+   "name": "a place listing an alternative twice is refused",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24,
+     "slot": "place_1"
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "code": "invalid_timeline"
+  },
+  {
+   "name": "a bound clip with verified alternatives is valid",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24,
+     "slot": "place_1"
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "file:3333333333333333333333333333333333333333333333333333333333333333"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "code": null
+  },
+  {
+   "name": "a place no clip names any more is valid (Undo needs it)",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "file:3333333333333333333333333333333333333333333333333333333333333333"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "code": null
+  },
+  {
+   "name": "a place two clips share (split, copy) is valid",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24,
+     "slot": "place_1"
+    },
+    {
+     "id": "c3",
+     "ref": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+     "kind": "take",
+     "slot": "place_1",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "file:3333333333333333333333333333333333333333333333333333333333333333"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "code": null
+  },
+  {
+   "name": "a legacy slot keeps whatever it lists (unchanged)",
+   "clips": [
+    {
+     "id": "c1",
+     "ref": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c2",
+     "ref": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "kind": "media",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    },
+    {
+     "id": "c3",
+     "ref": "studio:cccccccccccccccccccccccccccccccc",
+     "kind": "take",
+     "slot": "video-shot",
+     "frames": 121,
+     "in": 10,
+     "dur": 48,
+     "rate": 24
+    }
+   ],
+   "slots": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc",
+      "C:/clips/old.mp4"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "code": null
+  }
+ ],
+ "originals": [
+  {
+   "name": "dropping a place's original is refused",
+   "before": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "file:3333333333333333333333333333333333333333333333333333333333333333"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "after": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "file:3333333333333333333333333333333333333333333333333333333333333333"
+     ],
+     "selected": "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+   ],
+   "code": "place_original"
+  },
+  {
+   "name": "reordering a place's original away is refused",
+   "before": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "file:3333333333333333333333333333333333333333333333333333333333333333"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "after": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "file:3333333333333333333333333333333333333333333333333333333333333333"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "code": "place_original"
+  },
+  {
+   "name": "adding and selecting keep the original",
+   "before": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "file:3333333333333333333333333333333333333333333333333333333333333333"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "after": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "file:3333333333333333333333333333333333333333333333333333333333333333",
+      "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+     ],
+     "selected": "studio:c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+    }
+   ],
+   "code": null
+  },
+  {
+   "name": "a place that goes away is no change of its original",
+   "before": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "file:3333333333333333333333333333333333333333333333333333333333333333"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "after": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "code": null
+  },
+  {
+   "name": "a new place has any original",
+   "before": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "after": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "place_1",
+     "name": "c2",
+     "shot_id": null,
+     "takes": [
+      "studio:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+     ],
+     "selected": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ],
+   "code": null
+  },
+  {
+   "name": "a legacy slot may change its first take",
+   "before": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "studio:cccccccccccccccccccccccccccccccc"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "after": [
+    {
+     "id": "video-shot",
+     "name": "Video shot",
+     "shot_id": null,
+     "takes": [
+      "studio:cccccccccccccccccccccccccccccccc",
+      "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     "selected": "studio:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "code": null
+  }
+ ]
+}

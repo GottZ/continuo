@@ -716,7 +716,7 @@ function FilmSuiteImageModule({ visible, onOpenLarge, onOpenMedia, onOpenJobs, o
             jsxs(GenerateButton, { type: 'button', className: 'fw-btn fw-btn-primary fw-btn-lg fw-generate', 'data-testid': 'fim-generate', disabled: !canGenerate, disabledReason: !canGenerate ? `Generate · ${generateWhy || 'No prompt'}` : undefined, title: running && !generateWhy ? `Queue another run (${IS_MAC ? '⌘↵' : 'Ctrl+Enter'})` : generateTitle, 'aria-describedby': generateWhy ? 'fim-generate-why' : undefined, onClick: event => { if (event && event.detail > 1) return; submitGeneration() }, children: [
               // B7/D5: plain Generate, its shortcut lives in the tooltip.
               jsx('span', { children: busy ? 'Starting…' : 'Generate' }, 'l'),
-              queued ? jsx('span', { className: 'fw-kbd fim-queued', 'data-testid': 'fim-queued', children: `${queued} queued` }, 'q') : null
+              queued ? jsx('span', { className: 'fw-kbd fim-queued', 'data-testid': 'fim-queued', children: `${queued} waiting` }, 'q') : null
             ] }, 'g'),
             w.imageTarget.descriptor ? jsx(TargetBatchPicker, { target: w.imageTarget }, 'batch')
               : batchSpec && batchSpec.max > 1 ? jsx('div', { className: 'fw-box-n-sel fim-batch-n', 'data-testid': 'fim-batch-n', title: `Pictures per Generate (${batchSpec.min}–${batchSpec.max})`, children: jsx('select', { className: 'fw-select', 'aria-label': 'Pictures', value: String(w.runSize.batch), onChange: e => w.setRunSize({ batch: Number(e.target.value) }), children: Array.from({ length: batchSpec.max - batchSpec.min + 1 }, (_, i) => batchSpec.min + i).map(n => jsx('option', { value: String(n), children: `× ${n}` }, n)) }) }, 'batch') : null

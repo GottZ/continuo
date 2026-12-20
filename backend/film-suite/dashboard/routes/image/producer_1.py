@@ -155,7 +155,7 @@ async def image_producer_keep(request: ImageProducerKeepRequest) -> dict[str, An
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
         try:
-            job = jobs.get_job(request.image_producer_job_id)
+            job = await asyncio.to_thread(_image_job_in_scope, jobs, states, request.image_producer_job_id)
         except Exception as exc:  # noqa: BLE001 - finite ledger boundary
             # Same rule as the status route: only an unknown id is a 404.
             if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
@@ -280,10 +280,10 @@ async def image_producer_contexts(request: ImageProducerContextsRequest) -> dict
         for context in states.enumerate_contexts():
             works: list[dict[str, Any]] = []
             for work in (context.get("state") or {}).get("works") or ():
-                revisions = [
+                revisions = await asyncio.to_thread(lambda: [
                     _image_revision_summary(revision, jobs)
                     for revision in (work.get("saved_revisions") or ())
-                ]
+                ])
                 works.append({
                     "work_id": work["work_id"],
                     "title": work.get("name"),
@@ -376,7 +376,9 @@ async def image_producer_submit(request: ImageProducerSubmitRequest) -> dict[str
                     request.prompt, member_spec["seed"], request.width, request.height, basis, attach_policy,
                     render_spec=member_spec,
                 )
-                member_job = await coordinator.submit(key, member_snapshot, client_request_id=key)
+                if (sent := await _place_image_send(request, coordinator, key, member_snapshot, requested_spec))[0] is None:
+                    return sent[1]
+                member_job, place_answer = sent
                 _image_preview_watch(member_job)
                 members.append((member_spec, member_job))
             job = members[0][1]; _job_runs_note([m[1]["image_producer_job_id"] for m in members]); _bridge_job_note(request.bridge_action_id, job["image_producer_job_id"], owner_scope=request.owner_scope, kind="submit", operation_id=request.operation_id)  # w45-s1 item 6 (MED-108); w45-s20: bound grant, before the caller's note
@@ -390,11 +392,8 @@ async def image_producer_submit(request: ImageProducerSubmitRequest) -> dict[str
                 request.prompt, request.seed, request.width, request.height, basis, attach_policy,
                 render_spec=requested_spec,
             )
-            job = await coordinator.submit(
-                request.operation_id,
-                snapshot,
-                client_request_id=request.operation_id,
-            )
+            if (sent := await _place_image_send(request, coordinator, request.operation_id, snapshot))[0] is None: return sent[1]  # noqa: E701 - the 800-line cap
+            job, place_answer = sent
             _image_preview_watch(job); _bridge_job_note(request.bridge_action_id, job["image_producer_job_id"], owner_scope=request.owner_scope, kind="submit", operation_id=request.operation_id)  # w45-s7 HER-101; w45-s20: bound grant, before the caller's note
             _announce_image_jobs([(job["image_producer_job_id"], None, job.get("state"))], request.owner_scope)
         result_names = _image_result_names_reserve(request.owner_scope, [m[1]["image_producer_job_id"] for m in members] if members is not None else [job["image_producer_job_id"]])  # lane p6-name
@@ -435,6 +434,7 @@ async def image_producer_submit(request: ImageProducerSubmitRequest) -> dict[str
                     for member_spec, member_job in members
                 ],
             }
+        result.update({"place": place_answer} if place_answer is not None else {})
         return result
     except studio_core.ProjectError as exc:
         return _project_error_response(exc)
@@ -471,7 +471,7 @@ async def image_producer_picture(request: ImageProducerPictureRequest) -> Any:
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
         try:
-            job = jobs.get_job(request.image_producer_job_id)
+            job = await asyncio.to_thread(_image_job_in_scope, jobs, states, request.image_producer_job_id)
         except Exception as exc:  # noqa: BLE001 - narrowed below
             if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
                 raise
@@ -602,7 +602,7 @@ async def image_producer_stage_opening_frame(request: ImageProducerStageOpeningF
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
         try:
-            job = jobs.get_job(request.image_producer_job_id)
+            job = await asyncio.to_thread(_image_job_in_scope, jobs, states, request.image_producer_job_id)
         except Exception as exc:  # noqa: BLE001 - narrowed below
             if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
                 raise
@@ -655,7 +655,7 @@ async def image_producer_cancel(request: ImageProducerCancelRequest) -> Any:
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
         try:
-            job = jobs.get_job(request.image_producer_job_id)
+            job = await asyncio.to_thread(_image_job_in_scope, jobs, states, request.image_producer_job_id)
         except Exception as exc:  # noqa: BLE001 - narrowed below
             if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
                 raise
@@ -706,7 +706,7 @@ async def image_producer_status(request: ImageProducerStatusRequest) -> dict[str
             handoff = _image_operations_handoff(root, request.owner_scope)
             jobs = handoff.producer_jobs()
             try:
-                job = jobs.get_job(request.image_producer_job_id)
+                job = await asyncio.to_thread(_image_job_in_scope, jobs, handoff.image_states(), request.image_producer_job_id)
             except Exception as exc:  # noqa: BLE001 - narrowed below
                 # The ledger signals an unknown id with its own error type; a
                 # KeyError only appears in tests with a mapping-like store.
@@ -758,7 +758,7 @@ async def image_producer_status(request: ImageProducerStatusRequest) -> dict[str
             except Exception as exc:  # noqa: BLE001 - reported, never raised
                 picture_issue = str(getattr(exc, "code", "") or "collect-failed")
                 _ready_collect_record(request.image_producer_job_id, exc)
-                job = handoff.producer_jobs().get_job(request.image_producer_job_id)
+                job = await asyncio.to_thread(handoff.producer_jobs().get_job, request.image_producer_job_id)
             else:
                 _ready_collect_record(request.image_producer_job_id, None)
         _announce_image_jobs([(job["image_producer_job_id"], state_before, job.get("state"))], request.owner_scope)
@@ -779,7 +779,7 @@ async def image_producer_status(request: ImageProducerStatusRequest) -> dict[str
         for optional in ("failure_reason", "quarantine_reason"):
             if job.get(optional) is not None:
                 result[optional] = job[optional]
-        result.update({"shot_id": _image_job_shot(job["image_producer_job_id"])} if _image_job_shot(job["image_producer_job_id"]) else {})
+        result.update(_image_status_links(job["image_producer_job_id"], request.owner_scope))  # Video shot, place job
         if job["state"] == "published":
             result["picture"] = "available"
             await _image_steps_persist(job)

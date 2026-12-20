@@ -49,7 +49,7 @@ module.exports = PL => async () => {
     await PL.install('full', { before: [INJECT, FAKE] })
     await page.evaluate(map => { window.__tlMap = map }, SAMPLE_CUT.map)
     await page.evaluate(state => { window.__tl = { calls: [], revision: 1, state, sources: [], kept: {}, applied: [], resolve: { ['file:' + '1'.repeat(64)]: { media_info: { frames: 144, width: 1280, height: 720, has_audio: false }, source_rate: { num: 24, den: 1 } } } } }, state)
-    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 1110 }) }, PROJECT)
+    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, subtitleBinding: () => 'a'.repeat(64), contextEpoch: 1110 }) }, PROJECT)
     await page.waitForSelector(TL + '[data-testid="tl"][data-state="ready"], ' + TL + '[data-testid="tl"][data-state="empty"]', { timeout: 8000 }) // w20-song: an empty cut is "empty" (W20C-3)
     await page.waitForFunction(s => { const f = document.querySelector(s + '[data-testid="tl-frame"]'); return f && f.__timelineEngine && f.__timelineEngine.model }, TL, { timeout: 5000 }).catch(() => {})
   }

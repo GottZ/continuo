@@ -25,6 +25,19 @@ MAINT = ("Maint", "101+maint@users.noreply.github.com")
 OUTSIDER = ("Outsider", "4242+outsider@users.noreply.github.com")
 
 
+def test_release_check_rejects_packaged_bundle_with_from_label(tmp_path):
+    package = tmp_path / "package"
+    package.mkdir()
+    bundle = package / "desktop" / "plugin.js"
+    bundle.parent.mkdir()
+    bundle.write_text('const label = "Pass 2 from"; const other = "blocked";', encoding="utf-8")
+    result = subprocess.run([sys.executable, str(SCRIPT), "--only", "package-import", "--package-tree", str(package),
+                             "--offline"], capture_output=True, text=True, encoding="utf-8")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "FAIL package-import:" in result.stdout, result.stdout + result.stderr
+    assert "RESULT FAIL" in result.stdout
+
+
 @pytest.fixture(scope="module")
 def rc():
     name = "film_suite_release_check_test"
@@ -179,6 +192,9 @@ from pathlib import Path
 name = Path(sys.argv[1]).name
 answers = {
     "clean": ["from x", "jobs 7 bad 0"],
+    "duplicate": ["BAD plugin a error", "BAD plugin a error", "jobs 7 bad 2"],
+    "anonymous": ["BAD plugin ? error", "jobs 7 bad 1"],
+    "missing": ["jobs 7 bad 1"],
     "broken": ["BAD film-suite job_a ContractError unrecognized-capability-or-graph",
                "BAD film-suite job_b ContractError unrecognized-capability-or-graph", "jobs 7 bad 2"],
     "pkg": ["BAD film-suite job_p KeyError 'gpt-image-2-edit-v1'", "jobs 7 bad 1"],
@@ -195,6 +211,9 @@ def test_the_ledger_probe_answer_decides(rc, tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     run = rc.LedgerProbe(probe=probe, home=home, python=Path(sys.executable), cwd=tmp_path)
+    for name in ("duplicate", "anonymous", "missing"):
+        result = rc.check_ledger_package(run, tmp_path / name, tmp_path / name)
+        assert result.state == "FAIL", (name, result)
     clean = rc.check_ledger_source(run, tmp_path / "clean")
     assert clean.state == "OK" and "jobs 7 bad 0" in clean.text, clean
     broken = rc.check_ledger_source(run, tmp_path / "broken")
@@ -318,3 +337,81 @@ def test_the_pins_are_read_from_the_contracts_of_this_tree(rc):
     krea = pins["krea2-turbo-t2i-create"]
     assert len(krea["current"]) == 2 and all(len(x) == 64 for x in krea["current"])
     assert krea["earlier"], krea  # the pin it had before 1.2.3 is recorded
+
+
+# A comment the release adds must give the reason, never a working label; the lines below are planted on purpose.
+_CARRIED = "# lane w12-old: a note that already stood in the public release\n"
+_CLEAN = {
+    "backend/film-suite/old.py": "def f():\n    " + _CARRIED.strip() + "\n    return 1\n",
+    "backend/film-suite/new.py": ('"""Reads test_r4_place and $R4_COST_OUT, Hermes 2026.8429 on ComfyUI 0.48.0 (CUT-129)."""\n'
+                                 "# Drag the picture onto card 1.2; the artist decided; the music lane stays locked.\n"
+                                 '# until 2026-10-18 the prompt read otherwise; the Media column shows "Oct 18".\n'
+                                 "X = 1\n"),
+    "desktop/film-suite/src/a.js": "// the schema review compares the live shape\nexport const A = 1\n",
+}
+
+
+def _comment_run(repo: Path, base: str, package: Path) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(SCRIPT), "--only", "comment-labels", "--repo", str(repo), "--base", base,
+                           "--package-tree", str(package), "--offline"], capture_output=True, text=True, encoding="utf-8")
+
+
+def _package(tmp_path: Path, files: dict[str, str]) -> Path:
+    package = tmp_path / "package"
+    for relative, text in files.items():
+        (package / relative).parent.mkdir(parents=True, exist_ok=True)
+        (package / relative).write_text(text, encoding="utf-8")
+    return package
+
+
+def test_a_clean_release_passes_the_comment_rule(repo, tmp_path):
+    tool = '"""A tool the package ships from scripts/ (lane w6-song)."""\n'
+    base = commit(repo, "public", {"backend/film-suite/old.py": _CLEAN["backend/film-suite/old.py"], "scripts/tool.py": tool})
+    commit(repo, "release", _CLEAN)
+    package = _package(tmp_path, {"dashboard/new.py": _CLEAN["backend/film-suite/new.py"],
+                                  "old.py": _CLEAN["backend/film-suite/old.py"], "scripts/tool.py": tool})
+    result = _comment_run(repo, base, package)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "OK comment-labels:" in result.stdout and "3 line(s) carried" in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize("planted, kind", [
+    ("# Lane r4-schema: judged against the pin\n", "lane"),
+    ("# rc130/combo: the seed goes there too\n", "branch"),
+    ("# R4/08: a swap keeps its time\n", "release-lane"),
+    ("# as deleg_7f3a found\n", "delegation"),
+    ("# card 05 asks for no write on read\n", "card"),
+    ("# second review C3: off the loop\n", "review"),
+    ("# owner ruling: reads never write\n", "person"),
+    ("# the maintainer said so\n", "person"),
+    ("# noted 2026-12-18\n", "date"),
+    ("# noted 18 December 2026\n", "date"),
+])
+def test_a_planted_comment_stops_the_release_run_and_names_its_line(repo, tmp_path, planted, kind):
+    base = commit(repo, "public", {"backend/film-suite/old.py": _CLEAN["backend/film-suite/old.py"]})
+    commit(repo, "release", {**_CLEAN, "backend/film-suite/new.py": "X = 1\n" + planted})
+    result = _comment_run(repo, base, _package(tmp_path, {"old.py": _CLEAN["backend/film-suite/old.py"]}))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "FAIL comment-labels: 1 comment line(s)" in result.stdout, result.stdout
+    assert f"backend/film-suite/new.py:2: {kind} " in result.stdout, result.stdout
+    assert "RESULT FAIL" in result.stdout
+
+
+def test_the_built_package_is_read_too_the_bundle_and_its_css_included(repo, tmp_path):
+    base = commit(repo, "public", {"backend/film-suite/old.py": _CLEAN["backend/film-suite/old.py"]})
+    commit(repo, "release", _CLEAN)
+    bundle = ("// desktop/film-suite/src/page/css.js\nvar css = `\n/* Lane winctl: the bar makes room */\n.a{}`;\n"
+              "// node_modules/some-package@1.0.0/index.js\n// lane w99-x: third-party text is not read\n")
+    package = _package(tmp_path, {"desktop/plugin.js": bundle, "dashboard/b.py": "# review round 2 Q1: no scan\nY = 2\n"})
+    result = _comment_run(repo, base, package)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "package:desktop/plugin.js:3: lane 'Lane winctl'" in result.stdout, result.stdout
+    assert "package:dashboard/b.py:1: review " in result.stdout, result.stdout
+    assert "w99-x" not in result.stdout, result.stdout
+
+
+def test_the_comment_rule_needs_a_range_and_a_package(repo):
+    base = git(repo, "rev-parse", "HEAD")
+    answer = subprocess.run([sys.executable, str(SCRIPT), "--only", "comment-labels", "--repo", str(repo), "--base", base,
+                             "--offline"], capture_output=True, text=True, encoding="utf-8")
+    assert answer.returncode == 1 and "FAIL comment-labels: no built package" in answer.stdout, answer.stdout

@@ -297,7 +297,7 @@ async def media_feed(request: MediaFeedRequest) -> dict[str, Any]:
         view = _media_view(items, request)
     except ValueError:
         return _media_feed_error(400, "media_cursor_invalid", "That page marker is not valid for this view.")
-    bin_counts = _media_bin_counts(items, request)
+    bin_counts = _media_bin_counts(items, request, await asyncio.to_thread(_media_bin_jobs, request))  # ledgers off the loop
     return {"schema": _MEDIA_FEED_SCHEMA, "owner_scope": request.owner_scope, "sources": sources, **view, "bin_counts": bin_counts,
             "marks": marks_state, "window_limited": limited}
 

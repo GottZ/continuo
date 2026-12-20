@@ -113,7 +113,7 @@ def op_delete_timeline(state, args, ctx):
     """Delete one cut (Media's Delete, Resolve's Media Pool Delete Timeline). Never the last cut (``last_cut``),
     never a cut another cut places (``cut_in_use``: Resolve leaves black holes; we keep the film whole). When it was
     the active cut, the next cut in the list (else the previous) becomes active."""
-    from . import ops
+    from . import ops_core as ops
     ops._args(args, ("id",))
     ident = args["id"]
     cuts = by_id(state)

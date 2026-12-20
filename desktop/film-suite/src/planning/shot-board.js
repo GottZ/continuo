@@ -12,6 +12,7 @@ import { FilmSuiteThumb } from "../media/feed/normalize-media-item.js";
 import { FwIcon } from "../shared/ui/icons.js";
 import { durText, shotCodes } from "./shot-vocab.js";
 import { primaryPicture, shotOf } from "./shot-plan-store.js";
+import { MarksWarning } from "./plan-sync.js";
 
 const CARD_DRAG = 'application/x-fpl-shot'
 const PICTURE_DRAG = 'application/x-fsh-bin'
@@ -71,7 +72,8 @@ function ShotCard({ shot, plan, items, ownerScope, fallback, selected, onSelect,
 function ShotBoard({ data, plan, items, ownerScope, fallback, selected, onSelect, onDropPicture, onMove, onAddShot, hidden, line = false }) {
   const scenes = boardScenes(data, plan)
   // w20-plan2 A1: while the Hermes line shows it overlays the top of the centre: the board starts below it.
-  return jsx('div', { className: cn('fpl-board', line && 'has-line'), hidden, 'data-testid': 'plan-board', 'aria-label': 'Board', children: scenes.map(scene => {
+  // While the Media shot marks cannot be read the Board says so above the scenes.
+  return jsxs('div', { className: cn('fpl-board', line && 'has-line'), hidden, 'data-testid': 'plan-board', 'aria-label': 'Board', children: [jsx(MarksWarning, { plan }, 'marks'), ...scenes.map(scene => {
     const total = scene.shots.reduce((sum, s) => sum + (Number(shotOf(plan, s.id).details.dur) || 0), 0)
     const move = (from, to) => { const ids = scene.shots.map(s => s.id); if (!ids.includes(from)) return; const rest = ids.filter(id => id !== from); rest.splice(rest.indexOf(to), 0, from); onMove(scene.sid, rest) }
     return jsxs('section', { className: 'fpl-scene', 'data-testid': 'plan-scene', 'data-scene': scene.sid, children: [
@@ -91,7 +93,7 @@ function ShotBoard({ data, plan, items, ownerScope, fallback, selected, onSelect
         ] }, 'add')
       ] }, 'g')
     ] }, scene.sid)
-  }) })
+  })] })
 }
 
 export { CARD_DRAG, PICTURE_DRAG, ShotBoard, boardScenes }

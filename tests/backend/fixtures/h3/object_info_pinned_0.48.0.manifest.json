@@ -1,0 +1,634 @@
+{
+ "schema": "continuo.object-info-fixture/1",
+ "fixture": "object_info_pinned_0.48.0.json",
+ "recorded_at": "2026-12-17T11:54",
+ "how": "GET /system_stats, GET /object_info/<class> for every class of every pinned workflow graph and manifest required_classes (plus ResolutionSelector, BasicScheduler, KSamplerSelect); nothing queued. Raw answers are kept outside the repository; this file records their sizes and sha256. Combo lists of user files are cut to the file names the pinned workflows use (same rule as object_info_pinned_0.41.0.json); every other byte of each class answer is the parsed answer re-serialized with sort_keys and indent 1.",
+ "trimmed_inputs": [
+  "CLIPLoader.clip_name",
+  "CheckpointLoaderSimple.ckpt_name",
+  "Drama3CodecLoader.codec_name",
+  "Drama3Loader.model_name",
+  "H3LoadMCtx.clip",
+  "LoadAudio.audio",
+  "LoadImage.image",
+  "LoadVideo.file",
+  "LoraLoaderBypassModelOnly.lora_name",
+  "LoraLoaderModelOnly.lora_name",
+  "MelBandRoFormerModelLoader.model_name",
+  "MinimaxH3LatentUpscaler3D.model_name",
+  "ModelPatchLoader.name",
+  "UNETLoader.unet_name",
+  "VAELoader.vae_name"
+ ],
+ "comfyui": {
+  "version": "0.48.0",
+  "commit": "35415aed11de69d5aee991790e29648e3dabfacd",
+  "commit_date": "2026-12-11T14:36:45-05:00",
+  "remote": "https://github.com/Comfy-Org/ComfyUI"
+ },
+ "runtime": {
+  "comfyui_version": "0.48.0",
+  "required_frontend_version": "1.61.17",
+  "installed_templates_version": "0.11.134",
+  "required_templates_version": "0.11.134"
+ },
+ "comfy_package_versions": [
+  {
+   "name": "comfyui-frontend-package",
+   "installed": "1.61.17",
+   "required": "1.61.17"
+  },
+  {
+   "name": "comfyui-workflow-templates",
+   "installed": "0.11.134",
+   "required": "0.11.134"
+  },
+  {
+   "name": "comfyui-embedded-docs",
+   "installed": "0.5.19",
+   "required": "0.5.19"
+  },
+  {
+   "name": "comfy-aimdo",
+   "installed": "0.6.2",
+   "required": "0.6.2"
+  },
+  {
+   "name": "comfy-kitchen",
+   "installed": "0.2.43",
+   "required": "0.2.43"
+  }
+ ],
+ "system_stats_raw": {
+  "bytes": 1175,
+  "sha256": "e2ce9f691aadee35e50d23f64c9660b53dd3965aa9afdc71c12b157eeb5e2577"
+ },
+ "custom_node_packages": {
+  "ComfyUI-Drama3": {
+   "commit": "d74b74f3fb5501efdce9cbd296193f7699ae2be7",
+   "commit_date": "2026-10-20T20:07:54+02:00",
+   "remote": "https://github.com/PedroMarinhoDev/ComfyUI-Drama3",
+   "classes": [
+    "Drama3CodecLoader",
+    "Drama3Decode",
+    "Drama3EncodeVoice",
+    "Drama3Generate",
+    "Drama3Loader"
+   ]
+  },
+  "ComfyUI-MAINodes": {
+   "commit": "f4868b4a08e8a504ce86db54a17961d399ffa2bc",
+   "commit_date": "2026-08-29T14:09:34Z",
+   "remote": "https://github.com/matlowai/ComfyUI-MAINodes.git",
+   "classes": [
+    "H3V2VInit"
+   ]
+  },
+  "ComfyUI-MelBandRoFormer": {
+   "commit": "92c86854e6654f4aacc97484471af95c98ea16d4",
+   "commit_date": "2026-01-31T00:11:12+02:00",
+   "remote": "https://github.com/kijai/ComfyUI-MelBandRoFormer",
+   "classes": [
+    "MelBandRoFormerModelLoader",
+    "MelBandRoFormerSampler"
+   ]
+  },
+  "ComfyUI-NKD-Klein-Tools": {
+   "commit": "a9cc507b097dcff8891a594c4eac2d54dd6ccc1a",
+   "commit_date": "2026-10-20T18:51:47+02:00",
+   "remote": "https://github.com/Nekodificador/ComfyUI-NKD-Klein-Tools",
+   "classes": [
+    "NKDKleinPostsampling",
+    "NKDKleinPresampling"
+   ]
+  },
+  "ComfyUI-OmniVoice-TTS": {
+   "commit": "3fe8e42a6d4a03628471aa1ba8506657e2e96dea",
+   "commit_date": "2026-06-11T09:41:05+01:00",
+   "remote": "https://github.com/Saganaki22/ComfyUI-OmniVoice-TTS",
+   "classes": [
+    "OmniVoiceVoiceCloneTTS",
+    "OmniVoiceVoiceDesignTTS"
+   ]
+  },
+  "Comfyui_Minimax_h3_latent_Upscaler": {
+   "commit": "40316cf008b2fd8663263270669eb4da23f89d2c",
+   "commit_date": "2026-09-17T17:55:32+08:00",
+   "remote": "https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler.git",
+   "classes": [
+    "MinimaxH3LatentUpscaler3D"
+   ]
+  },
+  "audio-separation-nodes-comfyui": {
+   "commit": "bb42b2d210c0335986ed922cbe8231b10f0ffabb",
+   "commit_date": "2026-04-13T14:26:12-07:00",
+   "remote": "https://github.com/christian-byrne/audio-separation-nodes-comfyui.git",
+   "classes": [
+    "AudioSeparation"
+   ]
+  },
+  "comfyui-kjnodes": {
+   "commit": "17195fcfa8a05f601b766a0f09c9733284f47416",
+   "commit_date": "2026-10-15T18:40:20+03:00",
+   "remote": "https://github.com/kijai/ComfyUI-KJNodes",
+   "classes": [
+    "INTConstant"
+   ]
+  },
+  "comfyui-krea2edit": {
+   "commit": "13ef60f20828949becada815d3cbc371eb5ccaab",
+   "commit_date": "2026-10-16T18:36:29+02:00",
+   "remote": "https://github.com/lbouaraba/comfyui-krea2edit",
+   "classes": [
+    "Krea2EditGroundedEncode",
+    "Krea2EditModelPatch"
+   ]
+  },
+  "comfyui-obvpm-timeline": {
+   "commit": "03a4b83f46c39fa07f7a002c6d85fe00004a29f2",
+   "commit_date": "2026-10-15T23:00:02+07:00",
+   "remote": "https://github.com/chanon/comfyui-obvpm-timeline",
+   "classes": [
+    "H3LoadMCtx",
+    "H3MCtxApplyPins",
+    "H3MCtxPinSpec",
+    "H3TrimAndSaveVideoWithMCtx"
+   ]
+  },
+  "comfyui-vst-chain": {
+   "commit": "d646fed9c58a979bffe89d066618b3be19474d40",
+   "commit_date": "2026-12-08T22:39:06-07:00",
+   "remote": "https://github.com/awknode/comfyui-vst-chain.git",
+   "classes": [
+    "VSTChain"
+   ]
+  },
+  "plaguekind-nodes": {
+   "commit": null,
+   "commit_date": null,
+   "remote": null,
+   "classes": [
+    "H3AdaLNLoRAFix"
+   ]
+  }
+ },
+ "custom_node_packages_note": "plaguekind-nodes has no git repository of its own (commit null).",
+ "classes": {
+  "AceMusicFlashGenerateABC": {
+   "bytes": 3117,
+   "sha256": "e9e141008213f54ce1a6f8cceb95879e11572618493ec073f709a8de2780a25c"
+  },
+  "AudioAdjustVolume": {
+   "bytes": 899,
+   "sha256": "f222b6e9a3752ae6fa71b4b84b894584174da80e4a5f2a552beecf91d0507ea9"
+  },
+  "AudioSeparation": {
+   "bytes": 1477,
+   "sha256": "260e59c4e27969159ac1e538d8621e9a3388fb21dfd50af67f4a66746ff63e24"
+  },
+  "BasicGuider": {
+   "bytes": 692,
+   "sha256": "d00a7a7a0abe36f38ec619df048508a52832fd30d5b8573999ba57d4c790977e"
+  },
+  "BasicScheduler": {
+   "bytes": 1012,
+   "sha256": "5480071a817ea84173ec800d6399c2e4296cd8ea7e5d15daa32704d4e88b1f22"
+  },
+  "BatchImagesNode": {
+   "bytes": 844,
+   "sha256": "f4f19863125437197beaf7ba1975f3bbd18118e430bd0b65981e9b851c955e5a"
+  },
+  "CFGGuider": {
+   "bytes": 821,
+   "sha256": "91989fee9e878a7f2ec51546846943b610fca30a5a61616e16d92882814b159f"
+  },
+  "CFGOverride": {
+   "bytes": 1075,
+   "sha256": "c05791095b0a22c36264f38521fb84ce04546b4a76d4ecd5534c394a88daa640"
+  },
+  "CLIPLoader": {
+   "bytes": 2668,
+   "sha256": "a178ea8b1db216d71fbf719bf6de8c470a29bad99cbc2a2fa7fe318c626a9aa8"
+  },
+  "CLIPTextEncode": {
+   "bytes": 972,
+   "sha256": "f008006a8884c423f71b0a12bfea4347ea3295234c791279adf0966401a7033e"
+  },
+  "CheckpointLoaderSimple": {
+   "bytes": 1298,
+   "sha256": "c9832831b7119dbfab369fd6712242eb68ce57ba858c929b3766f8ba17cb7181"
+  },
+  "ComfyMathExpression": {
+   "bytes": 1090,
+   "sha256": "4fa029221ea3dcd1520c59128ed6b5a622324f5934d2a7c1bd60c6849288340a"
+  },
+  "ComfySwitchNode": {
+   "bytes": 974,
+   "sha256": "f3868ed6fbe5e2ecf0c6327150e35ac3b05e86eaa08dd1cde79f1918d240c004"
+  },
+  "ConditioningStableAudio": {
+   "bytes": 967,
+   "sha256": "4a0ed09d1ac68ee2955e603811902c7ad038241ff4431866b7183bbb226157a4"
+  },
+  "ConditioningZeroOut": {
+   "bytes": 523,
+   "sha256": "a95db346a784aca307ad8f4dd0a4980f10953be6a9a276ce3d6ef3538dc537e0"
+  },
+  "CreateVideo": {
+   "bytes": 1976,
+   "sha256": "efb9bfd3f1c087a1c95d3b28c4d6f3c6ad0adfdf9a732559cbce7cc82ade1c12"
+  },
+  "DisableNoise": {
+   "bytes": 607,
+   "sha256": "c4af609d0b9225a57deb7d2be589ce0e6500c1bba5beda646d50c452609ae5f5"
+  },
+  "Drama3CodecLoader": {
+   "bytes": 1538,
+   "sha256": "575218cae5e83eab2ca19e378aee5aea9690639aedd289b8b90d1caddbd4aa30"
+  },
+  "Drama3Decode": {
+   "bytes": 1091,
+   "sha256": "ddc5154b397edb9dde1b1675cff920429909cf4e9a26417c8915434905a6e3f2"
+  },
+  "Drama3EncodeVoice": {
+   "bytes": 1173,
+   "sha256": "8a1f9bf3b33de8e5362c1442195d3a0e88d581f795fb7f24561d2076b577e0df"
+  },
+  "Drama3Generate": {
+   "bytes": 2954,
+   "sha256": "0c35a69cdae0548c373fda3898603c2171525efdb3032f49bebc3a96765ff072"
+  },
+  "Drama3Loader": {
+   "bytes": 3900,
+   "sha256": "49fff713811de3766c335e7097cad1cfbf4669f3f92bcb91a40ad989379af43f"
+  },
+  "DualModelGuider": {
+   "bytes": 1209,
+   "sha256": "b001a04cb93d1fd9f36bc7d66559ce3be55a3f9b457e2cee48c065abe2e560f9"
+  },
+  "EmptyAceMusicFlashLatentAudio": {
+   "bytes": 811,
+   "sha256": "d0c4781c3fe05b1b46d768c8e2de74d412740e300e6f024cc215306c665e8139"
+  },
+  "EmptyFlux2LatentImage": {
+   "bytes": 861,
+   "sha256": "cca2a7f68872e9e3080140f4fff7bdf5a087a26d74d56d01acf3a8105cfe1769"
+  },
+  "EmptyLatentAudio": {
+   "bytes": 829,
+   "sha256": "f1b9e306a2b3eefa825f66f619cb40e946b3bf6cef2b83d628bd9db6fcdd63a4"
+  },
+  "EmptyLatentImage": {
+   "bytes": 1009,
+   "sha256": "e8881470ae9bae1cdf2ee7a18ff45ff787c0af27d4c8d0b2f6bd9f00930e034d"
+  },
+  "EmptySD3LatentImage": {
+   "bytes": 851,
+   "sha256": "f52a7c285e238338a4ea1b856f3de4363dc77894e2dbbe1026c86f7891034e2f"
+  },
+  "EmptyYuE2LatentAudio": {
+   "bytes": 790,
+   "sha256": "37d02fe6e50eb3d94741a7b306ef508e1514bc10fa1b8fc57159b6bedf695991"
+  },
+  "Flux2Scheduler": {
+   "bytes": 827,
+   "sha256": "cc0f9f067a2da5558ff9060fe8649de5f0b5e300940ec55873e3b74851e4bfc0"
+  },
+  "FluxKVCache": {
+   "bytes": 769,
+   "sha256": "0fa83fb62f592f86f110db727cadade7a78268c0cad33bae289c59f1bd94d3f2"
+  },
+  "FrameInterpolate": {
+   "bytes": 860,
+   "sha256": "b93ed0223aeaa3b27d6dea80f4a41b330ce1c753afc431ba77cf60efebbdfc71"
+  },
+  "FrameInterpolationModelLoader": {
+   "bytes": 886,
+   "sha256": "26ad9832c6f450b4474c7ca9e95052bfe9ad6664c053959b24fa8cf7d37ae0c5"
+  },
+  "GetImageSize": {
+   "bytes": 835,
+   "sha256": "56b0a8910bb378b462922af475666acb55d7c138b5b5f3c035d35328bb2fb266"
+  },
+  "GetVideoComponents": {
+   "bytes": 941,
+   "sha256": "d772fc592cba66592d9d91efaafec191fa26e60a2feec7f254b375b4d9d415f7"
+  },
+  "H3AdaLNLoRAFix": {
+   "bytes": 1378,
+   "sha256": "ce94a2c0fc1ef8a11f8161ce4ae179a3309876ef806c58de8ccfc346813f27b3"
+  },
+  "H3LoadMCtx": {
+   "bytes": 15903,
+   "sha256": "2e8027c1154a69c6a5f76108d577def1591c9d2195a027e8808ee83484216f4a"
+  },
+  "H3MCtxApplyPins": {
+   "bytes": 3800,
+   "sha256": "9e244dcb908cccc667507ef710964e975e9807dcafa8f6e1d4bd5bef5859e738"
+  },
+  "H3MCtxPinSpec": {
+   "bytes": 4877,
+   "sha256": "bd2ff9bedfaf2102161aee09d7d4bf4fd9628b16032eb1c68d5bf6d8d9408aad"
+  },
+  "H3TrimAndSaveVideoWithMCtx": {
+   "bytes": 4040,
+   "sha256": "f740c39360c25bbf07f11a43cac988c9bb872a7f578609a986f17eb9b3c656e6"
+  },
+  "H3V2VInit": {
+   "bytes": 7732,
+   "sha256": "dd43ff4ef0fbd58b8cfe4ed946357b9b9dee9630d195824d6da5c23e0c1369a1"
+  },
+  "INTConstant": {
+   "bytes": 523,
+   "sha256": "3c6ac64caba70732c2a7d6e05561447738a7bde7dab75089f2f9045888e4acf1"
+  },
+  "Ideogram4Scheduler": {
+   "bytes": 1435,
+   "sha256": "adf304df9bd2256eff047f91f49b42e20dcc084c9796dea0781feeb1517016ef"
+  },
+  "ImageFromBatch": {
+   "bytes": 831,
+   "sha256": "fc573cac0dedeaf7010647bcfd055c7f1a8fb9d0395d8de7a96a47c0f3ed87a7"
+  },
+  "ImageScale": {
+   "bytes": 838,
+   "sha256": "c784f9e531f4949fc263984a11a0d0b650894dbd4fefaa0f31ec1d35f63a0fe4"
+  },
+  "ImageScaleToTotalPixels": {
+   "bytes": 1014,
+   "sha256": "88a6518b19fe6b8128c8a55c1bc1041f4477d53803141bce6d8ceea612544895"
+  },
+  "KSampler": {
+   "bytes": 3270,
+   "sha256": "8ba334212870186c1161c8025f74efeeddbd1feb44905f7676ab165da90c7ed2"
+  },
+  "KSamplerAdvanced": {
+   "bytes": 2395,
+   "sha256": "da1f283969c80157bfe5a82a340fd513d71c4fbe5861e70f58749be4326bee34"
+  },
+  "KSamplerSelect": {
+   "bytes": 1647,
+   "sha256": "40c0341b4104bc9b98beccac716717312be9c89e9c56e5597c416ccf89a13359"
+  },
+  "Krea2EditGroundedEncode": {
+   "bytes": 1244,
+   "sha256": "01cc351e6514b711017690be6667257e0b6a6b41280654f7abeb133b98a3fdc5"
+  },
+  "Krea2EditModelPatch": {
+   "bytes": 3779,
+   "sha256": "13b3bbba1d7f8c864e9bc35c8c697ae5668bf63f3037bd39bf1541f85c06d060"
+  },
+  "LTXVConcatAVLatent": {
+   "bytes": 806,
+   "sha256": "02f1fd04d9f2f426147a02dc606d20512d3bcecd7f0ba1e6fc0a3970fdc97ebe"
+  },
+  "LTXVSeparateAVLatent": {
+   "bytes": 796,
+   "sha256": "4b07c21af46a4ad4baff0ac5357d1f5b6bd6e5707978ec22d11dd82a8496543a"
+  },
+  "LoadAudio": {
+   "bytes": 11815,
+   "sha256": "291eaf9035d946ed0e7c20487895f2e05c32fbb00044599fce457a1ad256ae3e"
+  },
+  "LoadImage": {
+   "bytes": 20418,
+   "sha256": "fdebb5978f668ee4f3eb926e0a10cef288c9461d0bf8a1b499672321ab059df1"
+  },
+  "LoadVideo": {
+   "bytes": 11093,
+   "sha256": "3e4ae261b76b4c7473a0abddbd7d00a81faf76e24aa054c30b7653b130a761bb"
+  },
+  "LoraLoaderBypassModelOnly": {
+   "bytes": 6163,
+   "sha256": "fa84a2eacf86bbfa25760b261c0b3aca1ada5fda67fb1fbad6b080b0c2be237d"
+  },
+  "LoraLoaderModelOnly": {
+   "bytes": 6170,
+   "sha256": "664f412fd8a8677413b2ee537584ae8ce781e941b6f7a513180038226e427033"
+  },
+  "ManualSigmas": {
+   "bytes": 708,
+   "sha256": "112990df819a698839dba56359ca7fc077b16ce92183643cad1d95733fe3aedf"
+  },
+  "MelBandRoFormerModelLoader": {
+   "bytes": 2344,
+   "sha256": "212b51308673dafaeeb321bb4219f84a1f602027e5d33c98df039c89e6c8e909"
+  },
+  "MelBandRoFormerSampler": {
+   "bytes": 549,
+   "sha256": "0e6ea1dc7102a9567b46b10cffa21a7ceb3b58387c680d4f6ad6a6afad4d8987"
+  },
+  "MiniMaxH3AddGuide": {
+   "bytes": 1690,
+   "sha256": "fb960917653c55d97a3d1c3eafe362052ab898b1ebd03a3de24e8839c102f0a1"
+  },
+  "MiniMaxH3FunControlNetApply": {
+   "bytes": 1493,
+   "sha256": "bb36fe11d1dda7e1ab7ff4ee626c4f51043971c66ec4984585e81ea394b48b5f"
+  },
+  "MiniMaxH3ImageConditioning": {
+   "bytes": 1754,
+   "sha256": "5634fd331f464368f0517dc2bd913adf1c010ff9f67c09b6be70d9b13e297ec4"
+  },
+  "MiniMaxH3ImageToVideo": {
+   "bytes": 1311,
+   "sha256": "8ace7198206066a6949a959902c155a2378643408c399f3f70b4667f724d89fa"
+  },
+  "MiniMaxH3ReferenceToVideo": {
+   "bytes": 2831,
+   "sha256": "ca1a68ed64bd2f75de06d5e952b11396b23d450758797fd6af826338f761c38f"
+  },
+  "MiniMaxH3SigmaShift": {
+   "bytes": 916,
+   "sha256": "447083fcd54689b612e0a3a9117820d4685c0cb85e2c0299376c18d1e8c0b99c"
+  },
+  "MinimaxH3LatentUpscaler3D": {
+   "bytes": 2510,
+   "sha256": "fff2e90e70952a862327296caf1cb99cb190e6eadb8ab8586c953c61d87e7576"
+  },
+  "ModelPatchLoader": {
+   "bytes": 693,
+   "sha256": "8b303c21a0eb7cd284535bd592fcb1cfe60e987135f3e96c59cb10dff3ec3f68"
+  },
+  "NKDKleinPostsampling": {
+   "bytes": 6133,
+   "sha256": "91545f785938a4585823f05c3e0ddc86957b19de0607bf5bdd03b9b3ac367607"
+  },
+  "NKDKleinPresampling": {
+   "bytes": 10290,
+   "sha256": "56bd5150d621b4efda83780751ce45f82efff4b60371b71a22120dfcd89e1f75"
+  },
+  "OmniVoiceVoiceCloneTTS": {
+   "bytes": 5256,
+   "sha256": "3d66d55d65f9850b752668daaa623f96fa9d40d77809d413bd9436e050234a47"
+  },
+  "OmniVoiceVoiceDesignTTS": {
+   "bytes": 3957,
+   "sha256": "5b5374dec9273642fa637f44323e19e0e30f87cf3c59b8e20a41b285fa1c66bb"
+  },
+  "PH3ImageConditioning": {
+   "bytes": 1919,
+   "sha256": "83aa4a493c6b55c6907f8567374dc26e273450c604382d249494be471e07fb10"
+  },
+  "PreviewAny": {
+   "bytes": 552,
+   "sha256": "2481957c536ea3cab70a3b9815d417ed3c1ff0201b6a4f46bb432ad8ccd92929"
+  },
+  "PreviewAudio": {
+   "bytes": 827,
+   "sha256": "39ce9a89374d5436005d91bd4ce3edb97c25ca89075e59cfcca9f0d233eb1712"
+  },
+  "PreviewImage": {
+   "bytes": 700,
+   "sha256": "0751c1d78c8ba97a23a8167de253f63766ce43b041e1e866820fa4463081916c"
+  },
+  "PrimitiveFloat": {
+   "bytes": 695,
+   "sha256": "2c805efc4fbded0af3e78d8b3a9a75b7366db822c9f6cfae4430e2cef0e6d6f6"
+  },
+  "PrimitiveInt": {
+   "bytes": 705,
+   "sha256": "4a653b569e28384c945b3e0802a39f025beaf088a544ca1bbdd6a8b6c1e59d8f"
+  },
+  "PrimitiveString": {
+   "bytes": 685,
+   "sha256": "eda00d8f0bd48694170acb8f98baf301a41e255165ce7263250c80f4f16167c3"
+  },
+  "PrimitiveStringMultiline": {
+   "bytes": 718,
+   "sha256": "083bbaa2ab09eb6a5e7d8b7fbf2dce9708078e57636d8e356ba6892867bb496a"
+  },
+  "QwenImage21Cache": {
+   "bytes": 1410,
+   "sha256": "a54548eaa071015a3a18405495a4231c36a325d601c5118c7666527851f21da5"
+  },
+  "RandomNoise": {
+   "bytes": 715,
+   "sha256": "62e86d65b483de1a6d4cdd5b843c335656bfb64914f4bfb815706c9220e33581"
+  },
+  "ReferenceLatent": {
+   "bytes": 877,
+   "sha256": "89a65568a9578e70ac6cc4cec76ad7a4d673ff37aa999fb1763b0cbb0c54a6ed"
+  },
+  "ReferenceMultiLatent": {
+   "bytes": 1735,
+   "sha256": "61e5fe8e49d13cbd3db8f5557edbc3cccd2ff35e2edcce6516259f08d847e275"
+  },
+  "RegexReplace": {
+   "bytes": 1537,
+   "sha256": "9daf3b807f68b39db2c8a2c0fc75add7f5af0cc6ca46176083ca1d485bdec134"
+  },
+  "RelayVSRConditioning": {
+   "bytes": 976,
+   "sha256": "8d5d386dc0d021db74996d0837a5d130a747c6e4633e5a7b68b49d78f0565a15"
+  },
+  "ResizeImageMaskNode": {
+   "bytes": 4270,
+   "sha256": "fca9472464ceb21d98181220452117bf6f040505c27b523093388f90e4a7be1d"
+  },
+  "ResolutionSelector": {
+   "bytes": 1822,
+   "sha256": "f831a36bd524ecee6d783e858dcd2e2ed07bb9a1818b9dedf26be49438dde978"
+  },
+  "SamplerCustomAdvanced": {
+   "bytes": 848,
+   "sha256": "a245651109934afac1d27bad5193a15e08afbe533eb2174757a3a6964287db68"
+  },
+  "SamplerLCM": {
+   "bytes": 1238,
+   "sha256": "f5af679f7af9396e6af92b333d0184b5d8c1e922289b91d83d7b5bb8a2fa3602"
+  },
+  "SaveAudio": {
+   "bytes": 845,
+   "sha256": "d7ca8cfad2cf8db502bb046d4cf3186f5dfe54d48459706718796aec7917fdcd"
+  },
+  "SaveVideo": {
+   "bytes": 7440,
+   "sha256": "096bde15be1f924fe06a76b95619b0de583ccc54064ced7350c36e5717d2cec3"
+  },
+  "SeedNode": {
+   "bytes": 677,
+   "sha256": "55fab59939381193bab22e4ddb0bf81c76693eb4576c4999233bd0b9d13a1d0a"
+  },
+  "SeedVR2Conditioning": {
+   "bytes": 987,
+   "sha256": "7694afda5f40f0e89c72130f8e47be057ee05ccfe031bfb966c14a8d6be47f61"
+  },
+  "SeedVR2PostProcessing": {
+   "bytes": 1542,
+   "sha256": "b5e3c634c811b8fdfb5192cbe16730ebaac9a41debb57267dac416a84290fb77"
+  },
+  "SeedVR2Preprocess": {
+   "bytes": 948,
+   "sha256": "edfd5db092dd62c3b111e4bbb420925976e185e612abe4342874e2a768113132"
+  },
+  "SkipLayerGuidanceDiTSimple": {
+   "bytes": 1174,
+   "sha256": "db4efe7ca24b85fddbf1aa891aad1594ba24e2be4bc4e29c22441c374f969486"
+  },
+  "SplitSigmas": {
+   "bytes": 737,
+   "sha256": "581e66fab282b4de8c5656133d4cada413eb4a912acdf92a210557e1088cea6a"
+  },
+  "TextEncodeAceMusicFlash": {
+   "bytes": 4171,
+   "sha256": "5840ae5c47a7f432ac70dd872fd0316c44f1ca724e95fb4289397ea5af1ad4f6"
+  },
+  "TextEncodeQwenImage21": {
+   "bytes": 1785,
+   "sha256": "afdd92d5e47d595fded816184605c4b186623a5bbd5b660f607a4340eefd5ffb"
+  },
+  "TextGenerate": {
+   "bytes": 3275,
+   "sha256": "1cb0174b647a25058dbceef77f69869e1cfaa2a1e60ebb87838a07957fec195a"
+  },
+  "TrimAudioDuration": {
+   "bytes": 1055,
+   "sha256": "97e52e9987d3fc3406d506abe27e9927057b7ed45208cb392d3968fe09566724"
+  },
+  "UNETLoader": {
+   "bytes": 2275,
+   "sha256": "ae1ab677585c4b2fc482f7cddad54c231d181d23769f6b3a793c51a2f5e03d5c"
+  },
+  "VAEDecode": {
+   "bytes": 685,
+   "sha256": "34fcacc0315b0729b45505d2af4f6d6e2a1af57a049596f409c66c357763dc11"
+  },
+  "VAEDecodeAudio": {
+   "bytes": 674,
+   "sha256": "389b76fc57c7bc8f1e00a9282a3b889d895eed279b70ff5a8fcb467fcd4f5363"
+  },
+  "VAEDecodeTiled": {
+   "bytes": 1030,
+   "sha256": "1640024c6bb5f2bca9e5f27b49e0d99aceef056e4d9dbe937d470351a880c94a"
+  },
+  "VAEEncode": {
+   "bytes": 470,
+   "sha256": "3142136a204f769bd2c91471908c6c79b6b5e979469fcebe4d765c1a1d56e1a2"
+  },
+  "VAEEncodeTiled": {
+   "bytes": 1029,
+   "sha256": "2714f65283c1a74c9a11b1def4dbb8a611d4978044db0b312066eb324c3b8ce5"
+  },
+  "VAELoader": {
+   "bytes": 1248,
+   "sha256": "2eefc9c209cfe2318b8d8ab46953adb3bebcd1be01f3922791a654251ae9562c"
+  },
+  "VSRDecode": {
+   "bytes": 1053,
+   "sha256": "9b846987c806eb81e9df8b19b721f655264ba913f7770ecf1dd04e98d7c2d355"
+  },
+  "VSTChain": {
+   "bytes": 2016,
+   "sha256": "f355b344eaa43888dea42f48c22a3ec8dee726f234d4323e9b2aa2e7353babe1"
+  },
+  "YuE2GenerateABC": {
+   "bytes": 1907,
+   "sha256": "574d4c2e6d93928195eb9f1fff8601d0ad241a77d6426ccf3a2ddfc232dda3a6"
+  },
+  "YuE2GenerateMusic": {
+   "bytes": 2464,
+   "sha256": "cabee2499f1a8b7f6ec81950fc7258eb9c9632acedfbc832d0163ccc8da23603"
+  }
+ }
+}

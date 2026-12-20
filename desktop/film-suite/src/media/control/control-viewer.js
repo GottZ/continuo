@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "../../shared/util/react.js";
 import { jsx, jsxs } from "react/jsx-runtime";
 import { useFullPicture, localClipPath } from "../feed/normalize-media-item.js";
 import { ControlUse } from "./media-control.js";
+import { useWindowControlsRoom } from "../../page/window-controls-room.js";
 
 const VIEW_MODES = [
   { id: 'overlay', label: 'Overlay', key: 'O', title: 'The layer over the source (O)' },
@@ -75,6 +76,8 @@ function ControlViewer({ ownerScope, layer, source, onClose, marks = null, onMar
     window.addEventListener('resize', place)
     return () => { if (watch) watch.disconnect(); window.removeEventListener('resize', place) }
   }, [])
+  // Placed over the page, the view reaches up to Hermes' self-drawn window buttons; its bar makes room.
+  useWindowControlsRoom(dialogRef, frame ? `${frame.left},${frame.top},${frame.width},${frame.height}` : 'none')
   useEffect(() => {
     const node = dialogRef.current
     if (node) node.focus()
@@ -174,8 +177,9 @@ function ControlViewer({ ownerScope, layer, source, onClose, marks = null, onMar
 }
 
 const VIEWER_CSS = `
-.fsp-ctl-viewer{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--ui-bg-chrome,#15171a);color:var(--ui-text-primary);outline:none}
+.fsp-ctl-viewer{--fsp-ctl-pad:12px;position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;gap:8px;padding:var(--fsp-ctl-pad);background:var(--ui-bg-chrome,#15171a);color:var(--ui-text-primary);outline:none}
 .fsp-ctl-vbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-height:var(--fw-ctl-h,1.5rem)}
+.fsp-ctl-viewer[data-wc-room] .fsp-ctl-vbar{padding-right:max(0px,calc(var(--fsp-wc-right) - var(--fsp-ctl-pad)));min-height:max(var(--fw-ctl-h,1.5rem),calc(var(--fsp-wc-top) - var(--fsp-ctl-pad)))}
 .fsp-ctl-vtitle{font-size:var(--fw-fs-title,.875rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40ch}
 .fsp-ctl-op{display:inline-flex;align-items:center;gap:6px;font-size:var(--fw-fs,.75rem);color:var(--ui-text-secondary)}
 .fsp-ctl-op input{width:120px}

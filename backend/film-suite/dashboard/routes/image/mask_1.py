@@ -66,7 +66,7 @@ async def image_mask_job(request: ImageMaskJobRequest) -> Any:
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
         try:
-            job = jobs.get_job(job_id)
+            job = await asyncio.to_thread(_image_job_in_scope, jobs, states, job_id)
         except Exception as exc:  # noqa: BLE001 - narrowed below
             if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
                 raise
@@ -160,7 +160,7 @@ async def image_geometry_job(request: ImageGeometryJobRequest) -> Any:
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
         try:
-            job = jobs.get_job(job_id)
+            job = await asyncio.to_thread(_image_job_in_scope, jobs, states, job_id)
         except Exception as exc:  # noqa: BLE001 - narrowed below
             if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
                 raise

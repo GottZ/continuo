@@ -50,9 +50,9 @@ const chainName = text => String(text || '').replace(/\s+/g, '-').replace(/[^\w.
 function saveReason({ name, stages, base, busy }) {
   if (busy) return 'Save · Saving'
   if (base && base.reading) return 'Save · Reading the chain'
-  if (base && !base.editable) return 'Save · This chain names files by path; edit it on the engine'
-  if (!stages.length) return 'Save · Add a plugin'
-  if (!name) return 'Save · Name the chain'
+  if (base && !base.editable) return 'Save · Chains with file paths can only be edited on the engine'
+  if (!stages.length) return 'Save · The chain needs at least one plugin'
+  if (!name) return 'Save · The chain needs a name'
   if (!CHAIN_NAME.test(name)) return 'Save · Name: letters, digits, . _ -'
   if (stages.length > 32) return 'Save · At most 32 stages'
   return null

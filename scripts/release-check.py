@@ -25,6 +25,10 @@ Checks, in this order (``--only`` / ``--skip`` take their names, comma separated
                   source size, design ratchet
   package         builds the package (scripts/build-catalog.py) into --out, checks it names the source head and holds
                   no compiled or test file, runs the privacy guard over it and compares it with --public
+  package-import  the built package's desktop/plugin.js passes the legacy loader's import scanner
+  comment-labels  no comment line that --base..--head adds to backend/ or desktop/film-suite/src/, and none in the built
+                  package, names a lane or branch, a card, a review round, a delegation, a person's ruling or a date:
+                  a comment gives the reason for the code; names each file and line
   ledger-source   the maintainer's real image-job records read by the source (the ledger probe; --ledger-home and
                   --ledger-probe, or CONTINUO_LEDGER_HOME / CONTINUO_LEDGER_PROBE): every record must decode
   ledger-package  the same records read by the built package: it may refuse only the records the public package
@@ -63,7 +67,8 @@ LEDGER_PROBE_VARIABLE = "CONTINUO_LEDGER_PROBE"
 PRIVATE_LIST_VARIABLE = "CONTINUO_PRIVATE_GUARD_LIST"
 PLAN_VARIABLE = "FILM_SUITE_PLAN"
 CHECKS = ("worktree", "identity", "coauthor", "tiers", "tool-pins", "capability-pins", "gate-build", "gate-baseline", "gate-privacy",
-          "gate-wait", "gate-source-size", "gate-design", "package", "ledger-source", "ledger-package", "links")
+          "gate-wait", "gate-source-size", "gate-design", "package", "package-import", "comment-labels",
+          "ledger-source", "ledger-package", "links")
 _NOREPLY_RE = re.compile(r"^(?:(?P<id>\d+)\+)?(?P<login>[A-Za-z0-9](?:[A-Za-z0-9-]|\[bot\])*)@users\.noreply\.github\.com$",
                          re.I)
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -603,6 +608,132 @@ def build_package(repo: Path, out: Path, *, release: bool) -> tuple[Result | Non
         return fail("package", f"the privacy guard refuses the built package: {(tail[-1] if tail else '')[:240]}"), note
     return None, note
 
+# --------------------------------------------------------------------------------------------------------- comments
+
+# A comment gives the reason for the code, never who said what and when. These closed forms are the working notes that
+# slip into comments: a lane or branch name, the release lane's label, a delegation id, a card number, a review round or
+# finding, a person's ruling and a calendar date. Version numbers ("0.48.0", "Hermes 2026.8429"), requirement ids
+# ("CUT-129"), shot cards ("card 1.2") and identifiers that hold such letters ("test_r4_place", "$R4_COST_OUT") do not
+# match; a prompt text's version key (a date after "until") and a date in quotes (a UI format) are no note either.
+_MONTHS = r"(?:January|February|March|April|May|June|July|August|September|October|November|December)"
+_MONTHS_DAY = r"(?:January|February|March|April|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)"
+COMMENT_LABELS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("lane", re.compile(r"\b[Ll]anes?\s+(?=[\w./-]*\d)[A-Za-z][\w./-]*\d[\w./-]*"
+                        r"|\b[Ll]ane\s+(?:loop|winctl|smallfix|filmfix|combo)\b")),
+    ("branch", re.compile(r"\b(?:rc|lane|local)\d{3}/[\w-]+")),
+    ("release-lane", re.compile(r"(?<![\w$.])R4\b|\br4-[a-z]\w*|(?<![\w$.])r4[a-z]{3,}\w*")),
+    ("delegation", re.compile(r"\bdeleg_\w+")),
+    ("card", re.compile(r"\b[Cc]ards?\s+\d{2}\b(?![.\d])")),
+    ("review", re.compile(r"\b[Rr]eview(?:er)?(?:'s)?\s+(?:round\s+)?(?:[A-Z]{1,2}-?\d+|\d+)\b"
+                          r"|\b(?:[Ss]econd|[Cc]old|[Ii]ndependent)\s+review\b|\b[Rr]eview round\b"
+                          r"|\b[Rr]ound\s+\d+\s+[A-Z]{1,2}\d*\b|\breviewer's\s+(?:reproducer|probe)")),
+    ("person", re.compile(r"\b(?:[Oo]wner|[Mm]aintainer|[Rr]eviewer|[Tt]ester)(?:'s)?\s+(?:ruling|decision|follow-up|answer|"
+                          r"rule|request|window|review|said|asked|wanted|wrote)\b|\((?:the\s+)?(?:owner|maintainer)\)"
+                          r"|\b(?:the|our)\s+(?:owner|maintainer|reviewer|tester)\s+(?:said|asked|wanted|wrote|reported|"
+                          r"requested|ruled|decided)\b")),
+    ("date", re.compile(r"(?<![\"'])(?<!until )(?:\b20\d\d-[01]\d-[0-3]\d\b|\b[0-3]?\d\.?\s+" + _MONTHS + r"\s+20\d\d\b"
+                        r"|\b" + _MONTHS_DAY + r"\.?\s+[0-3]?\d(?:st|nd|rd|th)?\b(?![.:]\d)|\b[0-3]?\d\.[01]?\d\.20\d\d\b)")),
+)
+COMMENT_ROOTS = ("backend/", "desktop/film-suite/src/")
+_CODE_SUFFIXES = (".py", ".js", ".cjs", ".mjs")
+_CSS_COMMENT = re.compile(r"/\*[^*]*\*+(?:[^/*][^*]*\*+)*/")
+
+
+def _privacy_guard():
+    """checks/privacy-guard.py of this checkout: its comment readers (Python comments and docstrings, JavaScript
+    comments outside strings, the bundle's own source sections)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("film_suite_privacy_guard", REPO / "checks" / "privacy-guard.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    return module
+
+
+def comment_lines(rel: str, text: str, guard: Any) -> list[tuple[int, str]]:
+    """(line, text) of every physical comment line of one code file; a JavaScript file's CSS block comments inside
+    template strings count too (the page's style sheets are written there)."""
+    if not rel.endswith(_CODE_SUFFIXES):
+        return []
+    got = guard.note_parts(rel, text)
+    parts = list(got[0]) if got else []
+    if rel.endswith((".js", ".cjs", ".mjs")):
+        spans = guard._bundle_spans(text) if rel in guard.BUNDLES else guard._js_comment_spans(text)
+        if rel in guard.BUNDLES:
+            marks = [(m.start(), m.group(1)) for m in re.finditer(r"^// ((?:node_modules|desktop)/\S+)\r?$", text, re.MULTILINE)]
+            own = [(at, marks[k + 1][0] if k + 1 < len(marks) else len(text)) for k, (at, name) in enumerate(marks)
+                   if name.startswith("desktop/")]
+        else:
+            own = [(0, len(text))]
+        for m in _CSS_COMMENT.finditer(text):
+            if any(a <= m.start() < b for a, b in own) and not any(a <= m.start() < b for a, b in spans):
+                parts.append((text.count("\n", 0, m.start()) + 1, m.group(0)))
+    lines = []
+    for line, body in parts:
+        for k, row in enumerate(body.split("\n")):
+            lines.append((line + k, row))
+    return lines
+
+
+def _note_key(row: str) -> str:
+    return " ".join(row.strip().lstrip("#/*\"' ").split())
+
+
+def comment_labels(rel: str, text: str, guard: Any) -> list[tuple[int, str, str, str]]:
+    """(line, label kind, matched text, the line's comment text) for every comment line naming a working label."""
+    found = []
+    for line, row in comment_lines(rel, text, guard):
+        for kind, pattern in COMMENT_LABELS:
+            match = pattern.search(row)
+            if match:
+                found.append((line, kind, match.group(0), _note_key(row)))
+                break
+    return found
+
+
+def _git_texts(repo: Path, rev: str, roots: Iterable[str]) -> dict[str, str]:
+    names = [name for name in _git(repo, "ls-tree", "-r", "--name-only", rev, "--", *roots).splitlines()
+             if name.endswith(_CODE_SUFFIXES)]
+    if not names:
+        return {}
+    answer = subprocess.run(["git", "-C", str(repo), "cat-file", "--batch"], input="".join(f"{rev}:{n}\n" for n in names).encode(),
+                            capture_output=True, check=True).stdout
+    texts, at = {}, 0
+    for name in names:
+        header_end = answer.index(b"\n", at)
+        size = int(answer[at:header_end].split()[2])
+        texts[name] = answer[header_end + 1:header_end + 1 + size].decode("utf-8", "replace")
+        at = header_end + 1 + size + 1
+    return texts
+
+
+def check_comment_labels(repo: Path, base: str, head: str, tree: Path) -> Result:
+    """Every comment line of the source (backend/, desktop/film-suite/src/ at ``head``) and of the built package that
+    names a working label fails, with its file and line. A line that already stood word for word in a comment of any
+    file at ``base`` is carried, not new: the rule stops what this release adds."""
+    guard = _privacy_guard()
+    carried: set[str] = set()
+    for rel, text in _git_texts(repo, base, ()).items():  # every file: the package also ships some of scripts/
+        carried.update(note for *_, note in comment_labels(rel, text, guard))
+    found: list[str] = []
+    old = read = 0
+    sources = [(rel, text) for rel, text in _git_texts(repo, head, COMMENT_ROOTS).items()]
+    sources += [("package:" + rel, path.read_text(encoding="utf-8", errors="replace"))
+                for rel, path in sorted(_tree_files(tree).items()) if rel.endswith(_CODE_SUFFIXES)]
+    for shown, text in sources:
+        rel = shown.split(":", 1)[1] if shown.startswith("package:") else shown
+        read += 1
+        for line, kind, match, note in comment_labels(rel, text, guard):
+            if note in carried:
+                old += 1
+                continue
+            found.append(f"{shown}:{line}: {kind} '{match}'")
+    if found:
+        return fail("comment-labels", f"{len(found)} comment line(s) name a working label (a comment gives the reason "
+                                      f"for the code): " + "; ".join(found[:40]) + (" ..." if len(found) > 40 else ""))
+    return ok("comment-labels", f"{read} files read (source and package): no new comment names a lane, branch, card, "
+                                f"review round, delegation, person's ruling or date; {old} line(s) carried from {base[:12]}")
+
+
 
 # ----------------------------------------------------------------------------------------------------------- ledger
 
@@ -631,8 +762,12 @@ class LedgerProbe:
         refused = {}
         for line in lines:
             parts = line.split(" ", 3)
-            if parts[0] == "BAD" and len(parts) >= 3:
+            if parts[0] == "BAD":
+                if len(parts) < 3 or parts[2] in ("", "?") or parts[2] in refused:
+                    return "the probe returned a missing or duplicate job ID"
                 refused[parts[2]] = parts[3] if len(parts) > 3 else ""
+        if len(refused) != int(last.group(2)) or len(refused) > int(last.group(1)):
+            return "the refusal count does not match the probe's job IDs or total"
         return int(last.group(1)), refused
 
 
@@ -881,6 +1016,19 @@ def main(argv: list[str] | None = None) -> int:
             run(name, lambda name=name: gate(name, repo))
         elif name == "package":
             run(name, package)
+        elif name == "package-import":
+            if tree is None:
+                run(name, lambda: fail(name, "no built package (run the package check or pass --package-tree)"))
+            elif _node() is None:
+                run(name, lambda: fail(name, "Node is not found (NODE_EXE or node on PATH)"))
+            else:
+                run(name, lambda: _run_gate(name, [_node(), "checks/plugin-import-scanner.cjs",
+                                                   str(tree / "desktop" / "plugin.js")], repo))
+        elif name == "comment-labels":
+            if tree is None:
+                run(name, lambda: fail(name, "no built package (run the package check or pass --package-tree)"))
+            else:
+                run(name, needs_base(name, lambda base: check_comment_labels(repo, base, head, tree)))
         elif name == "ledger-source":
             run(name, lambda: check_ledger_source(_ledger(args), repo))
         elif name == "ledger-package":

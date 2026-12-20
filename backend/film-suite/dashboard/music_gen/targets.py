@@ -10,6 +10,10 @@ Music adds three rules:
 * A target may have more than one graph (YuE2: ``notes`` then ``song``; Foundation-1: ``loop`` or
   ``keybed``); ``stage_plan`` names which graphs one take runs and in which order.
 * Every refusal carries a reason code (``MusicTargetError.code``) and a readable message.
+* ACE Music V1 Flash runs the engine's own graph: the model decides the length under a maximum, and the
+  take reads its score, plan and real length from ``PreviewAny`` taps (``texts``).  A manifest may name start flags of
+  the engine the model cannot run with (``engine_flags``) and a checkpoint found by name in the engine's own list
+  (``find: by_name``); both are read before anything is queued.
 
 The prompt of each engine is assembled here in the authors' format (SA3 prompt assistant,
 Foundation-1 tag order); the graph never sees a free-form override of a fixed sampler value.
@@ -30,17 +34,20 @@ SCHEMA = "studio.music-workflow/1"
 _HERE = Path(__file__).resolve()
 # Repository layout first (workflows/ at the root), else the installed plugin's copy (dashboard/workflows).
 WORKFLOW_ROOT = _HERE.parents[4] / "workflows" if (_HERE.parents[4] / "workflows" / "sa3-small-music-v1").is_dir() else _HERE.parents[1] / "workflows"
-TARGET_IDS = ("sa3-small-music-v1", "yue2-song-v1", "foundation1-loop-v1")
+TARGET_IDS = ("sa3-small-music-v1", "yue2-song-v1", "foundation1-loop-v1", "ace-music-flash-v1")
 # The node package that brings a missing class (generation/node_packages.py, loaded by path: this module stays standalone).
 _node_packages_spec = importlib.util.spec_from_file_location("film_suite_music_node_packages", _HERE.parents[1] / "generation" / "node_packages.py")
 _node_packages = importlib.util.module_from_spec(_node_packages_spec)
 _node_packages_spec.loader.exec_module(_node_packages)
-ENGINES = frozenset({"sa3", "yue2", "foundation1"})
+ENGINES = frozenset({"sa3", "yue2", "foundation1", "ace_flash"})
 HEADROOM_DB = -6
 CONTROL_KINDS = frozenset({"integer", "number", "boolean", "text", "choice"})
 _MANIFEST_KEYS = frozenset({"schema", "id", "version", "kind", "provider_id", "engine", "engine_label", "label",
                             "graphs", "controls", "models", "source", "policy"})
+# Keys a manifest may add (start flags the model cannot run with, the format its decoder answers).
+_MANIFEST_OPTIONAL = frozenset({"engine_flags", "audio_format"})
 _GRAPH_KEYS = frozenset({"api_file", "api_sha256", "label", "output", "writes", "fixed", "required_classes"})
+_GRAPH_OPTIONAL = frozenset({"texts"})
 _POLICY = {"graph_mutation": "declared_pointers_only", "custom_node_install": "never", "model_download": "never_automatic",
            "output_folder": "temp_only", "submission_requires_explicit_user_intent": True}
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -98,8 +105,9 @@ def write_pointer(graph: dict[str, Any], pointer: str, value: Any) -> None:
 
 def _check_control(control: Any, ids: set[str]) -> None:
     keys = {"id", "label", "kind", "default"}
-    extra = {"integer": {"min", "max", "step"}, "number": {"min", "max", "step"}, "boolean": set(),
-             "text": {"max_chars", "required"}, "choice": {"options"}}
+    # "group" names the inspector group of a number; "take_text" marks a text a take writes back (score, plan).
+    extra = {"integer": {"min", "max", "step", "group"}, "number": {"min", "max", "step", "group"}, "boolean": set(),
+             "text": {"max_chars", "required", "take_text"}, "choice": {"options"}}
     if type(control) is not dict or not keys <= set(control) or control.get("kind") not in CONTROL_KINDS:
         _fail("manifest_invalid", "invalid control")
     if set(control) - keys - extra[control["kind"]] or control["id"] in ids or not _ID.fullmatch(control["id"].replace("_", "-")):
@@ -123,7 +131,7 @@ def _check_control(control: Any, ids: set[str]) -> None:
 
 def validate(manifest: Mapping[str, Any], graphs: Mapping[str, Mapping[str, Any]], api_bytes: Mapping[str, bytes]) -> None:
     """Every rule the pinned set must hold; raises MusicTargetError (code manifest_invalid)."""
-    if type(manifest) is not dict or set(manifest) != _MANIFEST_KEYS:
+    if type(manifest) is not dict or not _MANIFEST_KEYS <= set(manifest) <= _MANIFEST_KEYS | _MANIFEST_OPTIONAL:
         _fail("manifest_invalid", "manifest keys are not the music schema")
     if manifest["schema"] != SCHEMA or manifest["kind"] != "music" or manifest["provider_id"] != "comfyui-local":
         _fail("manifest_invalid", "manifest is not a local music workflow")
@@ -136,8 +144,11 @@ def validate(manifest: Mapping[str, Any], graphs: Mapping[str, Mapping[str, Any]
         _fail("manifest_invalid", "manifest graphs do not match the files")
     for gid, entry in manifest["graphs"].items():
         graph = graphs[gid]
-        if type(entry) is not dict or set(entry) != _GRAPH_KEYS:
+        if type(entry) is not dict or not _GRAPH_KEYS <= set(entry) <= _GRAPH_KEYS | _GRAPH_OPTIONAL:
             _fail("manifest_invalid", f"graph {gid} entry is not the music schema")
+        for _name, node_id in (entry.get("texts") or {}).items():
+            if (graph.get(node_id) or {}).get("class_type") != "PreviewAny":
+                _fail("manifest_invalid", f"graph {gid}: a text tap must be PreviewAny")
         if hashlib.sha256(api_bytes[gid]).hexdigest() != entry["api_sha256"]:
             _fail("manifest_invalid", f"pinned graph {gid} does not match its sha256")
         for slot, pointers in entry["writes"].items():
@@ -153,7 +164,7 @@ def validate(manifest: Mapping[str, Any], graphs: Mapping[str, Mapping[str, Any]
         classes = {node.get("class_type") for node in graph.values() if isinstance(node, Mapping)}
         if classes != set(entry["required_classes"]):
             _fail("manifest_invalid", f"required classes do not match graph {gid}")
-        if any(node.get("class_type") == "SaveAudio" for node in graph.values()):
+        if any(str(node.get("class_type", "")).startswith("SaveAudio") for node in graph.values()):
             _fail("manifest_invalid", "a music graph never writes ComfyUI/output (SaveAudio)")
         output = entry["output"]
         out = graph.get(output.get("node_id"), {})
@@ -201,11 +212,23 @@ def public_target(manifest: Mapping[str, Any]) -> dict[str, Any]:
         for control in controls:
             if control["id"] == "key":
                 control["hint"] = "A hint in the prompt: the model does not always follow the key"
-    return {
+    if manifest["engine"] == "ace_flash":  # the length is the model's, under this ceiling
+        hints = {"max_length": "A ceiling: the model ends the song when it is done",
+                 "repetition_penalty": "Repetition penalty: 1 is none", "penalty_window": "Recent tokens checked for repetition: 0 is none"}
+        for control in controls:
+            hint = hints.get(control["id"]) or hints.get(control["id"].split("_", 1)[-1])
+            if hint:
+                control["hint"] = hint
+    out = {
         "id": manifest["id"], "label": manifest["label"], "engine": manifest["engine"], "engine_label": manifest["engine_label"],
         "stages": [{"id": gid, "label": entry["label"], "output": entry["output"]["kind"]} for gid, entry in manifest["graphs"].items()],
         "controls": controls, "headroom_db": HEADROOM_DB, "media_label": manifest["engine_label"],
     }
+    if manifest.get("engine_flags"):
+        out["incompatible_flags"] = copy.deepcopy(manifest["engine_flags"].get("incompatible") or [])
+    if manifest.get("audio_format"):
+        out["audio_format"] = copy.deepcopy(manifest["audio_format"])
+    return out
 
 
 def resolve_values(manifest: Mapping[str, Any], values: Mapping[str, Any]) -> dict[str, Any]:
@@ -232,6 +255,9 @@ def resolve_values(manifest: Mapping[str, Any], values: Mapping[str, Any]) -> di
             value = int(value) if kind == "integer" else float(value)
             if not control["min"] <= value <= control["max"]:
                 _fail("out_of_range", f"{label} must be {control['min']} to {control['max']}")
+            if kind == "number" and manifest["engine"] == "ace_flash" and not _on_grid(value, control["step"]):
+                # The engine's own input steps; a value between two steps is refused rather than rounded.
+                _fail("off_grid", f"{label} moves in steps of {control['step']:g}")
         elif kind == "text":
             if type(value) is not str:
                 _fail("not_text", f"{label} must be text")
@@ -247,9 +273,16 @@ def resolve_values(manifest: Mapping[str, Any], values: Mapping[str, Any]) -> di
     return out
 
 
+def _on_grid(value: float, step: float) -> bool:
+    units = value / step
+    return abs(units - round(units)) < 1e-6
+
+
 def stage_plan(target: Mapping[str, Any], values: Mapping[str, Any]) -> list[str]:
     """The graphs one take runs, in order."""
     manifest = target["manifest"]
+    if manifest["engine"] == "ace_flash":
+        return _ace_stage_plan(manifest, values)
     picked = {c["id"]: c for c in manifest["controls"] if c["id"] in ("stages", "keybed")}
     resolved = resolve_values({**manifest, "controls": list(picked.values())}, {k: values[k] for k in picked if k in values})
     if manifest["engine"] == "yue2":
@@ -292,8 +325,30 @@ def keybed_seconds(count: int) -> float:
     return round(count * KEYBED_NOTE_SECONDS + (count - 1) * KEYBED_GAP_SECONDS, 6)
 
 
+def _ace_stage_plan(manifest: Mapping[str, Any], values: Mapping[str, Any]) -> list[str]:
+    """The native ways to run ACE Music Flash: score and song in one graph; the score alone (on a supplied plan or its
+    own); the song from a supplied score and plan, or without a score."""
+    stages = values.get("stages", "both")
+    if stages not in ("both", "notes", "song"):
+        _fail("choice_unknown", f"Stages has no value {stages!r}")
+    plan = str(values.get("plan") or "").strip()
+    if stages == "notes":
+        return ["notes_plan"] if plan else ["notes"]
+    if stages == "song":
+        return ["music"] if plan else ["music_free"]
+    return ["notes_plan", "music"] if plan else ["song"]
+
+
+def ceiling_seconds(target: Mapping[str, Any], values: Mapping[str, Any]) -> float | None:
+    """The maximum length a take may have when the model decides its own length under a ceiling (ACE Music Flash)."""
+    manifest = target["manifest"]
+    if manifest["engine"] != "ace_flash":
+        return None
+    return float(resolve_values(manifest, values)["max_length"])
+
+
 def expected_seconds(target: Mapping[str, Any], graph_id: str, values: Mapping[str, Any]) -> float | None:
-    """The exact length the stored file must have, or None when the model decides (YuE2)."""
+    """The exact length the stored file must have, or None when the model decides (YuE2, ACE Music Flash)."""
     manifest = target["manifest"]
     resolved = resolve_values(manifest, values)
     if manifest["engine"] == "sa3":
@@ -316,8 +371,40 @@ def _join(*parts: str) -> str:
     return ", ".join(p.strip().strip(",").strip() for p in parts if p and p.strip().strip(","))
 
 
+# The encoder cuts "# Caption ... # Lyric ..." at this many characters (comfy/text_encoders/ace_music_flash.py).
+ACE_TEXT_LIMIT = 4096
+_ACE_SECTION = re.compile(r"\[[^\]]*\]")
+
+
+def _ace_lyrics(text: str) -> str:
+    return "\n".join(line.strip() for line in str(text or "").splitlines())
+
+
+def ace_instrumental(lyrics: str) -> bool:
+    """Lyrics with no words outside [section] tags: the encoder writes [Instrumental] (empty lyrics = instrumental)."""
+    return not _ACE_SECTION.sub("", _ace_lyrics(lyrics)).strip()
+
+
+def _ace_slots(manifest: Mapping[str, Any], v: Mapping[str, Any]) -> dict[str, Any]:
+    caption = v["caption"]
+    if not caption:
+        _fail("text_required", "Caption is empty")
+    lyrics = _ace_lyrics(v["lyrics"])
+    block = f"# Caption\n{caption}\n\n# Lyric\n{lyrics if not ace_instrumental(lyrics) else '[Instrumental]'}\n"
+    if len(block) > ACE_TEXT_LIMIT:
+        _fail("text_too_long", f"Caption and lyrics are longer than the model reads ({len(block)} of {ACE_TEXT_LIMIT} characters)")
+    slots: dict[str, Any] = {"caption": caption, "lyrics": v["lyrics"], "max_duration": float(v["max_length"]), "seed": v["seed"],
+                             "abc": v["notes"], "plan": v["plan"]}
+    for control in manifest["controls"]:
+        if control.get("group"):
+            slots[control["id"]] = v[control["id"]]
+    return slots
+
+
 def _slots(manifest: Mapping[str, Any], graph_id: str, v: Mapping[str, Any]) -> dict[str, Any]:
     engine = manifest["engine"]
+    if engine == "ace_flash":
+        return _ace_slots(manifest, v)
     if engine == "sa3":
         sentence = v["prompt"].rstrip(" .")
         if not sentence:
@@ -367,6 +454,8 @@ def take_warnings(target: Mapping[str, Any], graph_id: str, values: Mapping[str,
     out: list[dict[str, str]] = []
     if manifest["engine"] == "yue2" and not v["lyrics"]:
         out.append({"code": "instrumental", "message": "No lyrics: instrumental. Voices can still appear while the notes hold a Vocal line"})
+    if manifest["engine"] == "ace_flash" and ace_instrumental(v["lyrics"]):
+        out.append({"code": "instrumental", "message": "No sung words: instrumental"})
     if manifest["engine"] != "foundation1":
         return out
     if v["wet"] == "Dry" and v["fx"].strip(" ,"):
@@ -386,14 +475,20 @@ def take_warnings(target: Mapping[str, Any], graph_id: str, values: Mapping[str,
     return out
 
 
-def compile_graph(target: Mapping[str, Any], graph_id: str, values: Mapping[str, Any]) -> dict[str, Any]:
-    """One pinned graph with only declared pointers written; fixed values re-checked."""
+def compile_graph(target: Mapping[str, Any], graph_id: str, values: Mapping[str, Any],
+                  files: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """One pinned graph with only declared pointers written; fixed values re-checked.  ``files`` names the model file
+    found for a role the manifest finds by name (``find_model_files``); without it the manifest's own file stands."""
     manifest = target["manifest"]
     if graph_id not in manifest["graphs"]:
         _fail("unknown_stage", f"{manifest['engine_label']} has no stage {graph_id}")
     entry = manifest["graphs"][graph_id]
     resolved = resolve_values(manifest, values)
     slots = _slots(manifest, graph_id, resolved)
+    for model in manifest["models"]:
+        role = model.get("role")
+        if role and model.get("find") == "by_name":
+            slots[role] = (files or {}).get(role) or model["name"]
     graph = copy.deepcopy(target["graphs"][graph_id])
     if set(entry["writes"]) - set(slots):
         _fail("manifest_invalid", "a declared slot has no value")
@@ -408,9 +503,10 @@ def compile_graph(target: Mapping[str, Any], graph_id: str, values: Mapping[str,
     return graph
 
 
-def recipe(target: Mapping[str, Any], graph_id: str, values: Mapping[str, Any]) -> dict[str, Any]:
+def recipe(target: Mapping[str, Any], graph_id: str, values: Mapping[str, Any],
+           files: Mapping[str, str] | None = None) -> dict[str, Any]:
     """What is stored with the take: the resolved values and the fixed sampler settings that ran."""
-    graph = compile_graph(target, graph_id, values)
+    graph = compile_graph(target, graph_id, values, files)
     sampler = next((n["inputs"] for n in graph.values() if n["class_type"] == "KSampler"), None)
     out: dict[str, Any] = {"target": target["manifest"]["id"], "stage": graph_id, "values": resolve_values(target["manifest"], values),
                            "headroom_db": HEADROOM_DB}
@@ -421,14 +517,82 @@ def recipe(target: Mapping[str, Any], graph_id: str, values: Mapping[str, Any]) 
             out["prompt"] = node["inputs"]["text"]
         if node["class_type"] == "CheckpointLoaderSimple":
             out["model"] = node["inputs"]["ckpt_name"]
+    if target["manifest"]["engine"] == "ace_flash":
+        out["prompt"] = out["values"]["caption"]
+        if "sampler" in out:  # the sampler reads the take's seed through the seed node
+            out["sampler"]["seed"] = out["values"]["seed"]
     return out
 
 
-def health(manifest: Mapping[str, Any], object_info: Mapping[str, Any] | None, model_names: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Fail-closed readiness from live /object_info and /models/<folder> answers."""
+# --- what the engine must be before a take is queued ------------------------------------------------------------------
+
+def engine_flag_problem(manifest: Mapping[str, Any], argv: Any) -> tuple[str, str] | None:
+    """(code, message) when the engine runs with a start flag the model cannot run with, or its flags cannot be read
+    while the manifest names one; None when the take may be queued.  ``argv`` is /system_stats system.argv; the flag
+    refuses on every ComfyUI version (the manifest's reason says what it does to the model)."""
+    flags = (manifest.get("engine_flags") or {}).get("incompatible") or []
+    if not flags:
+        return None
+    if not isinstance(argv, (list, tuple)) or not all(isinstance(a, str) for a in argv):
+        return "engine_flags_unknown", "The engine's start flags could not be read"
+    given = {a.split("=", 1)[0] for a in argv}
+    for flag in flags:
+        if flag["flag"] in given:
+            return "engine_flag_incompatible", f"The engine runs with {flag['flag']}. {flag['reason']}"
+    return None
+
+
+def _model_name_ok(name: str) -> bool:
+    parts = name.replace("\\", "/").split("/")
+    return bool(name) and not name.startswith(("/", "\\")) and ":" not in name and ".." not in parts and "" not in parts
+
+
+def find_model_files(manifest: Mapping[str, Any], model_names: Mapping[str, Any] | None) -> tuple[dict[str, str] | None, tuple[str, str] | None]:
+    """The file the engine lists for each role found by name: the file name itself at the folder's top, else the one
+    subfolder entry of that name.  Two subfolder entries are ambiguous; absolute, drive or ``..`` names never count."""
+    files: dict[str, str] = {}
+    for model in manifest["models"]:
+        if model.get("find") != "by_name":
+            continue
+        names = (model_names or {}).get(model["folder"])
+        if not isinstance(names, (list, tuple)):
+            return None, ("model_folder_unreadable", f"The engine's {model['folder']} list could not be read")
+        listed = [n for n in names if isinstance(n, str) and _model_name_ok(n)]
+        if model["name"] in listed:
+            files[model["role"]] = model["name"]
+            continue
+        hits = [n for n in listed if n.replace("\\", "/").rsplit("/", 1)[-1] == model["name"]]
+        if not hits:
+            return None, ("model_missing", f"Model file {model['name']} is not in the engine's {model['folder']}")
+        if len(hits) > 1:
+            return None, ("model_ambiguous", f"Model file {model['name']} is in the engine's {model['folder']} {len(hits)} times")
+        files[model["role"]] = hits[0]
+    return files, None
+
+
+def _declared_inputs(info: Mapping[str, Any]) -> set[str]:
+    """Every input name a class takes, the options of a dynamic combo as ``<combo>.<input>`` (the API graph's keys)."""
+    groups = info.get("input", {}) if isinstance(info.get("input"), Mapping) else {}
+    out: set[str] = set()
+    for group in ("required", "optional"):
+        for name, spec in (groups.get(group) or {}).items():
+            out.add(name)
+            if isinstance(spec, list) and len(spec) > 1 and spec[0] == "COMFY_DYNAMICCOMBO_V3" and isinstance(spec[1], Mapping):
+                for option in spec[1].get("options") or ():
+                    for sub in ("required", "optional"):
+                        out.update(f"{name}.{key}" for key in ((option.get("inputs") or {}).get(sub) or {}))
+    return out
+
+
+def health(manifest: Mapping[str, Any], object_info: Mapping[str, Any] | None, model_names: Mapping[str, Any] | None,
+           argv: Any = None) -> dict[str, Any]:
+    """Fail-closed readiness from live /object_info, /models/<folder> and /system_stats argv answers."""
     if object_info is None:
         return {"ready": False, "reasons": ["The local engine is not running"]}
     reasons: list[str] = []
+    flag = engine_flag_problem(manifest, argv)
+    if flag is not None:
+        reasons.append(flag[1])
     graphs = load_target(manifest["id"])["graphs"]
     classes = sorted({name for entry in manifest["graphs"].values() for name in entry["required_classes"]})
     for name in classes:
@@ -439,12 +603,17 @@ def health(manifest: Mapping[str, Any], object_info: Mapping[str, Any] | None, m
             info = object_info.get(node["class_type"])
             if not isinstance(info, Mapping):
                 continue
-            declared = {**(info.get("input", {}).get("required") or {}), **(info.get("input", {}).get("optional") or {})}
+            declared = _declared_inputs(info)
             for key in node["inputs"]:
                 reason = f"Node {node['class_type']} no longer has the input {key}"
                 if key not in declared and reason not in reasons:
                     reasons.append(reason)
+    found, problem = find_model_files(manifest, model_names)
+    if problem is not None:
+        reasons.append(problem[1])
     for model in manifest["models"]:
+        if model.get("find") == "by_name":
+            continue
         names = (model_names or {}).get(model["folder"])
         names = None if names is None else {str(name).replace("\\", "/") for name in names}
         if names is None:
@@ -454,5 +623,6 @@ def health(manifest: Mapping[str, Any], object_info: Mapping[str, Any] | None, m
     return {"ready": not reasons, "reasons": reasons}
 
 
-__all__ = ["HEADROOM_DB", "KEYBED_OCTAVE_OFFSET", "KEYS", "keybed_prompt_note", "MusicTargetError", "SCHEMA", "TARGET_IDS", "compile_graph", "expected_seconds", "health",
+__all__ = ["ACE_TEXT_LIMIT", "HEADROOM_DB", "KEYBED_OCTAVE_OFFSET", "KEYS", "keybed_prompt_note", "MusicTargetError", "SCHEMA", "TARGET_IDS",
+           "ace_instrumental", "ceiling_seconds", "compile_graph", "engine_flag_problem", "expected_seconds", "find_model_files", "health",
            "load_target", "public_target", "read_pointer", "recipe", "resolve_values", "stage_plan", "take_warnings", "validate", "write_pointer"]

@@ -61,7 +61,7 @@ module.exports = PL => async () => {
     PL.shootLive = false
     await PL.install('full', { before: [INJECT, FAKE] })
     await page.evaluate(([state, map, extra]) => { window.__tlMap = map; window.__tl = Object.assign({ calls: [], revision: 1, state, kept: {}, applied: [] }, extra) }, [SAMPLE_CUT.state, SAMPLE_CUT.map, extra])
-    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 911 }) }, PROJECT)
+    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, subtitleBinding: () => 'a'.repeat(64), contextEpoch: 911 }) }, PROJECT)
     await page.waitForSelector(TL + '[data-testid="tl"][data-state="ready"]', { timeout: 8000 })
     await page.waitForTimeout(500)
     if (vp.width === 496) { await page.evaluate(s => document.querySelector(s + '[data-testid="tl"]').focus(), TL); await page.keyboard.press('Shift+Z'); await page.waitForTimeout(200) }

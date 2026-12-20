@@ -63,11 +63,15 @@ def _previz_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _previz_docs(tx: Any) -> tuple[Any, Any, dict[str, Any], dict[str, Any]]:
+def _previz_docs(tx: Any, marked: dict[str, list[str]] | None = None) -> tuple[Any, Any, dict[str, Any], dict[str, Any]]:
+    """The previz set and the shot record, old cameras in the one shape (memory only). A route that may SAVE the shot
+    record passes the Media shot marks it read before the lock (SCR-095: the save carries what the read showed)."""
     pv, plan = _planning_module("previz"), _planning_module("shot_plan")
     doc = tx.load("previz.json")
     shots = tx.load("shot-plan.json")
     plan.migrate(shots)
+    if marked:
+        plan.join_marks(shots, marked)
     return pv, plan, doc, shots
 
 
@@ -75,13 +79,50 @@ def _previz_cameras(shots: dict[str, Any], ids: Any) -> dict[str, Any]:
     return {s: (shots.get("shots") or {}).get(s, {}).get("camera") for s in ids}
 
 
-def _previz_save(tx: Any, doc: dict[str, Any], shots: dict[str, Any] | None) -> None:
+def _previz_save(tx: Any, doc: dict[str, Any], shots: dict[str, Any] | None, elements: dict[str, Any] | None = None) -> None:
     doc["revision"] = int(doc.get("revision") or 0) + 1
-    if shots is None:
+    if shots is None and elements is None:
         tx.save("previz.json", doc)
         return
-    shots["revision"] = int(shots.get("revision") or 0) + 1
-    tx.commit({"shot-plan.json": shots, "previz.json": doc})  # w22-pv SCR-082: both files or neither (planning/store.py)
+    docs = {"previz.json": doc}
+    for name, other in (("shot-plan.json", shots), ("elements.json", elements)):
+        if other is not None:
+            other["revision"] = int(other.get("revision") or 0) + 1
+            docs[name] = other
+    tx.commit(docs)  # SCR-082: every file or none (planning/store.py)
+
+
+def _previz_links(doc: dict[str, Any]) -> set[tuple[str, str | None]]:
+    """(element id, version id) of every figure of every scene that names an element."""
+    return {(f["element"], f.get("version")) for s in (doc.get("scenes") or {}).values() for f in s.get("figures") or [] if f.get("element")}
+
+
+def _previz_names_element(figures: Any) -> bool:
+    return isinstance(figures, list) and any(isinstance(f, dict) and f.get("element") for f in figures)
+
+
+def _previz_link_elements(tx: Any, sources: tuple[Any, Any] | None, before: set[tuple[str, str | None]], doc: dict[str, Any]) -> dict[str, Any] | None:
+    """A link never points at an element that is stored nowhere. Each element link this save adds
+    (vs ``before``) must name an element that is stored or that the Elements read projects (``sources``: the script's
+    parts and Media names, read before the lock); one that is neither is refused (element_unknown, version_unknown) and
+    nothing is written. Returns the elements document to store in the same commit when a link names an element only the
+    read projected (SCR-095: the explicit save carries it), else None (stored ids need no extra write)."""
+    added = _previz_links(doc) - before
+    if not added:
+        return None
+    els = _planning_module("elements")
+    catalogue = tx.load("elements.json")
+    stored = _elements_stored_ids(catalogue)
+    if sources is not None:
+        els.seed(catalogue, *sources)
+    rows = {e["id"]: e for e in catalogue["elements"] if e.get("id")}
+    for element, version in sorted(added, key=lambda x: (x[0], x[1] or "")):
+        row = rows.get(element)
+        if row is None:
+            raise _planning_module("previz").PrevizRefusal("element_unknown", f"No element {element} is stored or shown by the Elements read; nothing was saved.")
+        if version is not None and version not in {v["id"] for v in row["versions"]}:
+            raise _planning_module("previz").PrevizRefusal("version_unknown", f"{row['name']} has no version {version}; nothing was saved.")
+    return catalogue if {e for e, _v in added} - stored else None
 
 
 def _previz_answer(work: Any) -> dict[str, Any]:
@@ -119,15 +160,18 @@ def _previz_read(request: PrevizReadRequest) -> dict[str, Any]:
 
 def _previz_write(request: PrevizWriteRequest) -> dict[str, Any]:
     directory = _planning_project(request.project_ref)
+    # A set naming elements resolves them as the Elements read shows them (sources read before the lock)
+    sources = _elements_seed_sources(request.project_ref, directory) if isinstance(request.set, dict) and _previz_names_element(request.set.get("figures")) else None
     with _planning_open(request.project_ref, directory) as tx:
         pv, _plan, doc, shots = _previz_docs(tx)
         if request.expected_revision != int(doc.get("revision") or 0):
             return {"ok": False, "reason_code": "previz_conflict", "message": "The previz set changed meanwhile.", "revision": doc.get("revision")}
+        links = _previz_links(doc)
         before = doc["scenes"].get(request.scene)
         after = pv.apply_set(doc, request.scene, request.set)
         doc["scenes"][request.scene] = after
         proposal = _previz_hermes(pv, doc, request.scene, "changed the set", before, after, {}, {})
-        _previz_save(tx, doc, None)
+        _previz_save(tx, doc, None, _previz_link_elements(tx, sources, links, doc))
     return _previz_out(pv, doc, shots, request.scene, proposal=proposal and proposal["id"])
 
 
@@ -137,8 +181,9 @@ def _previz_camera(request: PrevizCameraRequest) -> dict[str, Any]:
     scene = _previz_scene_of_shot(request.project_ref, directory, request.shot)  # the script's own lock, taken before ours
     if request.expected_revision is None:
         raise _planning_module("previz").PrevizRefusal("revision_required", "Give expected_revision (continuo_previz_read shot_plan_revision).")
+    marked = _shot_plan_marks(request.project_ref.project_id)  # SCR-095: before our lock, like the shot plan routes
     with _planning_open(request.project_ref, directory) as tx:
-        pv, plan, doc, shots = _previz_docs(tx)
+        pv, plan, doc, shots = _previz_docs(tx, marked)
         if request.expected_revision != int(shots.get("revision") or 0):
             return {"ok": False, "reason_code": "previz_conflict", "message": "The shot's camera changed meanwhile; nothing was saved.", "shot_plan_revision": int(shots.get("revision") or 0)}
         before = _previz_cameras(shots, [request.shot])
@@ -178,8 +223,10 @@ def _previz_figure(request: PrevizFigureRequest) -> dict[str, Any]:
     """Place one figure (by id; new without one): in the scene, or with ``shot`` as that shot's override only."""
     directory = _planning_project(request.project_ref)
     number = _previz_shot_number(request.project_ref, directory, request.shot)  # lane w24-rest: the Undo line's shot
+    sources = _elements_seed_sources(request.project_ref, directory) if _previz_names_element([request.figure]) else None  # F3
     with _planning_open(request.project_ref, directory) as tx:
         pv, _plan, doc, shots = _previz_docs(tx)
+        links = _previz_links(doc)
         before = doc["scenes"].get(request.scene)
         current = pv.scene_of(doc, request.scene)
         fid = request.figure.get("id")
@@ -200,7 +247,7 @@ def _previz_figure(request: PrevizFigureRequest) -> dict[str, Any]:
         after = pv.apply_set(doc, request.scene, patch)
         doc["scenes"][request.scene] = after
         proposal = _previz_hermes(pv, doc, request.scene, _previz_figure_label(request, current, number), before, after, {}, {})
-        _previz_save(tx, doc, None)
+        _previz_save(tx, doc, None, _previz_link_elements(tx, sources, links, doc))
     return _previz_out(pv, doc, shots, request.scene, proposal=proposal and proposal["id"])
 
 
@@ -235,10 +282,15 @@ def _previz_block(request: PrevizBlockRequest) -> dict[str, Any]:
     # capitals who never speak are people of the scene too
     known = {p["name"].casefold() for p in people} | {c["name"].casefold() for c in derived.get("characters") or []}
     people += [{"name": n} for n in _planning_module("previz").introduced_names(scene_text) if n.casefold() not in known]
-    # The script's characters are elements once read (seeded, contract 4 tombstones respected): the same read as the page.
-    catalogue = _elements_read(ElementsReadRequest(project_ref=request.project_ref))
+    # The script's characters are elements as the Elements read shows them (seeded, contract 4 tombstones respected).
+    # SCR-095: that read writes nothing; a figure naming an element only projected so far stores it with the block.
+    sources = _elements_seed_sources(request.project_ref, directory)
+    marked = _shot_plan_marks(request.project_ref.project_id)  # SCR-095: carried if the block saves cameras
     with _planning_open(request.project_ref, directory) as tx:
-        pv, plan, doc, shots = _previz_docs(tx)
+        pv, plan, doc, shots = _previz_docs(tx, marked)
+        catalogue = tx.load("elements.json")
+        stored_ids = _elements_stored_ids(catalogue)
+        _planning_module("elements").seed(catalogue, *sources)
         for p in people:
             el = next((e for e in catalogue.get("elements") or [] if e.get("kind") == "character" and e["name"].casefold() == p["name"].casefold() and e.get("id")), None)
             if el:
@@ -257,14 +309,19 @@ def _previz_block(request: PrevizBlockRequest) -> dict[str, Any]:
         after_cams = _previz_cameras(shots, touched)
         proposal = pv.propose(doc, request.scene, _film_caller(), f"blocked scene from the script · {len(touched)} cameras", _previz_now(),
                               {"set": before, "cameras": before_cams}, {"set": new_set, "cameras": after_cams})
-        _previz_save(tx, doc, shots if cams else None)
+        named = {f.get("element") for f in new_set.get("figures") or []}
+        _previz_save(tx, doc, shots if cams else None, catalogue if named & (_elements_stored_ids(catalogue) - stored_ids) else None)
     return _previz_out(pv, doc, shots, request.scene, proposal=proposal["id"], cameras_added=touched)
 
 
 def _previz_review(request: PrevizReviewRequest) -> dict[str, Any]:
     directory = _planning_project(request.project_ref)
+    marked = _shot_plan_marks(request.project_ref.project_id)  # SCR-095: carried if an undo saves cameras
+    # An undo can bring back a figure's element link; it resolves as the Elements read shows them
+    sources = _elements_seed_sources(request.project_ref, directory) if request.action == "undo" else None
     with _planning_open(request.project_ref, directory) as tx:
-        pv, plan, doc, shots = _previz_docs(tx)
+        pv, plan, doc, shots = _previz_docs(tx, marked)
+        links = _previz_links(doc)
         proposal = pv.find_proposal(doc, request.proposal)
         restored: list[str] = []
         if request.action == "undo":
@@ -287,7 +344,7 @@ def _previz_review(request: PrevizReviewRequest) -> dict[str, Any]:
                     record.setdefault("details", {})["lens"] = cam["lens_mm"]
                 restored.append(shot)
         proposal["state"] = "undone" if request.action == "undo" else "dismissed"
-        _previz_save(tx, doc, shots if restored else None)
+        _previz_save(tx, doc, shots if restored else None, _previz_link_elements(tx, sources, links, doc) if request.action == "undo" else None)
     return _previz_out(pv, doc, shots, proposal["scene"], proposal=proposal["id"], state=proposal["state"], restored=restored)
 
 

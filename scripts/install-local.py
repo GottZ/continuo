@@ -550,6 +550,7 @@ def _record_backup(
         "created_at": tx_name,
         "source_commit": head,
         "previous_source_commit": previous_source_commit,
+        "previous_manifest": _installed_manifest(hermes_home),
         "files": {},
         "package_surfaces": package_surfaces or {},
         "blob_dir": _relative_live_path(hermes_home, tx_dir, "backup blob directory"),
@@ -1120,6 +1121,10 @@ def _rewrite_manifest_from_backup(hermes_home: Path, record_path: Path, rolled_b
     # BCK-248: the restored files are those of the install BEFORE this record's one. The record's own source_commit
     # is the newer install, which the manifest named after a rollback until now. A record written before the
     # previous commit was kept names none, never the newer one.
+    previous_manifest = record.get("previous_manifest")
+    if isinstance(previous_manifest, dict) and isinstance(previous_manifest.get("files"), dict) and isinstance(previous_manifest.get("packages"), dict):
+        files = previous_manifest["files"]
+        package_payload = previous_manifest["packages"]
     previous = record.get("previous_source_commit")
     source_commit = previous if isinstance(previous, str) and previous else None
     manifest_path = _confined_live_path(hermes_home, f"plugins/{INSTALLED_PLUGIN_ID}/{INSTALL_MANIFEST_NAME}", "install manifest")

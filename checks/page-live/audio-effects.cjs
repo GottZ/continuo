@@ -20,7 +20,7 @@ module.exports = PL => async () => {
     const readiness = () => S.ready ? { ready: true, state: 'ready', reason: null } : { ready: false, state: 'pack_missing', reason: 'The VST chain node pack is not installed on the engine' }
     // As the backend: the lanes are part of what a render was made with (their digest is in the render key).
     const key = b => `${b.chain}|${b.loudness}|${b.target_lufs ?? ''}|${b.preview ? JSON.stringify(b.preview) : ''}|${b.automation ? JSON.stringify(b.automation) : ''}`
-    const result = b => ({ result_id: (b.chain === 'big-room' ? 'b' : 'a').repeat(64), chain: b.chain, revision: chains().find(c => c.name === b.chain).revision,
+    const result = b => ({ source_sha256: 'd'.repeat(64), result_id: (b.chain === 'big-room' ? 'b' : 'a').repeat(64), chain: b.chain, revision: chains().find(c => c.name === b.chain).revision,
       settings: { loudness: b.loudness, target_lufs: b.target_lufs ?? null, ceiling_dbtp: -1, ...(b.preview ? { preview: b.preview } : {}) },
       measured: { lufs: b.loudness === 'off' ? -19.4 : (b.target_lufs ?? chains().find(c => c.name === b.chain).defaults.target_lufs), true_peak_dbtp: -1.2, channels: 2, seconds: 30, longer_by_seconds: b.chain === 'big-room' ? 2.4 : 0, loudness_status: b.loudness === 'off' ? 'off' : 'target_met', ceiling_held: true } })
     const base = window.fakeRest
@@ -47,7 +47,7 @@ module.exports = PL => async () => {
       }
       if (url === '/audio/effects/stop') { S.job.stopped = true; return { ok: true, job_id: S.job.id, chain: S.job.body.chain, status: 'running', progress: 0.4, stage: 'rendering' } }
       if (url === '/audio/effects/sound') return { ok: true, mime: 'audio/flac', which: b.which, result_id: b.result_id, data_b64: 'ZkxhQw==' }
-      if (url === '/audio/effects/to-media') return { ok: true, folder: 'Effects', added: { name: 'Harbour_audio_free_1_20261207-120000 · long-song · ' + b.chain + '.flac', path: 'C:/music/output/Effects/Harbour_audio_free_1 · long-song.flac', chain: b.chain, result_id: b.result_id, item_id: 'file:' + 'c'.repeat(64) } }
+      if (url === '/audio/effects/to-media') return { ok: true, folder: 'Effects', added: { name: 'Harbour_audio_free_1_20261207-120000 · long-song · ' + b.chain + '.flac', path: 'C:/music/output/Effects/Harbour_audio_free_1 · long-song.flac', chain: b.chain, result_id: b.result_id, item_id: 'file:' + 'f'.repeat(64) } }
       // Chain builder: the engine's plugins, one chain's stages, one stage's knobs, a save by names.
       if (url === '/audio/effects/plugins') return { ok: true, builtins: ['Delay', 'Reverb'], plugins: [
         { name: 'Ember', kind: 'effect', vendor: 'awk studios' }, { name: 'Bigsynth', kind: 'instrument', vendor: 'Synthco' }, { name: 'Oldtape', kind: 'unknown', vendor: null }] }
@@ -174,8 +174,10 @@ module.exports = PL => async () => {
       await page.evaluate(() => {
         const C = window.__cut = { calls: [] }, prev = window.fakeRest
         C.prev = prev
+        const clip = (id, hash) => ({ id, type: 'clip', label: 'long-song.wav', source: { kind: 'media', ref: 'file:' + hash.repeat(64) } })
+        C.items = [clip('dry1', 'd'), clip('foreign', 'e')]
         window.fakeRest = async (url, opts = {}) => {
-          if (url === '/projects/timeline/read') return { revision: 7, state: { active: 't1', timelines: [{ id: 't1', rate: { num: 24, den: 1 }, tracks: [{ kind: 'audio', role: 'music', items: [{ id: 'dry1', type: 'clip', label: 'long-song.wav', source: { kind: 'media', ref: 'file:' + 'd'.repeat(64) } }] }] }] } }
+          if (url === '/projects/timeline/read') return { revision: 7, state: { active: 't1', timelines: [{ id: 't1', rate: { num: 24, den: 1 }, tracks: [{ kind: 'audio', role: 'music', items: C.items }] }] } }
           if (url === '/projects/timeline/audio/add') { C.calls.push({ url, body: opts.body }); return { audio: [{ ref: 'file:' + 'f'.repeat(64), samples: 48000 * 32, sample_rate: 48000, channels: 2, name: 'fx.flac' }] } }
           if (url === '/projects/timeline/apply') { C.calls.push({ url, body: opts.body }); return { error: { code: 'timeline_conflict' } } }
           return prev(url, opts)
@@ -193,6 +195,27 @@ module.exports = PL => async () => {
       PL.step(opts.includes('fx:Effects · big-room') && mediaAfter === mediaBefore + 1 && cut[0] && cut[0].body.paths[0] === 'C:/music/output/Effects/Harbour_audio_free_1 · long-song.flac'
         && ops.length === 2 && ops[0].op === 'delete' && JSON.stringify(ops[0].clips) === '["dry1"]' && ops[1].op === 'place_audio' && ops[1].clip.source.ref === 'file:' + 'f'.repeat(64) && ops[1].role === 'music',
         `AE Use in Cut: "Effects · big-room" adds the result to Media and puts it in the dry song's place in one apply ${JSON.stringify({ opts, ops: ops.map(o => o.op) })}`)
+      PL.step(cut.length === 2 && apply.body.expected_revision === 7, 'AE Use in Cut: one registration and one revision-checked apply')
+      // Only a namesake at frame zero: let placement report the collision, never delete it first.
+      await page.evaluate(() => { window.__cut.items.shift(); window.__cut.calls = [] })
+      await page.click(SH + '[data-testid="aud-use-in-cut"]')
+      await until(() => window.__cut.calls.some(c => c.url === '/projects/timeline/apply'))
+      const alone = await page.evaluate(() => window.__cut.calls)
+      PL.step(alone.length === 2 && alone[1].body.expected_revision === 7 && alone[1].body.ops.length === 1 && alone[1].body.ops[0].op === 'place_audio'
+        && alone[1].body.ops[0].clip.source.ref === 'file:' + 'f'.repeat(64), 'AE Use in Cut: do not delete a namesake when the dry source is absent')
+      // No confirmation of the selected result: refuse before touching the timeline.
+      await page.evaluate(() => {
+        const C = window.__cut, prev = window.fakeRest
+        C.calls = []
+        window.fakeRest = async (url, opts) => {
+          const out = await prev(url, opts)
+          if (url === '/audio/effects/to-media') delete out.added.result_id
+          return out
+        }
+      })
+      await page.click(SH + '[data-testid="aud-use-in-cut"]')
+      await until(s => /Not placed · Could not match the processed audio/.test((document.querySelector(s + '[data-testid="aud-use-note"]') || {}).textContent || ''), SH)
+      PL.step(await page.evaluate(() => window.__cut.calls.length === 0), 'AE Use in Cut: no registration or apply without result confirmation')
       await page.evaluate(() => { window.fakeRest = window.__cut.prev })
       await page.selectOption(SH + '[data-testid="aud-use-source"]', 'mix-range')
 
@@ -229,7 +252,7 @@ module.exports = PL => async () => {
       await page.fill(CB + '[data-testid="aud-cb-name"]', 'my chain!')
       const typed = await page.evaluate(c => ({ value: document.querySelector(c + '[data-testid="aud-cb-name"]').value, why: !!document.querySelector(c + '[data-testid="aud-cb-why"]'),
         off: document.querySelector(c + '[data-testid="aud-cb-save"]').getAttribute('aria-disabled') }), CB)
-      PL.step(why0 === 'Name the chain' && typed.value === 'my-chain' && !typed.why && typed.off !== 'true',
+      PL.step(why0 === 'The chain needs a name' && typed.value === 'my-chain' && !typed.why && typed.off !== 'true',
         `AE builder: why Save is off is said in words; a typed name with a space becomes a chain name and Save turns on (${why0} → ${JSON.stringify(typed)})`)
       await page.click(CB + '[data-testid="aud-cb-save"]')
       await until(c => !document.querySelector(c.trim()), CB)

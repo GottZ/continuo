@@ -27,14 +27,23 @@ def _recent_project_folders(directory: str, project_id: str) -> list[str]:
     return [root for root in roots if os.path.isdir(root)]
 
 
-def _recent_media_facts(roots: list[str]) -> dict[str, Any]:
-    """Count pictures, clips and sounds under ``roots`` (bounded walk) and find the newest picture and clip."""
+def _recent_media_facts(roots: list[str], excluded_dirs: Any = ()) -> dict[str, Any]:
+    """Count pictures, clips and sounds under ``roots`` (bounded walk) and find the newest picture and clip.
+
+    ``excluded_dirs`` names folders (a project's own work folder) the cover never comes from: pruned like in
+    _scan_media_roots, compared as real paths (a root spelled through a junction or an 8.3 short name prunes the
+    same folders as the scan), so dominant derived files neither spend this walk's budget nor win the cover. The
+    cover keeps the root spelling it was given, the folder the thumbnail request approves."""
+    exclusions, _unusable = _media_exclusions(excluded_dirs)
     deadline = time.monotonic() + RECENT_COUNT_TIME_BUDGET_S
     scanned = 0
     seen: set[str] = set()
     count = 0
     newest: dict[str, tuple[float, str, str]] = {}
     for root in roots:
+        real_root = _approved_roots_module.canonical(root) if exclusions else None
+        if exclusions and (real_root is None or _media_excluded(root, exclusions, root, real_root)):
+            continue  # a nested approved root never brings an excluded folder back; the scan refuses an unreal root
         queue: collections.deque[tuple[str, int]] = collections.deque([(root, 0)])
         while queue:
             folder, depth = queue.popleft()
@@ -48,6 +57,8 @@ def _recent_media_facts(roots: list[str]) -> dict[str, Any]:
                             break
                         try:
                             if entry.is_dir(follow_symlinks=False):
+                                if exclusions and _media_excluded(entry.path, exclusions, root, real_root):
+                                    continue
                                 if not _media_dir_is_skipped(entry) and depth < MEDIA_LIST_MAX_DEPTH:
                                     queue.append((entry.path, depth + 1))
                                 continue
@@ -83,12 +94,15 @@ def _recent_scene_count(directory: str, project_id: str) -> int:
         return 0
 
 
-def _recent_project_facts(directory: str, project_id: str) -> dict[str, Any]:
+def _recent_project_facts(directory: str, project_id: str, excluded_dirs: Any = ()) -> dict[str, Any]:
+    """item_count and cover of one project. ``excluded_dirs`` is the explicit work-folder list a caller holds for this
+    project; the count and the cover read the same exclusions, so Start and Media agree for the same view. The
+    Recent route passes none yet (no stored folder role): its answer is unchanged."""
     try:
         roots = _recent_project_folders(directory, project_id)
     except Exception:  # noqa: BLE001 - an unreadable project counts nothing
         roots = []
-    media = _recent_media_facts(roots) if roots else {"count": 0, "newest": {}}
+    media = _recent_media_facts(roots, excluded_dirs) if roots else {"count": 0, "newest": {}}
     newest = media["newest"]
     cover = None
     for kind in ("image", "video"):
@@ -99,7 +113,7 @@ def _recent_project_facts(directory: str, project_id: str) -> dict[str, Any]:
     # the Media listing's own counter, files_found of the bounded /media/list walk over the same folders, so Start and
     # Media's All media never disagree. Scenes are not media and no longer count.
     try:
-        counted = int(_scan_media_roots(roots)["summary"]["files_found"]) if roots else 0
+        counted = int(_scan_media_roots(roots, excluded_dirs)["summary"]["files_found"]) if roots else 0
     except Exception:  # noqa: BLE001 - an unreadable project counts nothing
         counted = 0
     return {"item_count": counted, "cover": cover}
@@ -117,7 +131,8 @@ def _recent_with_facts(answer: Any) -> Any:
         facts: dict[str, Any] = {"item_count": 0, "cover": None}
         if project.get("available") is not False:
             try:
-                facts = _recent_project_facts(_recent_directory(store, project["project_id"]), project["project_id"])
+                directory = _recent_directory(store, project["project_id"])  # the saved work folders stay out (N2)
+                facts = _recent_project_facts(directory, project["project_id"], _project_work_dirs(directory, project["project_id"]))
             except Exception:  # noqa: BLE001 - the list still reads
                 pass
         projects.append({**project, **facts})

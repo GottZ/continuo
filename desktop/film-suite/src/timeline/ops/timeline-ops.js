@@ -13,6 +13,8 @@ import { PRO_OPS, curveGuard, curveHeads, fitTransitions } from './timeline-pro.
 import { CUT_OPS } from './timeline-cut.js'
 import { NEST_OPS } from './timeline-nest.js'
 import { FRAME_OPS } from './timeline-frame-op.js'
+import { PLACE_OPS } from './timeline-alternatives.js'
+import { placeOriginalProblem } from './timeline-place-rules.js'
 import { fixParts } from './timeline-frame.js'
 // Lane w23-bins: the nest facts the route fills in (and the page-live fakes answer with), re-exported for them.
 export { cutsList, nestInfo } from './timeline-nest.js'
@@ -23,6 +25,8 @@ import {
   opAddMarker, opAddTimeline, opFitToBeats, opMoveMarker, opPlaceMusic, opPutSlot, opRemoveMarker,
   opRemoveMusic, opRenameTimeline, opSetActive,
 } from './timeline-music.js'
+
+import { CAPABILITIES } from './timeline-memory.js'
 
 export const OPS = Object.freeze({
   append: opAppend, insert: opInsert, overwrite: opOverwrite, split: opSplit,
@@ -38,6 +42,7 @@ export const OPS = Object.freeze({
   ...CUT_OPS,
   ...NEST_OPS,
   ...FRAME_OPS,
+  ...PLACE_OPS,
 })
 const STATE_LEVEL = new Set(['add_timeline', 'set_active', 'put_slot', 'duplicate_timeline', 'delete_timeline'])
 
@@ -99,29 +104,56 @@ function postPass(timeline, before, pending) {
 }
 
 // Apply one verb by name; returns { state, result }. `state` is untouched.
-export function applyOp(state, op) {
+// The model-level options of the caller (never an op field): today only timing_memory (timeline-memory.js).
+function capabilitiesOf(options) {
+  const wanted = (options && options.capabilities) || []
+  if (!Array.isArray(wanted) && !(wanted instanceof Set)) bad('capabilities must be a list')
+  const list = [...wanted]
+  if (list.some(c => typeof c !== 'string' || !CAPABILITIES.includes(c))) bad('capabilities must be among ' + [...CAPABILITIES].sort().join(', '))
+  return new Set(list)
+}
+
+// F3 (both twins): a place that stays keeps its original takes[0].
+export function checkOriginals(before, after) {
+  const problem = placeOriginalProblem(before, after)
+  if (problem !== null) fail(problem[0], problem[1])
+}
+
+// Place ids a project's history already used: a new or forked place never gets one of them.
+function reservedOf(options) {
+  const list = [...((options && options.reservedPlaces) || [])]
+  if (list.some(v => typeof v !== 'string')) bad('reservedPlaces must be place ids')
+  return new Set(list)
+}
+
+export function applyOp(state, op, options = {}) {
+  const capabilities = capabilitiesOf(options)
+  const reservedPlaces = reservedOf(options)
   if (op === null || typeof op !== 'object' || Array.isArray(op) || typeof op.op !== 'string') bad('an op is an object with an op name')
   const handler = Object.prototype.hasOwnProperty.call(OPS, op.op) ? OPS[op.op] : null
   if (!handler) fail('unknown_op', `unknown op ${op.op}`)
   const work = clone(state), args = clone(op)
   const target = STATE_LEVEL.has(op.op) ? null : timelineOf(work, args)
   const before = target ? edges(target) : new Map()
-  const ctx = { minFrames: 1, pendingAnchors: [] }
+  const ctx = { minFrames: 1, pendingAnchors: [], capabilities, reservedPlaces }
   const heads = curveHeads(target) // lane w6-tempo: speed keys count from a clip's first frame
   const result = handler(work, args, ctx)
-  if (target) { postPass(target, before, ctx.pendingAnchors); curveGuard(heads, target, op.op); fixParts(target) } // fixParts: lane w47-p3
+  checkOriginals(state, work) // a place that stays keeps its original, whatever the verb
+  if (target) { postPass(target, before, ctx.pendingAnchors); curveGuard(heads, target, op.op); fixParts(target) } // fixParts: the parts of a split move keep their frames
   validateState(work)
   return { state: work, result }
 }
 
 // Apply a batch atomically: all verbs or none. A refusal carries `opIndex`.
-export function applyOps(state, ops) {
+export function applyOps(state, ops, options = {}) {
+  const capabilities = capabilitiesOf(options)
+  const reservedPlaces = reservedOf(options)
   if (!Array.isArray(ops) || ops.length < 1 || ops.length > 500) bad('ops must be a list of 1..500 ops')
   validateState(state)
   const results = []
   let current = state
   ops.forEach((op, index) => {
-    try { const out = applyOp(current, op); current = out.state; results.push(out.result) }
+    try { const out = applyOp(current, op, { capabilities, reservedPlaces }); current = out.state; results.push(out.result) }
     catch (error) { if (error instanceof TimelineError) error.opIndex = index; throw error }
   })
   return { state: current, results }
@@ -137,4 +169,5 @@ export { TimelineError, validateState }
 export { refsOf, summarize } from './timeline-summary.js'
 // Lane w39-words: the editor's phrases of the ops (the label rule of routes/projects/timeline_1.py, and old labels mapped).
 export { OP_WORDS, labelFor, opPhrase, wordedLabel } from './timeline-words.js'
-export { defaultState, newTimeline, SCHEMA, SCHEMA_1_1, schemaOf } from './timeline-schema.js'
+export { defaultState, newTimeline, SCHEMA, SCHEMA_1_1, SCHEMA_1_2, schemaOf } from './timeline-schema.js'
+export { CAPABILITIES, withoutTimingMemory } from './timeline-memory.js'

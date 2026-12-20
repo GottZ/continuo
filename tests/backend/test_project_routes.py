@@ -72,6 +72,192 @@ class ProjectRouteTests(unittest.TestCase):
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             return await client.post(path, json=payload)
 
+    def test_subtitle_binding_follows_the_open_folder_not_the_project_id(self) -> None:
+        import shutil
+
+        api = self.api
+        a, b = self.projects / "first", self.projects / "copy"
+        made = self._create(a, bind_subtitles=True)
+        token = made["subtitle_binding"]
+        self.assertRegex(token, r"^[0-9a-f]{64}$")
+        self.assertEqual(set(made), {"project", "shoot", "subtitle_binding"})
+        pid = made["project"]["project_id"]
+        state = api._timeline_module("schema").default_state()
+        self.project_store.write_timeline(a, project_id=pid, expected_revision=0, state=state, label="Test")
+        query = dict(project_ref={"project_id": pid}, timeline_id=state["active"])
+
+        def post(route, **body):
+            response = self.run_async(self._http_post("/projects/" + route, body))
+            self.assertEqual(response.status_code, 200)
+            return response.json()
+
+        read = "subtitles/read"
+        apply = "subtitles/apply"
+        edit = dict(expected_revision=1, ops=[{"op": "set_track", "enabled": False}])
+        seed = post(apply, **query, expected_revision=0, ops=[{"op": "set_track", "preset": "social"}])
+        self.assertEqual(seed["revision"], 1)
+        shutil.copytree(a, b)
+        files = [d / "state/subtitles.json" for d in (a, b)]
+        before = [f.read_bytes() for f in files]
+        for route, args in [("open", dict(directory=str(a))), ("open-recent", dict(project_id=pid))]:
+            plain = post(route, **args)
+            self.assertNotIn("subtitle_binding", plain)
+            self.assertEqual(post(route, **args, bind_subtitles=True), dict(plain, subtitle_binding=token))
+            bound = dict(query, subtitle_binding=token)
+            self.assertEqual(post(read, **bound), post(read, **query))
+            other = post("open", directory=str(b), bind_subtitles=True)
+            self.assertEqual(other["project"]["project_id"], pid)
+            self.assertNotEqual(other["subtitle_binding"], token)
+            for endpoint, extra in [(read, {}), (apply, edit)]:
+                refusal = post(endpoint, **bound, **extra)
+                self.assertFalse(refusal["ok"])
+                self.assertEqual(refusal["reason_code"], "subtitle_binding_changed")
+                self.assertEqual(refusal["error"]["code"], "subtitle_binding_changed")
+                self.assertNotIn(token, json.dumps(refusal))
+            self.assertEqual([f.read_bytes() for f in files], before)
+            post("open", directory=str(a))
+
+        resolve = api._project_reference_directory
+
+        def switch_after_resolution(ref):
+            selected = resolve(ref)
+            self.recent_store.open_project(b)
+            return selected
+
+        with mock.patch.object(api, "_project_reference_directory", side_effect=switch_after_resolution) as lookup:
+            saved = post(apply, **bound, **edit)
+            lookup.assert_called_once()
+        self.assertEqual(saved["revision"], 2)
+        self.assertFalse(saved["track"]["enabled"])
+        self.assertNotEqual(files[0].read_bytes(), before[0])
+        self.assertEqual(files[1].read_bytes(), before[1])
+        bound["project_ref"] = dict(project_id=pid, directory=str(a))
+        self.assertEqual(post(apply, **bound, **edit)["reason_code"], "subtitles_conflict")
+        self.assertEqual(post(read, **bound)["revision"], 2)
+
+    def test_recent_switch_before_locked_open_uses_one_selection(self) -> None:
+        import shutil
+
+        a, b = self.projects / "a", self.projects / "b"
+        made = self._create(a, bind_subtitles=True)
+        pid = made["project"]["project_id"]
+        shutil.copytree(a, b)
+
+        def switch():
+            self.recent_store.open_project(b)
+            return self.image_root, None
+
+        with mock.patch.object(self.api, "_module_root_or_state", side_effect=switch):
+            answer = self.run_async(self.api.projects_open_recent(
+                self.api.ProjectOpenRecentRequest(project_id=pid, bind_subtitles=True)))
+        self.image_root.open_project.assert_called_with(str(b), expected_project_id=pid)
+        self.assertNotEqual(answer["subtitle_binding"], made["subtitle_binding"])
+        picker = self.run_async(self.api.projects_open(self.api.ProjectOpenRequest(directory=str(b), bind_subtitles=True)))
+        self.assertEqual(answer["subtitle_binding"], picker["subtitle_binding"])
+
+    def test_subtitle_binding_is_strict_and_only_on_read_apply_and_transcribe(self) -> None:
+        api = self.api
+        ref = {"project_id": "prj_" + "a" * 32}
+        for model, args in [(api.ProjectCreateRequest, dict(directory="a", name="A")),
+                            (api.ProjectOpenRequest, dict(directory="a")), (api.ProjectOpenRecentRequest, ref)]:
+            self.assertFalse(model(**args).bind_subtitles)
+            for value in (1, "true", None):
+                with self.assertRaises(ValueError):
+                    model(**args, bind_subtitles=value)
+        for model, args in [(api.SubtitlesReadRequest, {}), (api.SubtitlesApplyRequest, dict(expected_revision=0, ops=[{}])),
+                            (api.SubtitlesTranscribeRequest, {})]:
+            self.assertIsNone(model(**args, project_ref=ref).subtitle_binding)
+            self.assertEqual(model(**args, project_ref=ref, subtitle_binding="a" * 64).subtitle_binding, "a" * 64)
+            for bad in (None, 1, "", "0" * 63, "A" * 64, "a" * 65):
+                with self.assertRaises(ValueError):
+                    model(**args, project_ref=ref, subtitle_binding=bad)
+        with self.assertRaises(ValueError):
+            api.ProjectReference(**ref, subtitle_binding="a" * 64)
+        for model, extra in [(api.SubtitlesExportRequest, {}), (api.SubtitlesFrameRequest, {"cue": "st-12345678"}),
+                             (api.SubtitlesStatusRequest, {"job_id": "subtx_" + "a" * 32})]:
+            args = extra if model is api.SubtitlesStatusRequest else dict(extra, project_ref=ref)
+            model(**args)
+            with self.assertRaises(ValueError):
+                model(**args, subtitle_binding="a" * 64)
+
+    def test_subtitle_binding_transcribe_checks_start_worker_and_locked_folder(self) -> None:
+        import shutil
+
+        api = self.api
+        a, b = self.projects / "first", self.projects / "copy"
+        made = self._create(a, bind_subtitles=True)
+        pid, token = made["project"]["project_id"], made["subtitle_binding"]
+        state = api._timeline_module("schema").default_state()
+        state["timelines"][0]["tracks"][0]["items"].append({"type": "gap", "id": "gap_1", "duration_frames": 96})
+        self.project_store.write_timeline(a, project_id=pid, expected_revision=0, state=state, label="Test")
+        shutil.copytree(a, b)
+        payload = dict(project_ref={"project_id": pid}, timeline_id=state["active"], subtitle_binding=token, wait_ms=20000)
+        files = [folder / "state/subtitles.json" for folder in (a, b)]
+
+        def post(body=payload, suffix=""):
+            response = self.run_async(self._http_post("/projects/subtitles/transcribe" + suffix, body))
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn(token, response.text)
+            self.assertNotIn(self.root.name, response.text)
+            return response.json()
+
+        def refused(answer):
+            self.assertFalse(answer["ok"])
+            self.assertEqual(answer["reason_code"], "subtitle_binding_changed")
+            self.assertEqual(answer["error"]["code"], "subtitle_binding_changed")
+            self.assertFalse(any(f.exists() for f in files))
+
+        def failed_job(answer):
+            refused(answer)
+            self.assertEqual(answer["state"], "failed")
+            self.assertIsNone(answer["result"])
+            self.assertEqual(post({"job_id": answer["job_id"]}, "/status"), answer)
+
+        worker = api._subtitles_transcribe_work
+
+        def switch_then_run(*args):
+            self.recent_store.open_project(b)
+            return worker(*args)
+
+        def recognize(*args):
+            return [{"w": "Test", "start": 4, "end": 20}], "en"
+
+        def replace_before_lock(*args):
+            # Keep the selected path and project ID, change the actual directory under it.
+            a.rename(self.projects / "original")
+            b.rename(a)
+            return recognize(*args)
+
+        with mock.patch.object(api, "_subtitles_recognize", side_effect=recognize) as engine:
+            self.recent_store.open_project(b)
+            jobs = set(api._SUBTITLES_JOBS)
+            rejected = post()
+            refused(rejected)
+            self.assertNotIn("job_id", rejected)
+            self.assertEqual(set(api._SUBTITLES_JOBS), jobs)
+            self.recent_store.open_project(a)
+            with mock.patch.object(api, "_subtitles_transcribe_work", side_effect=switch_then_run):
+                failed_job(post())
+            engine.assert_not_called()
+            self.recent_store.open_project(a)
+            engine.side_effect = replace_before_lock
+            failed_job(post())
+            engine.assert_called_once()
+            self.assertFalse((self.projects / "original/state/subtitles.json").exists())
+            a.rename(b)
+            (self.projects / "original").rename(a)
+            engine.side_effect = recognize
+            success = post()
+            self.assertEqual(success["state"], "done")
+            self.assertEqual(success["result"]["revision"], 1)
+            self.assertEqual(success["result"]["words"], 1)
+            self.assertTrue(files[0].is_file())
+            self.assertFalse(files[1].exists())
+            legacy = post({k: v for k, v in payload.items() if k != "subtitle_binding"})
+            self.assertEqual(legacy["result"]["revision"], 2)
+            self.assertEqual(engine.call_count, 3)
+            self.assertFalse(files[1].exists())
+
     def test_create_open_and_open_recent_return_public_project_and_state(self) -> None:
         directory = self.projects / "booth"
         created = self._create(directory)

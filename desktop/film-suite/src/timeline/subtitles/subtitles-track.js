@@ -210,6 +210,7 @@ function SubsMenu({ subs, model, playhead, project, onSelect }) {
   }, [open])
   const data = subs.data
   const any = Boolean(data && data.cues.length)
+  const blocked = subs.busy || !subs.canWrite
   const add = addPlan(data, model, playhead)
   const run = async fn => { setOpen(false); await fn() }
   const item = (cmd, label, title, fn, disabled = false) => jsx('button', { type: 'button', role: 'menuitem', className: 'fw-menu-i', 'data-cmd': cmd, 'aria-disabled': disabled ? 'true' : undefined, title,
@@ -222,14 +223,14 @@ function SubsMenu({ subs, model, playhead, project, onSelect }) {
       title: 'Subtitles: from audio, add, SRT / WebVTT', onPointerDown: e => e.stopPropagation(), onClick: () => setOpen(o => !o), children: jsx(FwIcon, { name: 'type' }) }),
     open ? jsxs('div', { className: 'fw-menu tlv-menu tlv-soundmenu tlsub-menu', role: 'menu', 'aria-label': 'Subtitles', 'data-testid': 'tl-subs-menu', children: [
       jsx('div', { className: 'fw-menu-h', children: 'Create subtitles from audio' }, 'h1'),
-      item('create:dialogue', 'Dialogue', 'Transcribe the dialogue tracks and the clips with sound on (local, word times); edited lines stay', () => subs.transcribe({ source: 'dialogue' }), subs.busy),
-      item('create:all', 'All sound', 'Transcribe every audible sound of the cut (music and effects too); edited lines stay', () => subs.transcribe({ source: 'all' }), subs.busy),
+      item('create:dialogue', 'Dialogue', 'Transcribe the dialogue tracks and the clips with sound on (local, word times); edited lines stay', () => subs.transcribe({ source: 'dialogue' }), blocked),
+      item('create:all', 'All sound', 'Transcribe every audible sound of the cut (music and effects too); edited lines stay', () => subs.transcribe({ source: 'all' }), blocked),
       jsx('div', { className: 'fw-menu-sep', role: 'separator' }, 's1'),
       item('add', 'Add subtitle at playhead', add ? `A ${SUB_ADD_SECONDS} s line at ${formatTimecode(model.startTc + add.start, model.rate)}` : 'A subtitle is already at the playhead', async () => {
         const out = await subs.apply([{ op: 'add', start: add.start, end: add.end, text: 'Subtitle' }], 'Add subtitle')
         const made = out && out.results.find(r => r.op === 'add')
         if (made) { onSelect({ kind: 'sub', id: made.id }); $subEdit.set({ id: made.id }) }
-      }, !add || subs.busy),
+      }, !data || !add || blocked),
       jsx('div', { className: 'fw-menu-sep', role: 'separator' }, 's2'),
       item('export:srt', 'Export SRT', any ? 'SubRip file in the project output folder, frame-exact' : 'No subtitles', () => file('srt'), !any),
       item('export:vtt', 'Export WebVTT', any ? 'WebVTT file in the project output folder, frame-exact' : 'No subtitles', () => file('vtt'), !any)
@@ -246,7 +247,7 @@ function SubInlineEditor({ subs, rows, view }) {
   const row = rows.rows.find(r => r.key === 'subs')
   const cue = editing && data ? data.cues.find(c => c.id === editing.id) : null
   const [text, setText] = useState('')
-  useLayoutEffect(() => { if (cue) { setText(cue.text); const el = ref.current; if (el) { el.focus(); el.select() } } }, [cue && cue.id])
+  useLayoutEffect(() => { if (cue) { setText(cue.text); const el = ref.current; if (el) { el.focus(); el.select() } } }, [subs.scope, cue && cue.id])
   if (!cue || !row) return null
   const left = Math.max(0, (cue.start - view.start) * view.ppf), width = Math.max(160, (cue.end - cue.start) * view.ppf)
   const done = write => {
@@ -270,13 +271,13 @@ function SubtitleOverlay({ subs, frame, project }) {
   useEffect(() => {
     if (!st) { setImg(null); return undefined }
     let live = true
-    void subtitleFrame(project, null, revision, st.cue, st.active).then(r => { if (live) setImg(r ? { ...r, cue: st.cue, active: st.active, revision } : null) })
+    void subtitleFrame(project, data.timelineId, revision, st.cue, st.active, subs.scope).then(r => { if (live) setImg(r ? { ...r, scope: subs.scope, cue: st.cue, active: st.active, revision } : null) })
     // The next states are fetched ahead, so playback shows them on their frame.
     const at = data.states.indexOf(st)
-    for (const next of data.states.slice(at + 1, at + 3)) void subtitleFrame(project, null, revision, next.cue, next.active)
+    for (const next of data.states.slice(at + 1, at + 3)) void subtitleFrame(project, data.timelineId, revision, next.cue, next.active, subs.scope)
     return () => { live = false }
-  }, [st ? st.cue : '', st ? st.active : null, revision])
-  if (!st || !img || img.cue !== st.cue || img.active !== st.active || img.revision !== revision) return null
+  }, [subs.scope, st ? st.cue : '', st ? st.active : null, revision])
+  if (!st || !img || img.scope !== subs.scope || img.cue !== st.cue || img.active !== st.active || img.revision !== revision) return null
   return jsx('img', { className: 'tlsub-ov', 'data-testid': 'tl-subs-overlay', 'data-cue': st.cue, 'data-active': st.active === null || st.active === undefined ? '' : String(st.active), 'data-key': img.key, src: img.url, alt: '', draggable: false })
 }
 

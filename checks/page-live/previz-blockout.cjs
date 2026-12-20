@@ -116,7 +116,7 @@ module.exports = PL => async () => {
     await H.view('previz')
     await until(s => Boolean(document.querySelector(s + '[data-testid="previz-canvas"]')), SS, 15000)
     const noKept = await agent('script_previz_blockout', { shot: s1[0].id })
-    PL.step(closed && closed.ok === false && /^Previz is not open\./.test(closed.message) && noKept && noKept.ok === false && noKept.reason_code === 'previz_no_kept_frame' && /^Keep a frame first/.test(noKept.message),
+    PL.step(closed && closed.ok === false && /^Previz is not open\./.test(closed.message) && noKept && noKept.ok === false && noKept.reason_code === 'previz_no_kept_frame' && /^No frame kept for /.test(noKept.message),
       `${at}: the refusals say what is missing: ${JSON.stringify([closed && closed.message, noKept && noKept.message])}`)
     const noCam = s1[1] ? await agent('script_previz_blockout', { shot: s1[1].id }) : { ok: false, reason_code: 'previz_no_camera', message: 'This shot has no camera.' }
     PL.step(noCam && noCam.ok === false && noCam.reason_code === 'previz_no_camera' && /^This shot has no camera\./.test(noCam.message), `${at}: a shot without a camera is refused in words: ${JSON.stringify(noCam && noCam.message)}`)

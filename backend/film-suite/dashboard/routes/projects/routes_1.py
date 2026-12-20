@@ -60,14 +60,32 @@ def _module_open(root: Any, directory: str, project_id: str) -> dict[str, Any] |
         return None
     try:
         root.open_project(directory, expected_project_id=project_id)
-        return None
+        return _module_unreadable(root, project_id)
     except _ImageFilmCompositionError as exc:
         if getattr(exc, "code", None) in _MODULE_IDENTITY_CODES:
             raise
         return _module_state(exc)
 
 
-def _with_modules(payload: dict[str, Any], modules: dict[str, Any] | None) -> dict[str, Any]:
+def _module_unreadable(root: Any, project_id: str) -> dict[str, Any] | None:
+    """Issue #44: Image is available; when the project has set-aside image jobs, the answer names them (else nothing)."""
+    try:
+        handoff = root.read_cached_project_operations(project_id)
+        unreadable = _image_unreadable_for(handoff.producer_jobs(), handoff.image_states())
+    except Exception:  # noqa: BLE001 - the open answer never fails for this list
+        return None
+    return {"image": {"state": "available", "unreadable_jobs": unreadable}} if unreadable else None
+
+
+def _opened_answer(opened: dict[str, Any], modules: dict[str, Any] | None, store: Any,
+                   directory: str, bind_subtitles: bool) -> dict[str, Any]:
+    payload = _public_project_payload(opened)
+    if bind_subtitles:
+        boundary = store.boundary
+        folder = boundary.validate_project_directory(directory, operation="open")
+        payload["subtitle_binding"] = _subtitle_binding(
+            boundary, payload["project"]["project_id"], boundary.pin_directory(folder)
+        )
     if modules:
         payload["modules"] = modules
     return payload
@@ -89,7 +107,8 @@ def _projects_create_sync(request: ProjectCreateRequest, *, allow_building_marke
                 return _folder_refusal(hermes_decision=True)  # lane p5-prj (HER-012): a Hermes-made project approves no folder
             create_kwargs["approved_roots"] = request.copy_state.get("approvedRoots", [])
             create_kwargs["copy_state"] = request.copy_state
-        opened = _recent_project_store_factory().create_project(
+        store = _recent_project_store_factory()
+        opened = store.create_project(
             request.directory,
             request.name,
             **create_kwargs,
@@ -100,7 +119,7 @@ def _projects_create_sync(request: ProjectCreateRequest, *, allow_building_marke
         # profile key, so trusted enrollment must own that first bootstrap.
         # Keep the bundle handoff after the store's successful create.
         modules = _module_open(root, request.directory, opened["project"]["project_id"]) or modules
-        return _with_modules(_public_project_payload(opened), modules)
+        return _opened_answer(opened, modules, store, request.directory, request.bind_subtitles)
     except studio_core.ProjectError as exc:
         return _project_error_response(exc)
     except _ImageFilmCompositionError as exc:
@@ -116,11 +135,12 @@ def _projects_open_sync(request: ProjectOpenRequest) -> dict[str, Any]:
     try:
         _refuse_incomplete(request.directory)
         root, modules = _module_root_or_state()
-        opened = _recent_project_store_factory().open_project(request.directory)
+        store = _recent_project_store_factory()
+        opened = store.open_project(request.directory)
         if isinstance(opened.get("moved_from"), str):
             _rebase_project_footage(opened["project"]["project_id"], opened["moved_from"], request.directory)
         modules = _module_open(root, request.directory, opened["project"]["project_id"]) or modules
-        return _with_modules(_public_project_payload(opened), modules)
+        return _opened_answer(opened, modules, store, request.directory, request.bind_subtitles)
     except studio_core.ProjectError as exc:
         return _project_error_response(exc)
     except _ImageFilmCompositionError as exc:
@@ -152,10 +172,8 @@ async def projects_open_recent(request: ProjectOpenRecentRequest) -> dict[str, A
 def _projects_open_recent_sync(request: ProjectOpenRecentRequest) -> dict[str, Any]:
     try:
         store = _recent_project_store_factory()
-        directory = _recent_directory(store, request.project_id)
-        _refuse_incomplete(directory)
         root, modules = _module_root_or_state()
-        opened = store.open_recent(request.project_id)
+        opened, directory = store._open_recent_selected(request.project_id, _refuse_incomplete)
         modules = _module_open(root, directory, opened["project_id"]) or modules
         shoot = store.project_store.read_shoot_state(directory, project_id=request.project_id)
         result: dict[str, Any] = {
@@ -168,7 +186,11 @@ def _projects_open_recent_sync(request: ProjectOpenRecentRequest) -> dict[str, A
         }
         if "warning" in opened:
             result["warning"] = opened["warning"]
-        return _with_modules(_public_project_payload(result), modules)
+        answer = _opened_answer(result, modules, store, directory, request.bind_subtitles)
+        answer = _project_folders_answer(answer, request.project_id, directory)
+        if _film_caller() != "hermes" and _sample_landing_take(directory):
+            answer["landing"] = "timeline"
+        return answer
     except studio_core.ProjectError as exc:
         return _project_error_response(exc)
     except _ImageFilmCompositionError as exc:

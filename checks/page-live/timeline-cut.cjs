@@ -61,7 +61,7 @@ module.exports = PL => async () => {
     PL.shootLive = false
     await PL.install('full', { before: [INJECT, FAKE] })
     await page.evaluate(([state, sources, extra]) => { window.__tl = Object.assign({ calls: [], revision: 1, state, sources, kept: {}, applied: [] }, extra) }, [SAMPLE_CUT.state, SOURCES, extra])
-    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 913 }) }, PROJECT)
+    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, subtitleBinding: () => 'a'.repeat(64), contextEpoch: 913 }) }, PROJECT)
     await page.waitForSelector(TL + '[data-testid="tl"][data-state="ready"]', { timeout: 8000 })
     await page.waitForTimeout(500)
   }

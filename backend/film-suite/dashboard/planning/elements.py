@@ -13,9 +13,15 @@ Seeding matches by (kind, name), so a character and a place with the same name s
 key ``<name> (<kind>)``). A version or element a shot still references cannot be removed (``version_in_use`` /
 ``element_in_use``; the route passes the references in). Contract 4: removing a script-derived element leaves a
 tombstone (kind, name) so the next read does not seed it again. ``migrate`` gives old documents ids, never resets.
+
+SCR-095 (reads never write): the route projects ``seed`` and ``migrate`` in memory on every read
+and stores them only with the next explicit save. So the ids they give are derived from what they describe (kind and
+name, the Media key, the old key), never random: two reads and the save that follows show the same element and version
+ids, and a projected element can be edited or named by a shot by the id a read gave.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 from typing import Any
@@ -32,9 +38,20 @@ MAX_PICTURES = 60
 
 
 class ElementsRefusal(Exception):
-    def __init__(self, reason_code: str, message: str) -> None:
+    def __init__(self, reason_code: str, message: str, detail: dict[str, Any] | None = None) -> None:
         super().__init__(message)
-        self.reason_code, self.message = reason_code, message
+        self.reason_code, self.message, self.detail = reason_code, message, detail
+
+
+def _in_use(code: str, subject: str, shots_use: bool, shots: list[dict[str, Any]], figures: list[dict[str, Any]], tail: str) -> ElementsRefusal:
+    """What stops a change, as a fact. Shots and Previz figures are named apart (the shots by
+    number, the figures by name and scene number) and also given as ``in_use`` {shots, figures}."""
+    who = "Shots and Previz figures" if shots_use and figures else "Shots" if shots_use else "Previz figures"
+    listing = "; ".join(part for part in (
+        ", ".join(f"shot {s.get('number') or s['shot']}" for s in shots),
+        ", ".join(f"{f.get('name') or 'a figure'} in scene {f.get('number') or f['scene']}" for f in figures)) if part)
+    message = f"{who} use {subject}" + (f": {listing}" if listing else "") + f"; {tail}."
+    return ElementsRefusal(code, message, {"in_use": {"shots": shots, "figures": figures}})
 
 
 def empty() -> dict[str, Any]:
@@ -61,12 +78,29 @@ def _new_id() -> str:
     return "el-" + secrets.token_hex(4)
 
 
+def _stable_id(doc: dict[str, Any], *what: str) -> str:
+    """An element id derived from what the element is (SCR-095: the same on every read until it is stored); a clash with
+    an id the document already holds takes the next derived one, so it stays the same for the same document."""
+    taken = {e.get("id") for e in doc["elements"]}
+    n = 0
+    while True:
+        candidate = "el-" + hashlib.sha256("\0".join((*what, str(n))).encode("utf-8")).hexdigest()[:8]
+        if candidate not in taken:
+            return candidate
+        n += 1
+
+
+def _first_version(element_id: str) -> dict[str, Any]:
+    """The one unnamed version a seeded element starts with, its id derived from the element's (stable across reads)."""
+    return {"id": "v-" + hashlib.sha256((element_id + "\0v1").encode("utf-8")).hexdigest()[:8], "name": "", "pictures": []}
+
+
 def migrate(doc: dict[str, Any]) -> bool:
     """Old documents (lane w20-plan) gain ids, aliases and tombstones in place; True when anything changed."""
     changed = False
     for element in doc["elements"]:
         if not isinstance(element.get("id"), str) or not ELEMENT_ID_RE.match(element["id"]):
-            element["id"] = _new_id()
+            element["id"] = _stable_id(doc, "migrate", str(element.get("key")))
             changed = True
         if not isinstance(element.get("aliases"), list):
             element["aliases"] = [element["key"]]
@@ -136,11 +170,14 @@ def _versions(raw: Any, old: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def apply(doc: dict[str, Any], changes: list[dict[str, Any]], remove: list[str], by: str, at: str,
-          in_use: dict[str, set[str]] | None = None) -> list[str]:
+          in_use: dict[str, set[str]] | None = None, users: dict[str, dict[str, list[dict[str, Any]]]] | None = None) -> list[str]:
     """Upsert elements by id or key (name, kind, versions) and remove ids/keys; all validated before anything changes.
     ``in_use`` = {element id: {version ids shots reference}} (w20-plan2 contract 1): those cannot be removed."""
     migrate(doc)
     in_use = in_use or {}
+    # users = {element id: {shots: [{shot, number, version}], figures: [{scene, number, figure, name, version}]}}: who
+    # uses it (F4); Previz figures count as use like shots, the shots' versions also come in ``in_use``.
+    users = users or {}
     work = [dict(e, versions=[dict(v, pictures=list(v["pictures"])) for v in e["versions"]], joined=list(e.get("joined") or []), aliases=list(e.get("aliases") or [])) for e in doc["elements"]]
     scratch = {"elements": work}
     tombstones = [dict(t) for t in doc.get("tombstones") or []]
@@ -177,9 +214,17 @@ def apply(doc: dict[str, Any], changes: list[dict[str, Any]], remove: list[str],
         found["name"], found["kind"] = new_name, kind
         if "versions" in change:
             versions = _versions(change["versions"], found["versions"])
-            gone = (in_use.get(found["id"]) or set()) - {v["id"] for v in versions}
+            kept = {v["id"] for v in versions}
+            shot_gone = (in_use.get(found["id"]) or set()) - kept
+            mine = users.get(found["id"]) or {}
+            had = {v["id"] for v in found["versions"]}
+            # Only a version the element HAD before this write can be taken from a figure; a figure
+            # version the element no longer has (1.2.x allowed removing it) blocks nothing
+            figures = [f for f in mine.get("figures") or () if f.get("version") in had and f.get("version") not in kept]
+            gone = shot_gone | {f["version"] for f in figures}
             if gone:
-                raise ElementsRefusal("version_in_use", f"Shots still use {', '.join(sorted(gone))}; give those shots another version first.")
+                shots = [s for s in mine.get("shots") or () if s.get("version") in shot_gone]
+                raise _in_use("version_in_use", f"{found['name']} version {', '.join(sorted(gone))}", bool(shot_gone), shots, figures, "nothing was changed")
             found["versions"] = versions
         found["by"] = by if found.get("by") != "script" else "script"
         found["at"] = at
@@ -190,8 +235,9 @@ def apply(doc: dict[str, Any], changes: list[dict[str, Any]], remove: list[str],
         target = _by_ref(scratch, raw)
         if target is None:
             continue
-        if in_use.get(target["id"]):
-            raise ElementsRefusal("element_in_use", f"Shots still use {target['name']}; take it off those shots first.")
+        mine = users.get(target["id"]) or {}
+        if in_use.get(target["id"]) or mine.get("figures"):
+            raise _in_use("element_in_use", target["name"], bool(in_use.get(target["id"])), list(mine.get("shots") or ()), list(mine.get("figures") or ()), "nothing was removed")
         work.remove(target)
         if target.get("by") == "script":  # contract 4: a deleted script-derived element stays deleted
             tombstones.append({"kind": target["kind"], "name": target["name"].casefold()})
@@ -212,7 +258,8 @@ def seed(doc: dict[str, Any], derived: dict[str, Any] | None, references: list[d
                 continue
             if _seed_match(doc, kind, name) is None and len(doc["elements"]) < MAX_ELEMENTS:
                 key = _free_key(doc, name, kind)
-                doc["elements"].append({"id": _new_id(), "key": key, "aliases": [key], "name": name, "kind": kind, "versions": [_new_version()], "joined": [], "by": "script", "at": None})
+                eid = _stable_id(doc, "script", kind, name.casefold())
+                doc["elements"].append({"id": eid, "key": key, "aliases": [key], "name": name, "kind": kind, "versions": [_first_version(eid)], "joined": [], "by": "script", "at": None})
                 count += 1
     for ref in references or []:
         key = ref.get("key")
@@ -223,7 +270,8 @@ def seed(doc: dict[str, Any], derived: dict[str, Any] | None, references: list[d
         if found is None:
             if len(doc["elements"]) >= MAX_ELEMENTS:
                 continue
-            found = {"id": _new_id(), "key": key, "aliases": [key], "name": ref.get("name") or key, "kind": "character", "versions": [_new_version()], "joined": [], "by": "media", "at": None}
+            eid = _stable_id(doc, "media", key)
+            found = {"id": eid, "key": key, "aliases": [key], "name": ref.get("name") or key, "kind": "character", "versions": [_first_version(eid)], "joined": [], "by": "media", "at": None}
             doc["elements"].append(found)
             count += 1
         joined = found.setdefault("joined", [])

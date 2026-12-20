@@ -30,6 +30,7 @@ module.exports = PL => async () => {
     window.__subsLocked = false
     window.fakeRest = async (url, opts = {}) => {
       const body = opts.body || {}, T = window.__tl
+      if ((url === '/projects/subtitles/read' || url === '/projects/subtitles/apply') && body.subtitle_binding !== 'a'.repeat(64)) throw new Error('Unbound ST1 request')
       if (url === '/projects/subtitles/read') {
         window.__subsReads.push(body.timeline_id || null)
         const id = body.timeline_id || T.state.active
@@ -65,7 +66,7 @@ module.exports = PL => async () => {
   PL.shootLive = false
   await PL.install('full', { before: [INJECT, FAKE] })
   await page.evaluate(state => { window.__tl = { calls: [], revision: 1, state, sources: [], kept: {}, applied: [], jobs: [], exports: [] } }, STATE)
-  await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 2401 }) }, PROJECT)
+  await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, subtitleBinding: () => 'a'.repeat(64), contextEpoch: 2401 }) }, PROJECT)
   await page.waitForSelector(TL + '[data-testid="tl"][data-state="ready"]', { timeout: 8000 })
   }
   const canvasSubs = () => page.evaluate(s => { const c = document.querySelector(s + '[data-testid="tl-canvas"]'); return c ? JSON.parse(c.dataset.subs || '[]') : [] }, TL)

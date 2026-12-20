@@ -1,6 +1,7 @@
 // Migrated declarations: original text and comments preserved.
 import { fimAutoName, fimSpecLine } from "../../image/components/fim-model-header.js";
 import { useNow } from "../../page/jobs/film-suite-path.js";
+import { useWindowControlsRoom } from "../../page/window-controls-room.js";
 import { shootTakeOf } from "../../shared/api/jobs/normalize-status.js";
 import { rest } from "../../shared/api/runtime.js";
 import { $imageContextsStale, $mediaFeedStale, $shootTakeLabels } from "../../shared/api/state.js";
@@ -106,6 +107,8 @@ function FilmSuiteLightbox({ ownerScope, feed, request, onClose, onUseSettings, 
   const [playFailed, setPlayFailed] = useState(false)
   const now = useNow(true, 30_000)
   const dialogRef = useRef(null)
+  // The large view covers the page up to Hermes' self-drawn window buttons; its top bar makes room.
+  useWindowControlsRoom(dialogRef, Boolean(item))
   const openerRef = useRef(request.returnTo || null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose

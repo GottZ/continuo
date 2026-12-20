@@ -53,7 +53,8 @@ def _vq_admit_or_start(request: SubmitRequest, owner: str, generation: str) -> t
                     "INSERT INTO video_line (studio_job_id, client_request_id, connection_id, project_id, by, request_json,"
                     " request_sha256, label, target_id, requested_basename, state, created_at, owner, claimed_at,"
                     " claim_generation, submit_started) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    ("studio:" + uuid.uuid4().hex, request.client_request_id, connection_id, request.project_id,
+                    (_place_job_reserved_for(request.client_request_id) or "studio:" + uuid.uuid4().hex,  # a take for a place keeps its reserved id
+                     request.client_request_id, connection_id, request.project_id,
                      _film_caller() if _film_caller() in ("artist", "hermes") else "artist",
                      json.dumps(request.model_dump(mode="json")), sha,
                      _job_label(prompt if isinstance(prompt, str) else request.requested_basename), request.target_id,

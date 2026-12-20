@@ -578,7 +578,9 @@ def _vq_scoped(request: Any, studio_job_id: str, *, starting: bool = False) -> t
     if row is None or row["state"] == "started":
         return None, None
     present = "expected_project_id" in getattr(request, "model_fields_set", set()) or row.get("project_id") is None
-    if not present or request.expected_project_id != row.get("project_id"):
+    if not present:
+        return None, _v4_error("expected_project_id_missing")
+    if request.expected_project_id != row.get("project_id"):
         return None, _v4_error("project_scope_mismatch")
     return row, None
 

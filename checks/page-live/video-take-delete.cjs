@@ -13,6 +13,8 @@ const MC = require('../lib/media-col.cjs')
 //  e) when the backend cannot put the take file in a trash (no Recycle Bin on that drive), the confirmation says why,
 //     nothing has changed and the take stays;
 //  e2) a take among a shot's alternatives in Cut (Swap take) is refused, and what could not be checked is said;
+//  e4) a take that is a place job's result not yet among its place's takes, or that played when a place job was asked
+//      for, is named (the delete stays possible);
 //  e3) after an earlier delete stopped, a newer take has a file under the same name: that file is never offered, Delete
 //      only records the take (no trash call);
 //  f) a running take's menu shows Delete disabled with its reason;
@@ -36,7 +38,7 @@ module.exports = PL => async () => {
   await page.evaluate(() => {
     window.__fake.shootJobs = {}; window.__fake.shootSubmits = []; window.__fake.shootHold = false
     const base = window.fakeRest
-    const R = window.__vtd = { removed: [], plans: [], deletes: [], inCut: {}, inSlot: {}, inAlt: {}, reused: {}, running: {}, unchecked: [], disk: {}, trashed: [], erased: {}, skew: 0,
+    const R = window.__vtd = { removed: [], plans: [], deletes: [], inCut: {}, inSlot: {}, inAlt: {}, placeJobs: {}, reused: {}, running: {}, unchecked: [], disk: {}, trashed: [], erased: {}, skew: 0,
       bridge: { pending: [], acks: [] } }
     const stem = id => 'C:/clips/' + id.slice(7, 15)
     window.fakeRest = async (url, opts = {}) => {
@@ -48,7 +50,7 @@ module.exports = PL => async () => {
         const state = R.running[b.take_id] ? 'running' : !j ? 'failed' : j.state === 'done' ? 'done' : j.state === 'failed' ? 'failed' : 'running'
         const used = { cuts: R.inCut[b.take_id] ? [{ name: 'Main cut', clips: 1 }] : [], slots: R.inSlot[b.take_id] ? ['Shot 1'] : [], alternatives: R.inAlt[b.take_id] ? ['Shot 2'] : [],
           comparisons: 0, decided: 0,
-          references: [], chains: [], made_from_it: [], running_from_it: 0, unchecked: R.unchecked.slice() }
+          references: [], chains: [], made_from_it: [], running_from_it: 0, unchecked: R.unchecked.slice(), place_jobs: R.placeJobs[b.take_id] || [] }
         if (state === 'running') return { ok: true, take_id: b.take_id, state, files: [], folder: null, used: null, blocked: { reason_code: 'take_running', message: 'The take is still running.' } }
         const files = state === 'done' && !R.reused[b.take_id] ? [[stem(b.take_id) + '.mp4', 'take'], [stem(b.take_id) + '.flux3.json', 'recipe']].map(([path, role]) => ({
           path, name: path.split('/').pop(), role, present: Boolean(R.disk[path]), bytes: R.disk[path] ? R.disk[path].size : null, mtime_ms: R.disk[path] ? R.disk[path].mtimeMs : null })) : []
@@ -219,6 +221,14 @@ module.exports = PL => async () => {
     `${at} e2: the take that plays at a shot's place in Cut is refused, and what could not be checked is said ${JSON.stringify(e6)}`)
   PL.step(Boolean(e8 && !e8.code && !e8.yesOff && e8.used.includes('One of the other takes of “Shot 2” in Cut (stays listed there as deleted)')),
     `${at} e2: a take that is only one of a place's other takes may be deleted and the confirmation says it stays listed there ${JSON.stringify(e8)}`)
+  // e4) 1.3.0 takes per place: a place job's result not yet among its place's takes, and a place job asked for while it played.
+  await page.evaluate(id => { window.__vtd.placeJobs[id] = [{ place: 'Shot 2', role: 'result', status: 'finished' }, { place: 'Shot 3', role: 'source', status: 'pending' }] }, T2)
+  const e9 = await tryOpen()
+  await close()
+  await page.evaluate(id => { delete window.__vtd.placeJobs[id] }, T2)
+  PL.step(Boolean(e9 && !e9.code && !e9.yesOff && e9.used.includes('A new take for “Shot 2” in Cut, still to join its takes (once deleted it is not added)')
+    && e9.used.includes('A new take for “Shot 3” in Cut was asked for while this take played there (that take still arrives)')),
+    `${at} e4: the place jobs of the take are named and do not stop the delete ${JSON.stringify(e9)}`)
   // e3) A newer take has a file under the same name: it is never offered; Delete only records Take 2.
   await page.evaluate(id => { window.__vtd.reused[id] = true }, T2)
   const e7 = await tryOpen()

@@ -329,6 +329,16 @@ def _combo_options(value: Any) -> set[Any]:
         return set()
 
 
+def _merged_inputs(sections: Any) -> dict[str, Any]:
+    """Required and optional inputs of one ``/object_info`` input block together (non-mappings read as none)."""
+    merged: dict[str, Any] = {}
+    if isinstance(sections, dict):
+        for part in ("required", "optional"):
+            if isinstance(sections.get(part), dict):
+                merged.update(sections[part])
+    return merged
+
+
 def _numeric_bounds(value: Any) -> dict[str, Any]:
     """Extract the min/max dict from either wire format for a numeric input.
 
@@ -414,11 +424,15 @@ async def static_health(
 
         # Node schema against the pinned fingerprint: class, input, type, combo
         # values, numeric ranges, autogrow members.
+        # Every difference from the pinned class schema is judged against what the graph sets and
+        # links; accepted ones are named as facts in ``schema_differences``, a harmful one refuses.
         if fingerprint is not None:
             merged = {name: info[name] for name, info in infos.items()}
-            problem = runtime_policy.schema_problem(fingerprint, merged)
-            if problem is not None:
-                class_type, name, kind = problem
+            review = runtime_policy.schema_review(fingerprint, merged, graph=graph)
+            if runtime_policy.differences(review):
+                runtime["schema_differences"] = runtime_policy.differences(review)
+            if review["problem"] is not None:
+                class_type, name, kind = review["problem"]
                 code = "missing_node" if kind == "missing_node" else "incompatible_node_schema"
                 return answer("incompatible", code, runtime_policy.detail(class_type, name))
 
@@ -428,9 +442,8 @@ async def static_health(
         selector_input = selector_node.get("input", {}) if isinstance(selector_node, dict) else {}
         if not isinstance(selector_input, dict):
             selector_input = {}
-        required_inputs = selector_input.get("required", {})
-        if not isinstance(required_inputs, dict):
-            required_inputs = {}
+        # An input may move between required and optional (the graph sets both): read the two sections together.
+        required_inputs = _merged_inputs(selector_input)
         aspect_manifest = set(manifest["parameters"]["aspect_ratio"]["enum"])
         aspect_live = _combo_options(required_inputs.get("aspect_ratio"))
         megapixel_manifest = set(manifest["parameters"]["megapixels"]["enum"])
@@ -451,8 +464,8 @@ async def static_health(
             sampler_info = await client.object_info("KSamplerSelect")
             scheduler_node = scheduler_info.get("BasicScheduler", {}) if isinstance(scheduler_info, dict) else {}
             sampler_node = sampler_info.get("KSamplerSelect", {}) if isinstance(sampler_info, dict) else {}
-            scheduler_inputs = scheduler_node.get("input", {}).get("required", {}) if isinstance(scheduler_node, dict) else {}
-            sampler_inputs = sampler_node.get("input", {}).get("required", {}) if isinstance(sampler_node, dict) else {}
+            scheduler_inputs = _merged_inputs(scheduler_node.get("input")) if isinstance(scheduler_node, dict) else {}
+            sampler_inputs = _merged_inputs(sampler_node.get("input")) if isinstance(sampler_node, dict) else {}
             step_bounds = _numeric_bounds(scheduler_inputs.get("steps"))
             step_min, step_max = step_bounds.get("min"), step_bounds.get("max")
             scheduler_options = _combo_options(scheduler_inputs.get("scheduler"))
@@ -572,6 +585,22 @@ def _history_status(history: Any, prompt_id: str) -> tuple[str | None, bool]:
     status_str = status.get("status_str")
     completed = status.get("completed")
     return (status_str if isinstance(status_str, str) else None, completed is True)
+
+
+def _history_interrupted(history: Any, prompt_id: str) -> bool:
+    """True when ComfyUI stopped this prompt on an interrupt, not on an error.
+
+    ComfyUI never writes status_str "interrupted": an interrupted prompt is status_str "error", completed false, and
+    its status messages carry ["execution_interrupted", {...}] and no ["execution_error", {...}] (recorded on ComfyUI
+    0.48.0). A history that names an execution error, or names neither, is not read as a cancel.
+    """
+    entry = history.get(prompt_id) if isinstance(history, dict) else None
+    status = entry.get("status") if isinstance(entry, dict) else None
+    messages = status.get("messages") if isinstance(status, dict) else None
+    if not isinstance(messages, list):
+        return False
+    kinds = {message[0] for message in messages if isinstance(message, (list, tuple)) and message and isinstance(message[0], str)}
+    return "execution_interrupted" in kinds and "execution_error" not in kinds
 
 
 @dataclass(frozen=True)
@@ -838,6 +867,8 @@ async def comfy_poll_v4(
         return ComfyPollOutcome("transport_error", "missing", reason_code="unreachable")
     status_str, completed = _history_status(history, prompt_id)
     if status_str in {"error", "failed"}:
+        if _history_interrupted(history, prompt_id):
+            return ComfyPollOutcome("cancelled", "cancelled", reason_code="cancelled")
         return ComfyPollOutcome("failed", "failed", reason_code="execution_failed")
     if status_str == "interrupted":
         return ComfyPollOutcome("cancelled", "cancelled", reason_code="cancelled")
@@ -1141,12 +1172,12 @@ async def comfy_poll(
         return record
 
     status_str, completed = _history_status(history, prompt_id)
-    if status_str == "error":
+    if status_str == "error" and not _history_interrupted(history, prompt_id):
         _clear_absence(studio_job_id)
         return job_store.transition(
             studio_job_id, "failed", reason_code="execution_failed", now=now
         )
-    if status_str == "interrupted":
+    if status_str == "interrupted" or (status_str == "error" and _history_interrupted(history, prompt_id)):
         _clear_absence(studio_job_id)
         return job_store.transition(
             studio_job_id, "cancelled", reason_code="cancelled", now=now

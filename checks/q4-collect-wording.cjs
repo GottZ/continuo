@@ -18,7 +18,7 @@ const { normalizeListedJob, FilmSuiteJobRow } = vm.runInContext(source + '\n({no
 const text = node => Array.isArray(node) ? node.map(text).join(' ') : node && typeof node === 'object' ? text(node.props && node.props.children) : String(node || '')
 const render = raw => text(FilmSuiteJobRow({ job: normalizeListedJob(raw), now: 10000 }))
 const base = { job_id: 'picture-1', module: 'image', state: 'done', raw_state: 'ingested', label: 'a picture', collect_error: 'TimeoutError' }
-const SAVING = /Still saving into Media/, FETCH = /Slow to arrive; tried again on the next look/
+const SAVING = /Still saving into Media/, FETCH = /Image delayed · Automatic fetch on next check/
 
 const overdue = render({ ...base, collect_code: 'publication-overdue' })
 assert.match(overdue, SAVING)

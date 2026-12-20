@@ -114,12 +114,13 @@ class ImageResultCollector:
         handed_over = False
         admitted = False
         try:
-            work = self._prepare_held(image_producer_job_id, descriptor)
+            # The ledger read (and an ingested job's replay set-up) runs in a worker thread, never on the loop.
+            work = await asyncio.to_thread(self._prepare_held, image_producer_job_id, descriptor)
             if not isinstance(work, _Work):
                 return work
             admitted = _PUBLICATION_SLOTS.acquire(blocking=False)
             if not admitted:
-                return self.job_store.get_job(image_producer_job_id)
+                return await asyncio.to_thread(self.job_store.get_job, image_producer_job_id)
             data = await work.fetch() if work.fetch is not None else None
             with self._locks_guard:
                 self._publishing[image_producer_job_id] = time.monotonic()
@@ -214,7 +215,7 @@ class ImageResultCollector:
                     # ComfyUI answered and no longer has the file (its temp
                     # output was cleared). Waiting will not bring it back, so
                     # end the job honestly instead of leaving it "ready".
-                    self.job_store.quarantine(image_producer_job_id, "output_missing")
+                    await asyncio.to_thread(self.job_store.quarantine, image_producer_job_id, "output_missing")
                     raise ImageCollectError("collect-output-missing") from exc
                 raise ImageCollectError("collect-fetch-failed") from exc
             if type(data) is not bytes or not data or len(data) > contract.MAX_BYTES:

@@ -412,7 +412,10 @@ class GenerationCatalogHealthRouteTests(unittest.TestCase):
                         required["megapixels"] = ["FLOAT", {"min": min(megapixels), "max": max(megapixels)}]
                     # Lane fs-pin: the graph also sets `multiple` (32); the fingerprint checks it.
                     required["multiple"] = ["INT", {"default": 8, "min": 8, "max": 128, "step": 4}]
-                    return {class_type: {"input": {"required": required}}}
+                    # The graph links the selector's width and height; its outputs are the pinned ones.
+                    pinned = json.loads((self._repo_root.parent / "tests" / "backend" / "fixtures" / "h3"
+                                         / "object_info_pinned_0.41.0.json").read_text(encoding="utf-8"))
+                    return {class_type: {**pinned[class_type], "input": {"required": required}}}
                 required_classes = manifest.get("required_classes", [])
                 if isinstance(required_classes, list) and class_type in required_classes:
                     # Lane fs-pin: the real read-only capture (health compares the node schema).

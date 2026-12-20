@@ -190,7 +190,8 @@ function NumField({ id, control, value, onChange, label = control.label, testid 
 }
 /** A control's value as the header shows it: unit, words, never a raw 0 or id. */
 const shownValue = (c, v) => (c.kind === 'boolean' ? (v ? c.label : '') : MODEL_DEFAULT[c.id] && Number(v) === 0 ? MODEL_DEFAULT[c.id] : v === '' || v == null ? '' : UNIT[c.id] ? `${minus(v)} ${UNIT[c.id]}` : String(v))
-const STAGE_WORDS = { both: 'Notes, then song', notes: 'Notes only', song: 'Song from the notes' }
+// The stage words name the target's own text control for its notes ("Notes", "Score"); never a model name.
+const stageWords = (noun = 'Notes') => ({ both: `${noun}, then song`, notes: `${noun} only`, song: `Song from the ${noun.toLowerCase()}` })
 const median = list => { const s = list.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null }
 const clockShort = v => { const t = Math.max(0, Math.round(Number(v) || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` }
 
@@ -207,7 +208,7 @@ function trainedNote(control, values, controls) {
   }
   return ''
 }
-function ControlRow({ control, values, onChange, onReset, missing = false, controls = [] }) {
+function ControlRow({ control, values, onChange, onReset, missing = false, controls = [], stageNames = stageWords() }) {
   const value = controlValue(control, values)
   const id = `mus-in-${control.id}`
   const fact = [trainedNote(control, values, controls), control.hint || ''].filter(Boolean).join(' · ')
@@ -218,7 +219,7 @@ function ControlRow({ control, values, onChange, onReset, missing = false, contr
   } else if (control.kind === 'choice') {
     const opts = control.options || []
     field = jsx('select', { id, className: 'fw-select', 'aria-label': control.label, value: String(value), onChange: e => { const hit = opts.find(o => String(o) === e.target.value); onChange(control.id, hit === undefined ? e.target.value : hit) },
-      children: opts.map(o => jsx('option', { value: String(o), children: o === '' ? 'Any' : control.id === 'stages' && STAGE_WORDS[o] ? STAGE_WORDS[o] : String(o) }, String(o))) })
+      children: opts.map(o => jsx('option', { value: String(o), children: o === '' ? 'Any' : control.id === 'stages' && stageNames[o] ? stageNames[o] : String(o) }, String(o))) })
   } else if (control.kind === 'text') {
     // w18-acre2: a missing short text (Foundation-1 Instrument) carries the same mark as Style and Prompt (AUD-081).
     field = jsx('input', { id, className: 'aud-in', type: 'text', value, maxLength: control.max_chars, 'aria-invalid': missing ? 'true' : undefined, onChange: e => onChange(control.id, e.target.value) })
@@ -249,6 +250,8 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
   const [stagesOpen, setStagesOpen] = useState(false)
   // w18-acre2 (board 2d): Style, Lyrics and Notes collapse by their caret, as Stages does.
   const [shut, setShut] = useState({})
+  // Controls with a `group` (a model's sampling values) form their own sections, collapsed until opened.
+  const [openGroups, setOpenGroups] = useState({})
   const [hideLanes, setHideLanes] = useState(() => new Set())
   const audio = useRef(null)
   // The lane column's width in px: the plan lanes thin bar numbers and chord labels by pixels (DESIGN grid thinning).
@@ -283,8 +286,12 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
   const scale = Math.max(1, ...mine.map(t => Number(t.seconds) || Number(t.expected_seconds) || 0))
   const controls = Array.isArray(target.controls) ? target.controls : []
   const hasNotes = controls.some(c => c.id === 'notes' && c.kind === 'text' && c.max_chars >= LONG_TEXT)
+  const words4 = stageWords((controls.find(c => c.id === 'notes') || {}).label || 'Notes')
   const takeNotes = (focused && focused.notes) || ((mine.filter(t => t.notes).slice(-1)[0] || {}).notes) || ''
   const notesText = Object.prototype.hasOwnProperty.call(values, 'notes') ? values.notes : takeNotes
+  // A text a take writes back (`take_text`, e.g. a plan) shows the focused or last take's until edited.
+  const takeText = id => (id === 'notes' ? takeNotes : String((focused && focused[id]) || ((mine.filter(t => t[id]).slice(-1)[0] || {})[id]) || ''))
+  const shownText = id => (Object.prototype.hasOwnProperty.call(values, id) ? String(values[id] ?? '') : takeText(id))
 
   // --- playback: one element, To start · Play/Pause · Play all takes in turn · Loop ------------------------------------
   const stop = () => { if (audio.current) audio.current.pause(); audio.current = null; setPlaying({ id: '', at: 0, all: false }) }
@@ -324,7 +331,9 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
       // The song sings the notes the Notes section shows (the last take's, or the edited ones): a song stage without
       // values.notes would be refused notes_required, so the shown notes go with it.
       const stage = controls.some(c => c.id === 'stages') ? String(controlValue(controls.find(c => c.id === 'stages'), values)) : ''
-      const payload = hasNotes && stage === 'song' && !Object.prototype.hasOwnProperty.call(values, 'notes') && notesText.trim() ? { ...values, notes: notesText } : values
+      let payload = hasNotes && stage === 'song' && !Object.prototype.hasOwnProperty.call(values, 'notes') && notesText.trim() ? { ...values, notes: notesText } : values
+      // The song from the shown take texts (the plan the shown score was written on) unless edited.
+      for (const c of controls) if (c.take_text && c.id !== 'notes' && stage === 'song' && !Object.prototype.hasOwnProperty.call(payload, c.id) && takeText(c.id).trim()) payload = { ...payload, [c.id]: takeText(c.id) }
       const out = await generateMusic(projectRef, target.id, payload, count)
       const first = out && Array.isArray(out.takes) && out.takes[0]
       if (first) setFocusId(first.take_id)
@@ -358,7 +367,8 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
   const long = controls.filter(c => c.kind === 'text' && c.max_chars >= LONG_TEXT)
   const sound = controls.filter(c => c.kind === 'text' && c.max_chars < LONG_TEXT)
   const stagesCtl = controls.find(c => c.id === 'stages' && c.kind === 'choice')
-  const music = controls.filter(c => c.kind !== 'text' && c !== stagesCtl)
+  const music = controls.filter(c => c.kind !== 'text' && c !== stagesCtl && !c.group)
+  const groups = [...new Set(controls.filter(c => c.group).map(c => c.group))]
   const parsed = plan
   const notesFrom = (() => { const t = focused && focused.notes ? focused : mine.filter(x => x.notes).slice(-1)[0]; return t ? `${target.engine_label || target.label} · seed ${t.seed}` : '' })()
   const edited = Object.prototype.hasOwnProperty.call(values, 'notes')
@@ -384,6 +394,7 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
   }
   const longSection = c => {
     const isNotes = c.id === 'notes' && hasNotes
+    if (c.take_text && !isNotes) return takeTextSection(c)
     const text = isNotes ? notesText : String(controlValue(c, values) || '')
     const isMissing = missing === c
     const value = isNotes ? (parsed ? [parsed.key, parsed.bpm ? `${parsed.bpm} BPM` : '', parsed.meter].filter(Boolean).join(' · ') : '') : c.id === 'lyrics' ? `${text.split('\n').filter(l => l.trim()).length} lines` : `${words(text)} words`
@@ -392,19 +403,43 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
       children: isNotes ? notesBody() : jsx('div', { className: 'mus-sec-b', 'data-testid': `mus-ctl-${c.id}`, 'data-missing': isMissing ? 'true' : undefined, children: jsx('textarea', { className: 'aud-ta mus-ta', rows: c.id === 'lyrics' ? 8 : 4, 'aria-label': c.label, 'aria-invalid': isMissing ? 'true' : undefined, value: text, maxLength: c.max_chars,
         spellCheck: true, onChange: e => setValue(c.id, e.target.value) }) }) }, c.id)
   }
+  // A take's own text (the plan), editable; the restore action drops the edit and shows the take's again.
+  function takeTextSection(c) {
+    const text = shownText(c.id)
+    const edited = Object.prototype.hasOwnProperty.call(values, c.id)
+    const lines = text.split('\n').filter(l => l.trim()).length
+    return jsx(FwSection, { id: c.id, title: c.label, icon: 'pencil', open: !shut[c.id], onToggle: () => setShut(o => ({ ...o, [c.id]: !o[c.id] })), testid: `mus-sec-${c.id}`,
+      value: edited ? 'Edited' : lines ? `${lines} lines` : '',
+      action: edited ? jsx(FwButton, { variant: 'ghost', icon: 'restore', 'aria-label': `Use the take's ${c.label.toLowerCase()}`, title: `Use the take's ${c.label.toLowerCase()}`, onClick: () => resetValue(c.id) }) : null,
+      children: jsx('div', { className: 'mus-sec-b', 'data-testid': `mus-ctl-${c.id}`, children: jsx('textarea', { className: 'aud-ta mus-ta', rows: Math.min(10, Math.max(4, text.split('\n').length + 1)), 'aria-label': c.label, value: text, maxLength: c.max_chars,
+        placeholder: 'Written by the model', spellCheck: false, onChange: e => setValue(c.id, e.target.value) }) }) }, c.id)
+  }
+  const slug = name => String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  const groupSection = name => {
+    const list = controls.filter(c => c.group === name)
+    const changed = list.filter(c => Object.prototype.hasOwnProperty.call(values, c.id) && values[c.id] !== c.default)
+    return jsx(FwSection, { id: `grp-${slug(name)}`, title: name, icon: 'sliders', open: Boolean(openGroups[name]), onToggle: () => setOpenGroups(o => ({ ...o, [name]: !o[name] })),
+      testid: `mus-sec-${slug(name)}`, value: changed.length ? 'Edited' : 'Default', valueTestid: `mus-sec-${slug(name)}-value`, changed: changed.length > 0, resetLabel: `Reset ${name}`,
+      onReset: () => setValues(current => { const next = { ...current }; for (const c of list) delete next[c.id]; return next }),
+      children: jsx('div', { className: 'mus-sec-b', children: list.map(c => jsx(ControlRow, { control: c, values, onChange: setValue, onReset: resetValue, controls }, c.id)) }) }, `grp-${name}`)
+  }
   // Header value: the length, key and tempo as written (\"30 s · 96 BPM\", \"D minor · 100 BPM\"), never raw values.
   const headline = list => { const pick = ['length', 'key', 'bpm'].map(id => list.find(c => c.id === id)).filter(Boolean).map(c => shownValue(c, controlValue(c, values))).filter(Boolean).slice(0, 2); return pick.length ? pick.join(' · ') : list.slice(0, 1).map(c => shownValue(c, controlValue(c, values))).filter(Boolean).join('') }
   const rowSection = (id, title, list, icon) => (list.length ? jsx(FwSection, { id, title, icon, fixed: true, testid: `mus-sec-${id}`, value: id === 'sound' ? list.slice(0, 1).map(c => String(controlValue(c, values) || '')).filter(Boolean).join('') : headline(list),
     children: jsx('div', { className: 'mus-sec-b', 'data-missing': list.includes(missing) ? 'true' : undefined, children: list.map(c => jsx(ControlRow, { control: c, values, onChange: setValue, onReset: resetValue, missing: missing === c, controls }, c.id)) }) }, id) : null)
-  const stagesSection = stagesCtl ? jsx(FwSection, { id: 'stages', title: 'Stages', icon: 'layers', open: stagesOpen, onToggle: () => setStagesOpen(o => !o), testid: 'mus-sec-stages', summary: STAGE_WORDS[controlValue(stagesCtl, values)] || String(controlValue(stagesCtl, values)),
-    children: jsx('div', { className: 'mus-sec-b', children: jsx(ControlRow, { control: stagesCtl, values, onChange: setValue, onReset: resetValue }) }) }, 'stages') : null
-  const settings = jsxs('div', { children: [modelRow, ...long.map(longSection), rowSection('sound', 'Sound', sound, 'music'), stagesSection, rowSection('music', 'Music', music, 'grid')] })
+  const stagesSection = stagesCtl ? jsx(FwSection, { id: 'stages', title: 'Stages', icon: 'layers', open: stagesOpen, onToggle: () => setStagesOpen(o => !o), testid: 'mus-sec-stages', summary: words4[controlValue(stagesCtl, values)] || String(controlValue(stagesCtl, values)),
+    children: jsx('div', { className: 'mus-sec-b', children: jsx(ControlRow, { control: stagesCtl, values, onChange: setValue, onReset: resetValue, stageNames: words4 }) }) }, 'stages') : null
+  const settings = jsxs('div', { children: [modelRow, ...long.map(longSection), rowSection('sound', 'Sound', sound, 'music'), stagesSection, rowSection('music', 'Music', music, 'grid'), ...groups.map(groupSection)] })
   const kv = (k, v) => [jsx('span', { children: k }, `k${k}`), jsx('span', { children: v }, `v${k}`)]
   const takeTab = !focused ? jsx('div', { className: 'aud-empty' }) : jsx(FwSection, { id: 'take', title: `Take ${mine.indexOf(focused) + 1}`, fixed: true, value: focused.seconds ? clock(focused.seconds) : stateWord[focused.state], testid: 'mus-take-detail',
     children: jsxs('div', { className: 'mus-kv', 'data-testid': 'mus-take-kv', children: [
       ...kv('State', focused.state === 'running' ? `Running ${Math.round((focused.progress || 0) * 100)} %` : stateWord[focused.state] || focused.state),
       ...kv('Model', target.engine_label || target.label), ...kv('Seed', String(focused.seed ?? '')),
-      ...kv('Length', focused.seconds ? clock(focused.seconds) : '—'), ...kv('Peak', focused.peak != null ? Number(focused.peak).toFixed(3) : '—'),
+      ...kv('Length', focused.seconds ? clock(focused.seconds) : '—'),
+      // A model that ends the song itself: the ceiling asked; the format the file holds.
+      ...(focused.max_seconds ? kv('Max length', clock(focused.max_seconds)) : []),
+      ...(focused.sample_rate ? kv('Format', `${Number(focused.sample_rate) / 1000} kHz · ${focused.channels === 2 ? 'stereo' : focused.channels === 1 ? 'mono' : `${focused.channels} channels`}`) : []),
+      ...kv('Peak', focused.peak != null ? Number(focused.peak).toFixed(3) : '—'),
       ...kv('Clipped', focused.clipped_samples != null ? String(focused.clipped_samples) : '—'),
       ...kv('Loudness', focused.loudness && focused.loudness.integrated_lufs != null ? `${minus(focused.loudness.integrated_lufs)} LUFS` : '—'),
       ...kv('Took', focused.took_seconds ? `${Math.round(focused.took_seconds)} s` : '—'), ...kv('By', focused.by === 'hermes' ? 'Hermes' : 'You'),

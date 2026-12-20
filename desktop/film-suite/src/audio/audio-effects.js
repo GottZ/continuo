@@ -233,25 +233,27 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
     if (playing === 'preview') { stopSound(); setNote(''); return { ok: true, playing: false } }
     return apply({ preview: previewWindow() })
   }
-  const toMedia = async () => {
+  const toMedia = async (forCut = false) => {
     if (!project || !project.project_id) return { ok: false, reason_code: 'effects_no_project', message: 'No project open' }
     if (!result) return { ok: false, reason_code: 'effects_no_result', message: 'Nothing applied' }
+    if (forCut && (typeof result.source_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(result.source_sha256))) return { ok: false, message: 'Could not identify the original audio' }
     const out = await rest('/audio/effects/to-media', { method: 'POST', body: { ...base, project_ref: { project_id: project.project_id }, result_id: result.result_id }, timeoutMs: 120_000 }).catch(() => null)
     if (!out || !out.ok) { setNote(failure(out)); return { ok: false, reason_code: 'effects_to_media_failed', message: failure(out) } }
+    if (forCut && (!out.added || !result.result_id || out.added.result_id !== result.result_id)) return { ok: false, message: 'Could not match the processed audio' }
     setNote(`In Media · ${out.folder}`)
     // Media lists folder files from its last read: read again so the new file shows in the column now.
     try { if (shootMediaApi) void Promise.resolve(shootMediaApi.refresh()).catch(() => {}) } catch { /* the column reads again when shown */ }
-    return { ok: true, added: out.added.item_id, name: out.added.name, path: out.added.path || null }
+    return { ok: true, added: out.added.item_id, name: out.added.name, path: out.added.path || null, ...(forCut ? { dryRef: `file:${result.source_sha256}` } : {}) }
   }
   // While a run is in progress the choice stays put: a new choice would leave the run unseen.
   const setChain = name => {
-    if (job && job.status === 'running') return { ok: false, reason_code: 'effects_running', message: 'Stop the run first' }
+    if (job && job.status === 'running') return { ok: false, reason_code: 'effects_running', message: 'You can change the chain once you stop the effects run.' }
     if (!chains.some(c => c.name === name)) return { ok: false, reason_code: 'effects_chain_unknown', message: 'No such chain' }
     setChainState(name)
     return { ok: true, chain: name }
   }
   const setLoudness = id => {
-    if (job && job.status === 'running') return { ok: false, reason_code: 'effects_running', message: 'Stop the run first' }
+    if (job && job.status === 'running') return { ok: false, reason_code: 'effects_running', message: 'You can change loudness once you stop the effects run.' }
     const target = row && row.defaults ? row.defaults.target_lufs : null
     if (!loudnessOptions(target).some(o => o.id === id) && !['chain', ...TARGETS.map(String)].includes(id)) return { ok: false, reason_code: 'effects_loudness_invalid', message: 'Loudness is Off, −14, −16 or −23' }
     setSetting(id === 'chain' ? { loudness: 'chain', target: null } : loudnessSetting(id, target))
@@ -264,14 +266,15 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
   // A chain the builder just saved is chosen even before the list is read again (the read follows the choice).
   const chainSaved = name => { if (job && job.status === 'running') return; setChainState(name); setReread(n => n + 1) }
   savedRef.current = chainSaved  // the rack saves a chain from the timeline; Effects then reads the chains again
-  const kit = { apply, stop, play: () => play('result'), playSource: () => play('source'), preview: previewRun, toMedia, setChain, setLoudness, chainSaved, state }
+  const kit = { apply, stop, play: () => play('result'), playSource: () => play('source'), preview: previewRun, toMedia: () => toMedia(), setChain, setLoudness, chainSaved, state }
   if (api) api.current = kit
   const kitRef = useRef(kit)
   kitRef.current = kit
+  // Bind Cut to this render and its source, not a later track in kitRef.current.
   const seconds = result && result.measured ? Number(result.measured.seconds) : 0
   useEffect(() => {
-    $audioEffectsResult.set(track && result && seconds > 0 ? { track, chain: result.chain, seconds, resultId: result.result_id, project: project && project.project_id ? { project_id: project.project_id } : null, toMedia: () => kitRef.current.toMedia() } : null)
-  }, [track, result ? result.result_id : '', seconds, project ? project.project_id : ''])
+    $audioEffectsResult.set(track && result && seconds > 0 ? { track, chain: result.chain, seconds, resultId: result.result_id, project: project && project.project_id ? { project_id: project.project_id } : null, toMedia: () => toMedia(true) } : null)
+  }, [track, result ? result.result_id : '', result ? result.source_sha256 : '', seconds, project ? project.project_id : ''])
   useEffect(() => () => $audioEffectsResult.set(null), [])
 
   const viewKey = `${track}|${chain}|${setting.loudness}|${setting.target}|${job ? job.status : ''}|${job ? Math.round((job.progress || 0) * 100) : ''}|${result ? result.result_id : ''}|${note}|${playing}|${readiness ? readiness.state : ''}|${chains.map(c => c.name + c.revision).join()}`
@@ -329,7 +332,7 @@ function EffectsSection() {
     // The lanes themselves live on the timeline, under and over the waveform; this shows or hides them.
     prow('Automate', [
       jsx(FwButton, { variant: 'secondary', icon: 'kf-track', 'aria-pressed': lanesShown, disabled: notReady || !row || !(automation.seconds > 0),
-        disabledReason: notReady || !row ? 'Lanes · no chain chosen' : !(automation.seconds > 0) ? 'Lanes · the song length is not known yet' : '',
+        disabledReason: notReady || !row ? 'Lanes · no chain chosen' : !(automation.seconds > 0) ? 'Lanes · song length unknown' : '',
         onClick: () => setAutomationUi({ shown: !lanesShown, armed: null }), 'data-testid': 'aud-fx-automate', children: lanesShown ? 'Hide lanes' : 'Show lanes' }, 'a'),
       jsx('span', { className: 'aei-fx-meta', 'data-testid': 'aud-fx-lanes', children: automation.lanes ? `${automation.lanes} lane${automation.lanes === 1 ? '' : 's'}${automation.drawn > automation.lanes ? ` · ${automation.drawn - automation.lanes} for stages that moved` : ''}` : 'None' }, 'n')
     ], 'automate', 'aud-fx-automate-row'),

@@ -772,6 +772,15 @@ def _audio(src: Mapping[str, Any]) -> list[dict[str, Any]]:
             rows.append(_row("audio", "music", target_id, control, graph=entry,
                              route=_route("POST", "/music/gen/generate", "values." + key), tool=_tool("continuo_music_gen_generate", "values." + key),
                              modes=["music"], source="music manifest controls; measured by music_gen.targets._slots"))
+        for model in manifest["models"]:
+            role = model.get("role")
+            if not role or model.get("find") != "by_name":
+                continue
+            # The model file is found by name in the engine's own list before each take (never a value).
+            rows.append(_row("audio", "music", target_id, {"id": role, "label": "Model file", "kind": "model", "default": model["name"]},
+                             graph=writes.get(role, []), route=UNREACHABLE, tool=UNREACHABLE, modes=["music"],
+                             source="music manifest models (find by_name); music_gen.targets.find_model_files",
+                             off={"music": f"found by name in the engine's {model['folder']} list"}))
         for gid, entry in manifest["graphs"].items():
             for pointer, value in entry["fixed"].items():
                 if "/inputs/" not in pointer:
@@ -860,7 +869,11 @@ def _music_changed(control: Mapping[str, Any]) -> Any:
     if kind == "boolean":
         return not value
     if kind in ("integer", "number"):
-        return value + 1 if value + 1 <= control["max"] else value - 1
+        # A change of one, else of one step (a top-p or a penalty has no room for a whole unit).
+        for change in (value + 1, value - 1, value + control["step"], value - control["step"]):
+            if control["min"] <= change <= control["max"]:
+                return change
+        return value - 1
     if kind == "text":
         return (value or "probe") + " changed"
     others = [o for o in control["options"] if o != value]

@@ -150,7 +150,7 @@ class ImageEditRequest(BaseModel):
 
 def _edit_owned_job(jobs: Any, states: Any, job_id: str) -> dict[str, Any] | None:
     try:
-        job = jobs.get_job(job_id)
+        job = _image_job_in_scope(jobs, states, job_id)  # issue #44: a set-aside job is named only to its own scope
     except Exception as exc:  # noqa: BLE001 - narrowed below
         if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
             raise
@@ -244,10 +244,10 @@ async def image_edit_submit(request: ImageEditRequest) -> Any:
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
-        source_job_id = _edit_source_job_id(states, jobs, request.source)
+        source_job_id = await asyncio.to_thread(_edit_source_job_id, states, jobs, request.source)
         if source_job_id is None:
             return unknown
-        source_job = _edit_owned_job(jobs, states, source_job_id)
+        source_job = await asyncio.to_thread(_edit_owned_job, jobs, states, source_job_id)
         if source_job is None:
             return unknown
         if source_job.get("state") != "published":
@@ -402,7 +402,7 @@ async def _edit_status_body(record: Mapping[str, Any], jobs: Any, states: Any, h
     views = []
     coordinator = collector = None
     for member in record["variants"]:
-        job = jobs.get_job(member["image_producer_job_id"])
+        job = await asyncio.to_thread(jobs.get_job, member["image_producer_job_id"])
         state_before = job.get("state")
         if refresh and job.get("state") not in _IMAGE_TERMINAL_STATES:
             if coordinator is None:
@@ -425,7 +425,7 @@ async def _edit_status_body(record: Mapping[str, Any], jobs: Any, states: Any, h
             try:
                 job = await collector.collect(member["image_producer_job_id"], job.get("output_descriptor"))
             except Exception:  # noqa: BLE001 - reported through the ledger state, never raised
-                job = jobs.get_job(member["image_producer_job_id"])
+                job = await asyncio.to_thread(jobs.get_job, member["image_producer_job_id"])
         if job.get("state") in {"queued", "running", "submitting"}:
             _image_preview_watch(job)
         if refresh:
@@ -478,7 +478,7 @@ async def image_edit_status(request: Request) -> Any:
             handoff = _image_operations_handoff(root, scope)
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
-        if any(_edit_owned_job(jobs, states, m["image_producer_job_id"]) is None for m in record["variants"]):
+        if await asyncio.to_thread(lambda: any(_edit_owned_job(jobs, states, m["image_producer_job_id"]) is None for m in record["variants"])):
             return _edit_error(404, "edit_unknown", "The edit is unknown")
         return await _edit_status_body(record, jobs, states, handoff, refresh=True)
     except studio_core.ProjectError as exc:
@@ -526,8 +526,8 @@ async def image_edit_result(request: Request) -> Any:
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
-        job = _edit_owned_job(jobs, states, member["image_producer_job_id"])
-        source_job = _edit_owned_job(jobs, states, record["source"]["image_producer_job_id"])
+        job = await asyncio.to_thread(_edit_owned_job, jobs, states, member["image_producer_job_id"])
+        source_job = await asyncio.to_thread(_edit_owned_job, jobs, states, record["source"]["image_producer_job_id"])
         if job is None or source_job is None:
             return _edit_error(404, "edit_unknown", "The edit is unknown")
         if job.get("state") != "published":
@@ -716,8 +716,8 @@ async def image_compose_submit(request: ImageComposeRequest) -> Any:
             handoff = _image_operations_handoff(root, request.owner_scope)
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
-        source_job_id = _edit_source_job_id(states, jobs, request.source)
-        source_job = _edit_owned_job(jobs, states, source_job_id) if source_job_id else None
+        source_job_id = await asyncio.to_thread(_edit_source_job_id, states, jobs, request.source)
+        source_job = (await asyncio.to_thread(_edit_owned_job, jobs, states, source_job_id)) if source_job_id else None
         if source_job is None:
             return unknown
         if source_job.get("state") != "published":
@@ -767,7 +767,7 @@ async def image_compose_submit(request: ImageComposeRequest) -> Any:
                 try:
                     job = await collector.collect(job_id, job.get("output_descriptor"))
                 except Exception:  # noqa: BLE001 - reported through the ledger state
-                    job = jobs.get_job(job_id)
+                    job = await asyncio.to_thread(jobs.get_job, job_id)
             if job.get("state") != before:
                 _announce_image_jobs([(job_id, before, job.get("state"))], request.owner_scope)
             if job.get("state") not in _COMPOSE_DONE:

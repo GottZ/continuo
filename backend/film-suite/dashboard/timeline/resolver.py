@@ -20,6 +20,8 @@ through lookups the caller injects, so it never edits another area's store:
   block (samples, sample rate, channels, codec, loudness) instead of picture facts.
 * Music (``resolve_music``): the pinned ``track_sha256`` -> the analysis cache's
   playback file, through ``music_file(sha)``.
+* A take the artist deleted (routes/generation/take_delete_1.py: its lookup fails with ``take_removed``) resolves
+  ``offline`` with the reason ``deleted``.
 * Anything else, or a lookup that fails, resolves ``offline`` with a reason.
   An offline clip is reported, never dropped.
 
@@ -125,8 +127,8 @@ def resolve_ref(
             return _offline(ref, "take", "ledger_unavailable")
         try:
             record = video_job(ref)
-        except Exception:  # noqa: BLE001 - unknown or unreadable: offline
-            return _offline(ref, "take", "not_found")
+        except Exception as exc:  # noqa: BLE001 - unknown or unreadable: offline; a deleted take says so
+            return _offline(ref, "take", "deleted" if getattr(exc, "take_removed", False) is True else "not_found")
         owner = getattr(record, "project_id", None)
         if owner is None:  # Contract-3 rows carry their project only inside the frozen request
             try:
@@ -156,8 +158,8 @@ def resolve_ref(
             return _offline(ref, "picture", "ledger_unavailable")
         try:
             found = image_job(ref)
-        except Exception:  # noqa: BLE001 - not owned / unknown: offline
-            return _offline(ref, "picture", "not_found")
+        except Exception as exc:  # noqa: BLE001 - not owned / unknown: offline; a set-aside job (issue #44) says so
+            return _offline(ref, "picture", "unreadable_job" if getattr(exc, "image_job_unreadable", False) is True else "not_found")
         if not found:
             return _offline(ref, "picture", "not_found")
         job, path = found

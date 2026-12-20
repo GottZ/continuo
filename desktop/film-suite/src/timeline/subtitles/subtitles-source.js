@@ -4,10 +4,11 @@
 // the burn-in lays over the film). A Hermes edit reaches the open Cut through subtitles.changed.
 import { rest } from "../../shared/api/runtime.js";
 import { usePluginEvent, usePollInterval } from "../../shared/api/plugin-events.js";
+import { useProjectOpening } from "../../project/session/project-session.js";
 import { musicProjectRef } from "../../project/context/project-state-keys.js";
 import { putFrameJob } from "../../page/frame/frame-jobs.js";
 import { ID } from "../../shared/util/constants.js";
-import { useRef, useState } from "../../shared/util/react.js";
+import { useLayoutEffect, useMemo, useState } from "../../shared/util/react.js";
 import { useQuery } from "@hermes/plugin-sdk";
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -31,6 +32,20 @@ function normalizeSubtitles(payload) {
   }
 }
 
+// ST1 reads, edits and transcription starts carry this opening's precondition. A refused proof
+// cannot be repaired by polling the same ID, even when revisions still match.
+function bindingChanged(out) {
+  const changed = 'subtitle_binding_changed'
+  if (out?.reason_code === changed || out?.error?.code === changed || out?.code === changed) return true
+  // Host HTTP errors are thrown as "<status>: <json body>".
+  const match = /^\d{3}:\s*([\s\S]*)$/.exec(out?.message || '')
+  if (!match) return false
+  try {
+    const body = JSON.parse(match[1])
+    return body?.reason_code === changed || body?.error?.code === changed
+  } catch { return false }
+}
+
 function refusalText(out, fallback) {
   if (isObj(out) && typeof out.message === 'string' && out.message) return out.message
   if (isObj(out) && isObj(out.error) && typeof out.error.message === 'string') return out.error.message
@@ -50,80 +65,141 @@ function stateAt(data, frame) {
 function useSubtitles(project, timelineId, visible) {
   const projectRef = musicProjectRef(project)
   const projectId = project && project.project_id ? project.project_id : ''
+  const opening = useProjectOpening(projectId)
+  const bound = () => Boolean(opening.binding && opening.current())
+  const [dismissedEpoch, setDismissedEpoch] = useState(null)
+  const reopen = visible && projectRef && opening.current() && !opening.binding && dismissedEpoch !== opening.epoch
+  const identity = [projectId, opening.epoch, opening.generation, timelineId || '']
   const every = usePollInterval(POLL_MS, SAFETY_MS, { visible })
   const query = useQuery({
-    queryKey: [ID, 'film-suite', 'subtitles', projectId, timelineId || ''],
-    queryFn: async () => normalizeSubtitles(await rest('/projects/subtitles/read', { method: 'POST', body: { project_ref: projectRef, ...(timelineId ? { timeline_id: timelineId } : {}) }, timeoutMs: 30_000 })),
-    enabled: Boolean(rest && projectRef && visible),
+    queryKey: [ID, 'film-suite', 'subtitles', ...identity],
+    queryFn: async () => {
+      if (!bound() || !projectRef) return null
+      try {
+        const out = await rest('/projects/subtitles/read', { method: 'POST', body: { project_ref: projectRef, subtitle_binding: opening.binding, ...(timelineId ? { timeline_id: timelineId } : {}) }, timeoutMs: 30_000 }, bound)
+        if (bindingChanged(out)) opening.invalidate()
+        return bound() ? normalizeSubtitles(out) : null
+      } catch (error) {
+        if (!bindingChanged(error)) throw error
+        opening.invalidate()
+        return null
+      }
+    },
+    enabled: Boolean(rest && projectRef && visible && bound()),
     retry: false,
     // Like the timeline document: the event is the fast path, a slow poll the safety net (a Hermes call in another
     // process, e.g. a cron or a second gateway, sends no event to this window).
     refetchInterval: visible && every != null ? every : false
   })
-  usePluginEvent('subtitles.changed', payload => { if (!payload || !payload.project_id || payload.project_id === projectId) void query.refetch() })
+  usePluginEvent('subtitles.changed', payload => { if (bound() && (!payload || !payload.project_id || payload.project_id === projectId)) void query.refetch() })
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState(null)
-  const live = useRef(null)
-  live.current = query.data || null
+  // A new scope retires the old queue, including callbacks held across a project switch.
+  const scope = JSON.stringify([...identity, query.data?.timelineId || ''])
+  const lane = useMemo(() => ({ active: false, tail: null, confirmed: null, styleFrom: null }), [scope])
+  useLayoutEffect(() => {
+    lane.active = true
+    setBusy(false)
+    setNote(null)
+    return () => { lane.active = false }
+  }, [lane])
+  // Refetches may still carry the snapshot from before our last successful transaction.
+  const data = query.data && lane.confirmed?.revision > query.data.revision ? lane.confirmed : query.data || null
+  const current = () => lane.active && bound()
   const apply = async (ops, label) => {
-    const data = live.current
-    if (!data || !projectRef) return null
+    if (!current() || !data || !projectRef || (timelineId && timelineId !== data.timelineId)) return null
+    const previous = lane.tail
     setBusy(true)
-    try {
-      const out = await rest('/projects/subtitles/apply', { method: 'POST', body: { project_ref: projectRef, expected_revision: data.revision, ops, ...(timelineId ? { timeline_id: timelineId } : {}) }, timeoutMs: 30_000 })
-      if (!isObj(out) || out.ok !== true) {
-        const conflict = isObj(out) && out.reason_code === 'subtitles_conflict'
-        setNote({ kind: 'error', text: `${label}: ${conflict ? 'not changed, the subtitles changed meanwhile (shown as they are now)' : refusalText(out, 'not changed')}` })
-        if (conflict) void query.refetch()
+    const send = async () => {
+      // A refused or uncertain predecessor cancels its dependants. Never retry a write.
+      if (previous && !await previous) return null
+      if (!current()) return null
+      // Only a style patch may follow an uninterrupted run of our own style patches.
+      // Cue edits keep their original precondition, even if a newer read has arrived.
+      const style = ops.length === 1 && ops[0].op === 'set_track' && isObj(ops[0].style) && Object.keys(ops[0]).length === 2
+      const follow = style && lane.styleFrom !== null && lane.styleFrom <= data.revision && lane.confirmed.revision > data.revision
+      const expected = follow ? lane.confirmed.revision : data.revision
+      const target = timelineId || data.timelineId
+      try {
+        const out = await rest('/projects/subtitles/apply', { method: 'POST', body: { project_ref: projectRef, subtitle_binding: opening.binding, expected_revision: expected, ops, ...(target ? { timeline_id: target } : {}) }, timeoutMs: 30_000 }, current)
+        if (bindingChanged(out)) { opening.invalidate(); return null }
+        if (!current()) return null
+        const next = normalizeSubtitles(out)
+        if (!next || next.revision !== expected + 1 || next.timelineId !== data.timelineId) {
+          const conflict = isObj(out) && out.reason_code === 'subtitles_conflict'
+          setNote({ kind: 'error', text: `${label}: ${conflict ? 'not changed, the subtitles changed meanwhile (shown as they are now)' : refusalText(out, 'save not confirmed')}` })
+          void query.refetch()
+          return null
+        }
+        if (!style || lane.confirmed?.revision !== expected || lane.styleFrom === null) lane.styleFrom = style ? expected : null
+        lane.confirmed = next
+        setNote({ kind: 'info', text: label })
+        void query.refetch()
+        return { next, results: Array.isArray(out.results) ? out.results : [] }
+      } catch (error) {
+        if (bindingChanged(error)) { opening.invalidate(); return null }
+        if (current()) {
+          setNote({ kind: 'error', text: `${label}: ${(error && error.message) || 'save not confirmed'}` })
+          void query.refetch()
+        }
         return null
       }
-      setNote({ kind: 'info', text: label })
-      const next = normalizeSubtitles(out)
-      if (next) { live.current = next; query.refetch() }
-      return { next, results: Array.isArray(out.results) ? out.results : [] }
-    } catch (error) {
-      setNote({ kind: 'error', text: `${label}: ${(error && error.message) || 'not changed'}` })
-      return null
-    } finally { setBusy(false) }
+    }
+    const pending = lane.tail = send()
+    try { return await pending } finally {
+      if (lane.active && lane.tail === pending) { lane.tail = null; setBusy(false) }
+    }
   }
   // Create subtitles from audio: one job (local recognizer), shown in the Jobs list while it runs, then read again.
   const transcribe = async ({ source = 'dialogue', preset = null, range = null } = {}) => {
-    if (!projectRef) return null
+    if (!current() || !projectRef) return null
     setBusy(true)
     const key = 'local-subtitles-' + Date.now().toString(36)
     const startedAt = Date.now()
     const report = (state, extra = {}) => putFrameJob({ key, module: 'timeline', jobId: key, state, label: 'Subtitles from audio', startedAt, finishedAt: state === 'running' ? null : Date.now(), error: null, progress: null, cancel: null, ...extra })
+    // Finish the Jobs entry even after a switch. Only its owning Cut may react.
+    const failed = out => {
+      const changed = bindingChanged(out)
+      const text = changed ? 'Subtitles are unavailable until you reopen the project.' : refusalText(out, 'The transcription failed.')
+      report('failed', { error: text })
+      if (current()) {
+        if (changed) opening.invalidate()
+        else setNote({ kind: 'error', text: `Subtitles from audio: ${text}` })
+      }
+      return null
+    }
     report('running')
     try {
-      let out = await rest('/projects/subtitles/transcribe', { method: 'POST', body: { project_ref: projectRef, source, wait_ms: WAIT_MS, ...(preset ? { preset } : {}), ...(range ? { range } : {}), ...(timelineId ? { timeline_id: timelineId } : {}) }, timeoutMs: WAIT_MS + 30_000 })
-      while (isObj(out) && out.state === 'running' && typeof out.job_id === 'string') {
+      let out = await rest('/projects/subtitles/transcribe', { method: 'POST', body: { project_ref: projectRef, subtitle_binding: opening.binding, source, wait_ms: WAIT_MS, ...(preset ? { preset } : {}), ...(range ? { range } : {}), ...(timelineId ? { timeline_id: timelineId } : {}) }, timeoutMs: WAIT_MS + 30_000 }, current)
+      while (isObj(out) && !bindingChanged(out) && out.state === 'running' && typeof out.job_id === 'string') {
         report('running', { progress: typeof out.progress === 'number' ? out.progress : null })
         out = await rest('/projects/subtitles/transcribe/status', { method: 'POST', body: { job_id: out.job_id, wait_ms: WAIT_MS }, timeoutMs: WAIT_MS + 30_000 })
       }
-      if (!isObj(out) || out.state !== 'done') {
-        const text = isObj(out) && isObj(out.error) ? out.error.message : refusalText(out, 'The transcription failed.')
-        report('failed', { error: text })
-        setNote({ kind: 'error', text: `Subtitles from audio: ${text}` })
-        return null
-      }
+      if (!isObj(out) || bindingChanged(out) || out.state !== 'done') return failed(out)
       report('done')
+      if (!current()) return null
       const r = out.result || {}
       setNote({ kind: 'info', text: `Subtitles from audio · ${r.cues} ${r.cues === 1 ? 'line' : 'lines'} · ${r.words} words${r.kept_edited ? ` · ${r.kept_edited} edited kept` : ''}` })
       await query.refetch()
       return r
     } catch (error) {
-      report('failed', { error: String((error && error.message) || error) })
-      setNote({ kind: 'error', text: `Subtitles from audio: ${(error && error.message) || 'failed'}` })
-      return null
-    } finally { setBusy(false) }
+      return failed(error)
+    } finally { if (current()) setBusy(false) }
   }
-  return { data: query.data || null, apply, transcribe, busy, note, say: text => setNote(text ? { kind: 'info', text } : null), dismiss: () => setNote(null), refetch: () => void query.refetch() }
+  const dismiss = () => {
+    if (reopen) setDismissedEpoch(opening.epoch)
+    else setNote(null)
+  }
+  const canWrite = Boolean(projectRef && bound())
+  return { data: opening.binding ? data : null, scope, apply, transcribe, busy: canWrite && busy, canWrite,
+    note: reopen ? { kind: 'info', text: 'Subtitles are unavailable until you reopen the project.' } : note,
+    say: text => setNote(text ? { kind: 'info', text } : null), dismiss, refetch: () => void query.refetch() }
 }
 
 /** The PNG (data URL) of one cue state, as the burn-in draws it; cached per revision. */
 const frameCache = new Map()
-async function subtitleFrame(project, timelineId, revision, cue, active) {
-  const key = `${project && project.project_id}/${timelineId}/${revision}/${cue}/${active === null || active === undefined ? '-' : active}`
+async function subtitleFrame(project, timelineId, revision, cue, active, scope) {
+  const key = `${scope}/${timelineId}/${revision}/${cue}/${active === null || active === undefined ? '-' : active}`
   if (frameCache.has(key)) return frameCache.get(key)
   const promise = rest('/projects/subtitles/frame', { method: 'POST', body: { project_ref: musicProjectRef(project), cue, ...(Number.isInteger(active) ? { active } : {}), ...(timelineId ? { timeline_id: timelineId } : {}) }, timeoutMs: 30_000 })
     .then(out => (isObj(out) && out.ok === true && typeof out.png_base64 === 'string' ? { url: 'data:image/png;base64,' + out.png_base64, key: String(out.key || '') } : null), () => null)

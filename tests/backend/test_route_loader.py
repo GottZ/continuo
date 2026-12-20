@@ -998,6 +998,8 @@ class TopLevelRouteLoaderTests(unittest.TestCase):
                 "/projects/loose/folders",  # lane p5-prj: Loose-work approved folders (page-only writer)
                 "/projects/folder-grants",  # w41 safe MED-102 (53ac4d81): the page reports Hermes' folder grants (PUT, page only); pinned by w41-host item 1
                 "/projects/settings/output",  # lane p5c-frm: the project output folder (Project settings, artist only)
+                "/projects/settings/work-folders/read",  # the project's work folders (artist and Hermes)
+                "/projects/settings/work-folders",  # mark / unmark a work folder against expected_revision (PUT)
                 "/projects/settings/naming",  # lane p6-name: the project's file-name template (artist and Hermes)
                 "/projects/rename",  # lane p6-name: the project's display name (artist and Hermes; folder untouched)
                 "/projects/references/read",  # lane p13-med: the project's named references (Use as reference…)
@@ -1058,6 +1060,9 @@ class TopLevelRouteLoaderTests(unittest.TestCase):
                 # Timeline T0 (lane fs-tl): document, verbs, history, used refs.
                 "/projects/timeline/read",
                 "/projects/timeline/write",
+                "/projects/timeline/place-job/bind",  # a generation job bound to one place of the cut
+                "/projects/timeline/place-job/reconcile",  # attach results whose completion was missed
+                "/projects/timeline/replace-take",  # CUT-129: the way back from Cut to generation
                 "/projects/timeline/apply",
                 "/projects/timeline/revisions",
                 "/projects/timeline/refs",

@@ -38,7 +38,7 @@ async def image_producer_preview(request: ImagePreviewRequest) -> Any:
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
         try:
-            job = jobs.get_job(request.image_producer_job_id)
+            job = await asyncio.to_thread(_image_job_in_scope, jobs, states, request.image_producer_job_id)
         except Exception as exc:  # noqa: BLE001 - narrowed below
             if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
                 raise
@@ -136,7 +136,7 @@ async def image_preview_live(request: Request) -> Any:
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
         try:
-            job = jobs.get_job(job_id)
+            job = await asyncio.to_thread(_image_job_in_scope, jobs, states, job_id)
         except Exception as exc:  # noqa: BLE001 - narrowed below
             if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
                 raise
@@ -234,7 +234,7 @@ async def image_steps(request: Request) -> Any:
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
         try:
-            job = jobs.get_job(job_id)
+            job = await asyncio.to_thread(_image_job_in_scope, jobs, states, job_id)
         except Exception as exc:  # noqa: BLE001 - narrowed below
             if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
                 raise

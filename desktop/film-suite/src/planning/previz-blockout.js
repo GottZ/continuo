@@ -34,12 +34,12 @@ async function referencesTarget() {
 /** Why this shot cannot be used as a blockout now ('' = it can): Previz shown, the shot's camera, a kept frame that
  *  still shows the camera's start. */
 function blockoutRefusal({ on, shot, set }) {
-  if (!on) return refuse('script_previz_closed', 'Previz is not open. Open the Script page in the Previz view (script_view {view: previz}) first.')
+  if (!on) return refuse('script_previz_closed', 'Previz is not open. The script_view {view: previz} action opens it on the Script page.')
   if (!shot || !set) return refuse('script_shot_unknown', 'No such shot in the scene Previz shows.')
-  if (!shot.stored || !shot.camera) return refuse('previz_no_camera', `This shot has no camera. Set the camera of ${shot.number || 'the shot'} in the Previz inspector first.`)
+  if (!shot.stored || !shot.camera) return refuse('previz_no_camera', `This shot has no camera. You can set one for ${shot.number || 'the shot'} in the Previz inspector.`)
   const kept = set.kept && set.kept[shot.id]
-  if (!kept || !kept.item) return refuse('previz_no_kept_frame', `Keep a frame first: Keep frame (K) on ${shot.number || 'the shot'} makes the keyframe of the take.`)
-  if (kept.sig !== frameSignature(set, { id: shot.id, camera: shot.camera })) return refuse('previz_kept_frame_stale', `The kept frame of ${shot.number || 'the shot'} no longer shows its camera: Update frame first.`)
+  if (!kept || !kept.item) return refuse('previz_no_kept_frame', `No frame kept for ${shot.number || 'the shot'}. Keep frame (K) sets the keyframe for this take.`)
+  if (kept.sig !== frameSignature(set, { id: shot.id, camera: shot.camera })) return refuse('previz_kept_frame_stale', `The kept frame for ${shot.number || 'the shot'} no longer matches the camera. Update frame captures the current view.`)
   return null
 }
 

@@ -58,7 +58,7 @@ module.exports = PL => async () => {
     const q = x => document.querySelector(s + x), qa = x => [...document.querySelectorAll(s + x)]
     const vis = e => e && e.getClientRects().length && getComputedStyle(e).display !== 'none'
     const B = e => e && e.getBoundingClientRect()
-    const R = n => Math.round(n * 10) / 10
+    const aside = q('[data-testid="fmu-aside"]'), tl = q('[data-testid="mpro-tl"]')
     const ovEl = q('[data-testid="mpro-overview"]'), wave = q('[data-testid="mpro-wave"]')
     const ob = vis(ovEl) ? B(ovEl) : null, wb = B(wave)
     const ruler = q('[data-testid="mpro-ruler"]')
@@ -74,7 +74,12 @@ module.exports = PL => async () => {
     const nm = (heads.find(h => h.querySelector('.mpro-hd-name')) || {}).querySelector?.('.mpro-hd-name') /* Changed by w18-aedit2 item 5 (board 2a: the ruler's gutter head is blank; the font is read on the first NAMED head) */
     const h = id => { const e = q(`[data-testid="${id}"]`); return vis(e) ? Math.round(B(e).height) : null }
     return {
-      ov: ob && { x: R(ob.left), w: R(ob.width), h: Math.round(ob.height) }, lane: wb && { x: R(wb.left), w: R(wb.width) },
+      ov: ob && { x: ob.left, w: ob.width, h: ob.height, margin: getComputedStyle(ovEl).marginRight },
+      lane: wb && { x: wb.left, w: wb.width },
+      dock: { state: q('[data-testid="fmu"]').getAttribute('data-aei'), visible: vis(aside),
+        side: vis(aside) && getComputedStyle(aside).position === 'absolute', edge: B(aside)?.left,
+        line: aside && getComputedStyle(aside).borderLeftWidth, tlLine: getComputedStyle(tl).borderRightWidth,
+        windowLine: getComputedStyle(q('[data-testid="mpro-ov-window"]')).borderRightWidth },
       ruler: ruler ? Math.round(B(ruler).height) : null, labels: labels.map(l => l.textContent), labelGap: Math.round(gapMin(xs)), tickGap: Math.round(gapMin(ticks) * 10) / 10,
       barWord: /bar/i.test(ruler ? ruler.textContent : ''),
       bars: bl ? { h: Math.round(blb.height), n: bn.map(b => b.textContent), gap: Math.round(gapMin(bx)), endRoom: bn.length ? Math.round(blb.right - Math.max(...bn.map(b => B(b).left))) : null } : null,
@@ -98,6 +103,67 @@ module.exports = PL => async () => {
       overlap: (() => { const parts = [...tr.querySelectorAll('button, input')].filter(vis).map(e => ({ id: e.dataset.testid, r: B(e) })); const out = []; parts.forEach((a, i) => parts.forEach((c, j) => { if (j > i && a.r.left < c.r.right - 0.5 && c.r.left < a.r.right - 0.5 && a.r.top < c.r.bottom - 0.5 && c.r.top < a.r.bottom - 0.5) out.push(`${a.id}/${c.id}`) })); return out })(),
       events: Boolean(ev && col && col.contains(ev) && vis(ev)), markersInInspector: Boolean(ml && ml.closest('[data-testid="fmu-aside"]')) }
   }, SH)
+  // Exercise the existing music-test-30s.wav after the reference shots. Only the wide frame
+  // distinguishes the two denominators. Read the ruler and media independently of the markers.
+  const checkTime = async () => {
+    const D = 30, id = name => SH + `[data-testid="mpro-${name}"]`
+    await page.waitForFunction(s => {
+      const a = document.querySelector(s + 'audio')
+      return a && a.readyState >= 1 && !a.seeking && !document.querySelector(s + '[data-testid="mpro-play"]').disabled
+    }, SH, { timeout: 6000 })
+    const snap = id('snap-toggle')
+    if (await page.getAttribute(snap, 'aria-pressed') === 'true') await page.click(snap)
+    if (await page.isEnabled(id('whole'))) await page.click(id('whole'))
+    const sample = () => page.evaluate(async s => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      const q = sel => document.querySelector(s + sel), el = name => q(`[data-testid="mpro-${name}"]`)
+      const box = e => e.getBoundingClientRect(), mid = e => e ? box(e).left + box(e).width / 2 : NaN
+      const tl = el('tl'), ov = box(el('overview')), win = box(el('ov-window')), ruler = el('ruler'), audio = q('audio')
+      return { L: box(tl).left + tl.clientLeft, W: tl.clientWidth, X: ov.left, O: ov.width,
+        y: Math.round(box(ruler).top + 8), oy: Math.round(ov.top + ov.height / 2),
+        a: Number(tl.dataset.viewStart), b: Number(tl.dataset.viewEnd), left: win.left, right: win.right,
+        time: parseFloat(ruler.getAttribute('aria-valuenow')), media: audio.currentTime, paused: audio.paused,
+        duration: audio.duration, snap: el('snap-toggle').getAttribute('aria-pressed'),
+        mark: Number(el('playhead')?.dataset.time), laneX: mid(el('playhead')), ovX: mid(q('.mpro-ov-ph')) }
+    }, SH)
+    const near = (x, y) => Number.isFinite(x) && Math.abs(x - y) <= 1
+    const points = [0.25, 0.5, 0.75]
+    const seek = async (start, span) => {
+      for (const f of points) {
+        const { L, W, X, O, y } = await sample()
+        const x = Math.round(L + W * f), target = width => start + (x - L) * span / width
+        await page.mouse.click(x, y)
+        await page.waitForFunction(s => !document.querySelector(s + 'audio').seeking, SH, { timeout: 5000 })
+        const p = await sample(), t = target(W)
+        const matches = expected => [p.time, p.media, p.mark].every(v => near(v * W / span, expected * W / span))
+        PL.step(p.paused && p.snap === 'false' && matches(t) && near(p.laneX, x) && near(p.ovX, X + O * t / D),
+          `W16Tv seek ${f} at ${x}px -> ${t}s (${JSON.stringify(p)})`)
+        if (f === 0.75) PL.step(!matches(target(O)), 'W16Tv seek rejects the overview denominator')
+      }
+    }
+    const g = await sample()
+    PL.step(g.paused && g.duration === D && g.a === 0 && g.b === D && Math.abs(g.L - g.X) <= 0.5 && near(g.W - g.O, 8),
+      `W16Tv docked whole song, 30 seconds (${JSON.stringify(g)})`)
+    await seek(0, D)
+    for (let i = 0; i < 2; i++) await page.click(id('zoom-in'))
+    const span = D / (1.5 * 1.5), z = await sample()
+    PL.step(near((z.b - z.a) * z.W / span, z.W), `W16Tv two zoom steps: ${z.b - z.a}s`)
+    for (const f of [...points, 0.01, 0.99]) {
+      const { X, O, W, oy } = z, x = Math.round(X + f * O)
+      const start = width => Math.max(0, Math.min(D - span, D * (x - X) / width - span / 2))
+      await page.mouse.move(Math.round(X + O / 2), oy)
+      await page.mouse.down()
+      try { await page.mouse.move(x, oy, { steps: 3 }) } finally { await page.mouse.up() }
+      const p = await sample(), a = start(O)
+      const windowAt = t => near(p.a * O / D, t * O / D) && near(p.b * O / D, (t + span) * O / D) &&
+        near(p.left, X + O * t / D) && near(p.right, X + O * (t + span) / D)
+      PL.step(p.paused && p.time === z.time && p.media === z.media && windowAt(a),
+        `W16Tv overview drag ${f} pans without seeking (${JSON.stringify(p)})`)
+      if (f === 0.75) PL.step(!windowAt(start(W)), 'W16Tv overview rejects the lane denominator')
+    }
+    // Last drag clamps to the end; use that independent interval, not the observed viewport.
+    await seek(D - span, span)
+  }
   for (const vp of [{ width: 1600, height: 1000 }, { width: 496, height: 790 }]) {
     const W = vp.width
     await boot(vp)
@@ -114,7 +180,17 @@ module.exports = PL => async () => {
       // Item 2 (Tafel 2a lanes; DESIGN.md Time view): overview 24 over the lane column, ruler 28 in m:ss (labels >= 84 px,
       // minor ticks >= 8 px), a 22 px Bars lane with numbers only, head column 88, no eye per lane, lane heights.
       const g = await readLanes()
-      PL.step(g.ov && g.ov.h === 24 && Math.abs(g.ov.x - g.lane.x) <= 0.5 && Math.abs(g.ov.w - g.lane.w) <= 1, `W16Tv ${W} ${mode}: overview 24 px spans the lane column (${JSON.stringify(g.ov)} vs lanes ${JSON.stringify(g.lane)})`)
+      // 3a21ddd70: only the docked inspector owns the seam. Never infer docking from the measured gap.
+      const docked = W === 1600, inset = docked ? 8 : 0, d = g.dock
+      PL.step(d.visible && d.side === docked && d.state === (docked ? 'docked' : null) &&
+        (!docked || (d.line === '1px' && Math.abs(d.edge - g.lane.x - g.lane.w) <= 1)),
+        `W16Tv ${W} ${mode}: inspector ${docked ? 'docked' : 'stacked'} (${JSON.stringify(d)})`)
+      const spans = gap => g.ov && g.lane && Math.abs(g.ov.w - (g.lane.w - gap)) <= 1 &&
+        Math.abs(g.ov.x + g.ov.w - (g.lane.x + g.lane.w - gap)) <= 1
+      PL.step(g.ov && g.lane && g.ov.h === 24 && Math.abs(g.ov.x - g.lane.x) <= 0.5 && spans(inset) &&
+        g.ov.margin === (docked ? '8px' : '1px') && d.tlLine === (docked ? '0px' : '1px') && d.windowLine === '1px',
+        `W16Tv ${W} ${mode}: overview 24 px spans the lane column less ${inset}px (${JSON.stringify(g.ov)} vs lanes ${JSON.stringify(g.lane)})`)
+      PL.step(docked ? !spans(0) && !spans(6) : !spans(8), `W16Tv ${W} ${mode}: reject wrong overview insets`)
       PL.step(g.ruler === 28 && g.labels.length >= 2 && g.labels.every(t => /^\d+:\d{2}$/.test(t)) && g.labelGap >= 84 && g.tickGap >= 8 && !g.barWord, `W16Tv ${W} ${mode}: ruler 28 (${g.ruler}) in m:ss ${JSON.stringify(g.labels)}, labels >= 84 px apart (${g.labelGap}), minor ticks >= 8 px (${g.tickGap}), no "bar" word (${g.barWord})`)
       PL.step(g.bars && g.bars.h === 22 && g.bars.n.length >= 2 && g.bars.n.every(t => /^\d+$/.test(t)) && g.bars.endRoom >= 20 && g.bars.gap >= 20, `W16Tv ${W} ${mode}: a 22 px Bars lane with numbers only (${JSON.stringify(g.bars)})`)
       PL.step(g.headCount >= 3 && g.heads.every(w => w === 104 /* Changed by w39-p2-wins (orchestrator item: full stem names beside M / S): head column 104, was 88 */) && g.eyes === 0 && g.headFont === '12px/600', `W16Tv ${W} ${mode}: head column 104 (${g.headCount} heads, widths ${JSON.stringify(g.heads)}), name 12/600 (${g.headFont}), no eye per lane (${g.eyes})`)
@@ -129,6 +205,7 @@ module.exports = PL => async () => {
       await PL.shot(`w16-tv-bar-${W}-${mode}`)
     }
     await paint(null)
+    if (W === 1600) await checkTime()
   }
   // Item 3: every verb class of the music bridge (music_bridge.py _ALLOWED_ACTIONS) still works for Hermes on the rebuilt
   // surface, and the page publishes the result (the agent's state, not only the DOM). One step per class.

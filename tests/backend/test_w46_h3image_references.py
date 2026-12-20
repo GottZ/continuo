@@ -79,6 +79,12 @@ def test_reference_count_and_shape_are_checked(adapter):
             adapter.compile(request(bad))
 
 
+def test_step_limits_are_advertised_only_by_the_target_that_enforces_them(run):
+    block = run.run_descriptor(TARGET, "minimax_h3_image")
+    assert block["before_last_step"] == ["switch_at", "second_pass_start"]
+    assert "before_last_step" not in run.run_descriptor("other", "minimax_h3_image")
+
+
 def test_the_soft_fact_lives_once_in_the_run_descriptor(run):
     block = run.run_descriptor(TARGET, "minimax_h3_image")
     assert block["size"] == {"soft_above_mp_with_references": 4.0}

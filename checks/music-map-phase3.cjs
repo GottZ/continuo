@@ -808,6 +808,25 @@ const inspectorEvidence = {
   }
 }
 
+// The pending play attempt and the play intent are found by what they hold, never by hook position: a hook declared
+// above them moves every slot index (a fixed slot read the loop-selection ref as the intent). The attempt ref is the
+// one ref holding {intent, cancel, promise}; the intent ref is the one integer ref that the Play click advanced by
+// exactly one. Each must be unique, so a missing or second match fails with the candidates named.
+function integerRefsBeforePlay(harness) {
+  return new Map(harness.slots.filter(slot => slot?.kind === 'ref' && Number.isInteger(slot.value.current)).map(slot => [slot.value, slot.value.current]))
+}
+function playTransportRefs(harness, integersBeforePlay, label) {
+  const refs = harness.slots.filter(slot => slot?.kind === 'ref').map(slot => slot.value)
+  const attempts = refs.filter(ref => {
+    const held = ref.current
+    return Boolean(held) && typeof held === 'object' && Number.isInteger(held.intent) && typeof held.cancel === 'function' && typeof held.promise?.then === 'function'
+  })
+  assert.strictEqual(attempts.length, 1, `${label}: exactly one ref must own the pending play attempt {intent, cancel, promise}; found ${attempts.length}`)
+  const advanced = [...integersBeforePlay].filter(([ref, before]) => ref.current === before + 1)
+  assert.strictEqual(advanced.length, 1, `${label}: exactly one integer ref must advance by one on Play (the play intent); found ${advanced.length} ${JSON.stringify(advanced.map(([ref, before]) => [before, ref.current]))}`)
+  return { attemptRef: attempts[0], intentRef: advanced[0][0] }
+}
+
 function mountMusicTimeline(props) {
   const stub = () => null
   const slots = []
@@ -3542,23 +3561,25 @@ async function checkPauseEventCancelsPendingPlay() {
     audio.dispatch('canplay')
     const playButton = flattenRendered(harness.render()).find(element => element.type === 'button' && element.props?.['aria-label'] === 'Play selection')
     assert.ok(playButton, `${emitPlay ? 'normal' : 'pause-race'} fixture must expose the real Play selection control`)
+    const integersBeforePlay = integerRefsBeforePlay(harness)
     playButton.props.onClick()
-    return { audio, harness }
+    return { audio, harness, integersBeforePlay }
   }
   const runPauseRace = async settlement => {
-    const { audio, harness } = makeHarness(false)
+    const { audio, harness, integersBeforePlay } = makeHarness(false)
     assert.strictEqual(audio.playCalls, 1, `${settlement}: valid current-source play attempt must start before settlement`)
     assert.strictEqual(audio.paused, false, `${settlement}: physical fixture must become playing before the pause event`)
     assert.strictEqual(harness.slots[5]?.value?.status, 'ready_paused', `${settlement}: no play event must leave semantic transport ready_paused`)
     assert.strictEqual(harness.slots[5]?.value?.playing, false, `${settlement}: no play event must leave semantic transport paused`)
-    const pendingAttempt = harness.slots[15]?.value?.current
-    const intentBeforePause = harness.slots[14]?.value?.current
+    const { attemptRef, intentRef } = playTransportRefs(harness, integersBeforePlay, settlement)
+    const pendingAttempt = attemptRef.current
+    const intentBeforePause = intentRef.current
     assert.ok(pendingAttempt, `${settlement}: active play acceptance must be owned before pause`)
     assert.strictEqual(pendingAttempt.intent, intentBeforePause, `${settlement}: play intent must match the active acceptance before pause`)
     audio.dispatch('pause')
     assert.strictEqual(audio.paused, true, `${settlement}: current-source pause event must leave physical audio paused`)
-    assert.strictEqual(harness.slots[15]?.value?.current, null, `${settlement}: current-source pause event must invalidate active play acceptance`)
-    assert.strictEqual(harness.slots[14]?.value?.current, intentBeforePause + 1, `${settlement}: current-source pause event must invalidate play intent`)
+    assert.strictEqual(attemptRef.current, null, `${settlement}: current-source pause event must invalidate active play acceptance`)
+    assert.strictEqual(intentRef.current, intentBeforePause + 1, `${settlement}: current-source pause event must invalidate play intent`)
     const pausedTransport = harness.slots[5]?.value
     assert.strictEqual(pausedTransport?.status, 'ready_paused', `${settlement}: pause event must leave semantic transport ready_paused`)
     assert.strictEqual(pausedTransport?.playing, false, `${settlement}: pause event must leave semantic transport not playing`)
@@ -3600,7 +3621,7 @@ async function checkPauseEventCancelsPendingPlay() {
   assert.strictEqual(normal.audio.paused, false, 'normal current-source play path must remain physically playing')
   assert.strictEqual(normal.harness.slots[5]?.value?.status, 'playing', 'normal current-source play event must commit playing')
   assert.strictEqual(normal.harness.slots[5]?.value?.playing, true)
-  const normalAttempt = normal.harness.slots[15]?.value?.current
+  const normalAttempt = playTransportRefs(normal.harness, normal.integersBeforePlay, 'normal').attemptRef.current
   normal.audio.pending.resolve()
   await normal.audio.pending.promise
   await normalAttempt.promise
@@ -3676,6 +3697,7 @@ async function checkSelectionEditCancelsPendingPlay() {
     audio.dispatch('canplay')
     const playButton = flattenRendered(harness.render()).find(element => element.type === 'button' && element.props?.['aria-label'] === 'Play selection')
     assert.ok(playButton, `${settlement}: real Play selection control is missing`)
+    const integersBeforePlay = integerRefsBeforePlay(harness)
     playButton.props.onClick()
     assert.strictEqual(audio.playCalls, 1)
     assert.strictEqual(audio.paused, false, `${settlement}: fake play must become physically playing immediately`)
@@ -3684,15 +3706,16 @@ async function checkSelectionEditCancelsPendingPlay() {
     assert.ok(waveform, `${settlement}: real waveform selection callback is missing`)
     const pauseCallsBeforeInRange = audio.pauseCalls
     const transportBeforeInRange = JSON.parse(JSON.stringify(harness.slots[5]?.value))
-    const pendingAttempt = harness.slots[15]?.value?.current
-    const intentBeforeInRange = harness.slots[14]?.value?.current
+    const { attemptRef, intentRef } = playTransportRefs(harness, integersBeforePlay, settlement)
+    const pendingAttempt = attemptRef.current
+    const intentBeforeInRange = intentRef.current
     assert.ok(pendingAttempt, `${settlement}: pending play attempt must be owned before selection edit`)
     assert.strictEqual(pendingAttempt.intent, intentBeforeInRange, `${settlement}: pending play intent must be current before selection edit`)
     waveform.onSelectionChange({ start: 0, end: 8 })
     assert.strictEqual(audio.pauseCalls, pauseCallsBeforeInRange, `${settlement}: in-range selection edit must preserve pending physical play`)
     assert.strictEqual(audio.paused, false, `${settlement}: in-range edit must not physically pause pending play`)
-    assert.strictEqual(harness.slots[15]?.value?.current, pendingAttempt, `${settlement}: in-range edit must preserve pending play ownership`)
-    assert.strictEqual(harness.slots[14]?.value?.current, intentBeforeInRange, `${settlement}: in-range edit must preserve pending play intent`)
+    assert.strictEqual(attemptRef.current, pendingAttempt, `${settlement}: in-range edit must preserve pending play ownership`)
+    assert.strictEqual(intentRef.current, intentBeforeInRange, `${settlement}: in-range edit must preserve pending play intent`)
     assert.deepStrictEqual(JSON.parse(JSON.stringify(harness.slots[5]?.value)), transportBeforeInRange, `${settlement}: in-range edit must not semantically pause transport`)
     const pauseCallsBeforeOutOfRange = audio.pauseCalls
     waveform.onSelectionChange({ start: 5, end: 15 })
@@ -3700,8 +3723,8 @@ async function checkSelectionEditCancelsPendingPlay() {
     assert.strictEqual(audio.pauseCalls, pauseCallsBeforeOutOfRange + 1, `${settlement}: out-of-range selection edit must pause pending audio exactly once`)
     assert.strictEqual(audio.paused, true, `${settlement}: physical audio must be paused before pending play settles`)
     assert.strictEqual(harness.slots[5]?.value?.playing, false)
-    assert.strictEqual(harness.slots[15]?.value?.current, null, `${settlement}: out-of-range selection edit must invalidate pending play ownership`)
-    assert.strictEqual(harness.slots[14]?.value?.current, pendingAttempt.intent + 1, `${settlement}: out-of-range selection edit must invalidate pending play intent`)
+    assert.strictEqual(attemptRef.current, null, `${settlement}: out-of-range selection edit must invalidate pending play ownership`)
+    assert.strictEqual(intentRef.current, pendingAttempt.intent + 1, `${settlement}: out-of-range selection edit must invalidate pending play intent`)
     if (settlement === 'resolve') audio.pending.resolve()
     else audio.pending.reject(new Error('selection edit superseded play'))
     await audio.pending.promise.catch(() => undefined)

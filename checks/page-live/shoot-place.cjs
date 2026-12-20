@@ -80,7 +80,7 @@ module.exports = PL => async () => {
       return r
     }
   }, [EMPTY])
-  await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 931 }) }, PROJECT); await settle()
+  await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, subtitleBinding: () => 'a'.repeat(64), contextEpoch: 931 }) }, PROJECT); await settle()
   await page.waitForSelector(SH + '[data-testid="fsh"]', { timeout: 8000 }).catch(() => {})
   await choose(SH + '[data-testid="fsh-provider"]', 'comfyui-local'); await page.waitForTimeout(400)
   await choose(SH + '[data-testid="fsh-target"]', 'minimax-h3-t2v-sampling-v2'); await page.waitForTimeout(300)

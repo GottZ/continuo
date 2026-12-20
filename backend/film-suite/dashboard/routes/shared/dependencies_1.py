@@ -1,13 +1,10 @@
 from __future__ import annotations
 
-# Lane w19-g1fresh (BCK-007, AUD-050, IMG-100): is the plugin's dependency environment ready in THIS process?
+# Dependency readiness (BCK-007, AUD-050, IMG-100): is the plugin's dependency environment ready in THIS process?
 #
-# On a fresh machine Hermes' package manager publishes the environment with the plugin's declared
-# python_dependencies (plugin.yaml) about 100 s after the first boot, and a running process never switches
-# environments (Hermes docs, reference/package-management.md, Troubleshooting: "New environment requires restart
-# ... Do not add a second site-packages tree to its live imports"). So the plugin never edits sys.path; it only
-# Read-only: importability can establish readiness, but not whether the package manager is still
-# preparing the next environment or whether this process needs a restart.
+# Read-only: this process tests importability. One state 'missing'; Hermes' private loader API
+# (installed_in_selected_environment) is not asked (catalog rule: no private imports), so a separate 'restart' state is
+# gone and the missing sentence also covers that case.
 
 _DEPENDENCY_NAME_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 
@@ -54,11 +51,10 @@ def _module_importable(name: str) -> bool:
 def _film_suite_dependencies() -> dict[str, Any]:
     """{ready, state, missing}: the fact the page and Hermes read while the dependency environment is prepared."""
     requirements = _declared_plugin_requirements()
-    missing_reqs = [req for req in requirements if not _module_importable(_requirement_module(req))]
-    missing = [_requirement_module(req) for req in missing_reqs]
+    missing = [_requirement_module(req) for req in requirements if not _module_importable(_requirement_module(req))]
     if not missing:
         return {"ready": True, "state": "ready", "missing": []}
-    return {"ready": False, "state": "preparing", "missing": missing}
+    return {"ready": False, "state": "missing", "missing": missing}
 
 
 def _dependency_fact(missing_module: str | None) -> dict[str, Any] | None:
@@ -72,20 +68,22 @@ def _dependency_fact(missing_module: str | None) -> dict[str, Any] | None:
 
 
 _DEPENDENCY_TEXTS = {
-    # Facts, no instruction (DESIGN "UI texts"): what is happening, and what the state waits for.
-    ("audio", "preparing"): "Preparing the Audio engine, or restart Hermes",
-    ("image", "preparing"): "Preparing picture import, or restart Hermes",
+    # Facts, no instruction (DESIGN "UI texts"): what is happening, and what the state waits for. The missing
+    # state names what helps in Hermes Desktop (it sets up plugin packages when it starts), as a fact, never an
+    # order (tests/backend/test_no_instruction_texts.py reads this table).
+    ("audio", "missing"): "Audio analysis needs librosa and soundfile, which this Hermes has not set up. Hermes Desktop sets up plugin packages when it starts.",
+    ("image", "missing"): "Picture import needs Python packages that this Hermes has not set up. Hermes Desktop sets up plugin packages when it starts.",
 }
 
 
 @router.get("/dependencies")
 async def film_suite_dependencies() -> dict[str, Any]:
     """Readiness of the plugin's declared Python dependencies in this backend process (see above), plus the external
-    tools (w22-dlv BCK-213): ffmpeg and ffprobe are not Python modules, so ``ready`` keeps its meaning and
+    tools (BCK-213): ffmpeg and ffprobe are not Python modules, so ``ready`` keeps its meaning and
     ``tools`` / ``missing_tools`` / ``tools_fix`` name a missing one with its fix."""
     facts = await asyncio.to_thread(_film_suite_dependencies)
     missing_tools = await asyncio.to_thread(_missing_media_tools)
-    engine = await asyncio.to_thread(_comfy_endpoint_module.engine_state)  # w39-p2-tester item 2: the image engine
+    engine = await asyncio.to_thread(_comfy_endpoint_module.engine_state)  # the image engine's state
     return {**facts, "tools": {name: name not in missing_tools for name in ("ffmpeg", "ffprobe")},
             "missing_tools": missing_tools, "tools_fix": dict(_FFMPEG_FIX), "engine": engine}
 

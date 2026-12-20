@@ -69,8 +69,11 @@ function W20_PLAN() {
     if (url === '/media/feed') return { items: JSON.parse(JSON.stringify(window.__w20.feed)), sources: {} }
     if (url.startsWith('/projects/shot-plan/') || url.startsWith('/projects/elements/')) {
       const body = JSON.parse(JSON.stringify(opts.body || {}))
-      window.__w20.calls.push({ url, body })
-      return (await window.__w20Plan(url, body)).body
+      const call = { url, body }
+      window.__w20.calls.push(call)
+      const out = (await window.__w20Plan(url, body)).body
+      call.answer = JSON.parse(JSON.stringify(out)) // what the page was told (a refusal must reach the artist)
+      return out
     }
     if (!url.startsWith('/projects/script/')) return base(url, opts)
     const body = JSON.parse(JSON.stringify(opts.body || {}))
@@ -96,9 +99,10 @@ module.exports = PL => async () => {
   const fix = frameData()
   const PIC = 'imgjob_' + 'c'.repeat(32)
   let n = 0
-  const mount = async (size, feed) => {
-    const PROJECT = { project_id: 'prj_' + (['8', '9', 'a', 'b', 'e', 'f'][n++ % 6]).repeat(32), name: 'Harbour', revision: 1 }
-    await request(sb.port, 'POST', '/reset', { project_id: PROJECT.project_id, fountain: SCRIPT })
+  // keep: the project mounted before (its script and shot record stay; the page opens it again, as after a restart)
+  const mount = async (size, feed, keep) => {
+    const PROJECT = keep || { project_id: 'prj_' + (['8', '9', 'a', 'b', 'e', 'f'][n++ % 6]).repeat(32), name: 'Harbour', revision: 1 }
+    if (!keep) await request(sb.port, 'POST', '/reset', { project_id: PROJECT.project_id, fountain: SCRIPT })
     const real = (await request(sb.port, 'POST', '/call', { url: '/projects/script/read', body: { view: 'structured' } })).body
     await setSize(PL, size)
     await page.evaluate(() => { for (const k of Object.keys(window.__storage || {})) delete window.__storage[k]; window.__storage['filmSuite.page.module'] = 'script' })
@@ -291,6 +295,305 @@ module.exports = PL => async () => {
       const pub = await until(id => { const b = window.__fm.bridge.states; const l = b[b.length - 1]; return Boolean(l && l.script && l.script.shot === id) }, shots[0].id)
       PL.step(Boolean(ack && ack.ok) && t2 && pub, `${at} item 5: Hermes' script_shot {shot} shows that shot's details and publishes script.shot ${JSON.stringify(ack)}`)
       for (const mode of ['dark', 'light']) { await theme(page, mode); await settled(); await frames(); await PL.shot(`w20-plan-item5-details-1600-${mode}`) }
+    }
+    // ---- SCR-095: a project from before has a Media mark shot:<id> (old
+    // ShotMargin data) and a camera in the older shape. The page shows the marked picture on its card while the
+    // read writes nothing (stored record and revision unchanged); the first explicit save on the page stores the mark and
+    // the camera once, in one revision; a picture taken off then stays off when the project is opened again.
+    {
+      const feed = () => [{ kind: 'image', module: 'image', item_id: PIC, label: 'letter', kept: true, kept_name: 'letter', prompt: 'letter', width: 64, height: 36, finished_at: Date.now() / 1000, tags: [] }]
+      await request(pb.port, 'POST', '/reset', {})
+      const { PROJECT, shots } = await mount({ tag: '1600', w: 1600, h: 1000, frame: null }, feed)
+      const [a, b] = [shots[0].id, shots[1].id]
+      const OLD = { schema: 'studio.shot-plan/1', revision: 2, board_order: {}, shots: { [b]: { details: { size: 'WS' }, camera: { lens_mm: 35, height_m: 1.6 }, pictures: [], elements: [], joined: [] } } }
+      await request(pb.port, 'POST', '/reset', { marked: { [a]: [PIC] }, doc: OLD })
+      const reads = () => page.evaluate(() => window.__w20.calls.filter(c => c.url === '/projects/shot-plan/read').length)
+      const r0 = await reads()
+      await page.evaluate(() => window.__emit && window.__emit('media.changed', {}))
+      await page.click(SS + '[data-testid="script-view-board"]')
+      const shownOld = await until(([s, id, pic]) => { const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"]`); return Boolean(c && c.dataset.picture === pic) }, [SS, a, PIC])
+      const answer = (await request(pb.port, 'POST', '/call', { url: '/projects/shot-plan/read', body: {} })).body
+      const kept = await request(pb.port, 'GET', '/doc')
+      PL.step(shownOld && (await reads()) > r0 && JSON.stringify(kept) === JSON.stringify(OLD) && answer.revision === 2 && answer.migrated === 2 &&
+        answer.shots[a].pictures[0].item === PIC && answer.shots[b].camera.start.pos[1] === 1.6,
+        `${at} SCR-095: the page shows the Media-marked picture on card 1.1 while the read writes nothing (stored record and revision 2 unchanged; the read shows the mark and the old camera, migrated ${answer.migrated}) ${JSON.stringify({ shownOld, stored: kept.revision, cam: answer.shots[b] && answer.shots[b].camera })}`)
+      // The first explicit save on the page (Size MCS on 1.1) stores the mark and the old camera with its own change, once.
+      await page.click(SS + `[data-testid="plan-card"][data-shot="${a}"]`)
+      await until(([s, id]) => Boolean(document.querySelector(s + `[data-testid="plan-shot-tab"][data-shot="${id}"]`)), [SS, a])
+      await page.selectOption(SS + '[data-testid="plan-size"]', 'MCS')
+      const saved = await until(() => window.__w20.calls.some(c => c.url === '/projects/shot-plan/write' && JSON.stringify(c.body.changes).includes('"MCS"')), null)
+      await until(([s, id]) => { const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"] [data-testid="plan-card-codes"]`); return Boolean(c && c.textContent === 'MCS') }, [SS, a])
+      const sent = await page.evaluate(() => window.__w20.calls.filter(c => c.url === '/projects/shot-plan/write').map(c => c.body.expected_revision))
+      const d3 = await request(pb.port, 'GET', '/doc')
+      const camB = d3.shots[b] && d3.shots[b].camera
+      PL.step(saved && JSON.stringify(sent) === '[2]' && d3.revision === 3 && JSON.stringify(d3.shots[a].pictures) === JSON.stringify([{ item: PIC, role: 'storyboard' }]) &&
+        JSON.stringify(d3.shots[a].joined) === JSON.stringify([PIC]) && d3.shots[a].details.size === 'MCS' && camB && camB.start && camB.start.pos[1] === 1.6 && !('height_m' in camB),
+        `${at} SCR-095: the first explicit save on the page (expected_revision ${JSON.stringify(sent)}) stores the mark and the old camera once with its own change, one revision (2 -> ${d3.revision}) ${JSON.stringify({ a: d3.shots[a], camB })}`)
+      // Take the picture off 1.1 (Pictures ×): stored off; opened again (the page mounts the project anew), it stays off.
+      const pics = await until(([s, pic]) => Boolean(document.querySelector(s + `[data-testid="plan-shot-tab"] [data-testid="plan-picture"][data-item="${pic}"] [data-testid="plan-picture-remove"]`)), [SS, PIC])
+      if (pics) await page.click(SS + `[data-testid="plan-shot-tab"] [data-testid="plan-picture"][data-item="${PIC}"] [data-testid="plan-picture-remove"]`)
+      const off = await until(([s, id]) => { const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"]`); return Boolean(c && !c.dataset.picture) }, [SS, a])
+      const d4 = await request(pb.port, 'GET', '/doc')
+      await mount({ tag: '1600', w: 1600, h: 1000, frame: null }, feed, PROJECT)
+      await page.click(SS + '[data-testid="script-view-board"]')
+      const again = await until(([s, id]) => { const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"] [data-testid="plan-card-codes"]`); return Boolean(c && c.textContent === 'MCS') }, [SS, a])
+      await frames()
+      const reopened = await page.evaluate(([s, id]) => { const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"]`); return c ? c.dataset.picture || null : 'none' }, [SS, a])
+      const d5 = await request(pb.port, 'GET', '/doc')
+      const after = (await request(pb.port, 'POST', '/call', { url: '/projects/shot-plan/read', body: {} })).body
+      PL.step(pics && off && d4.revision === 4 && JSON.stringify(d4.shots[a].pictures) === '[]' && JSON.stringify(d4.shots[a].joined) === JSON.stringify([PIC]) &&
+        again && reopened === null && JSON.stringify(d5) === JSON.stringify(d4) && after.migrated === 0 && JSON.stringify(after.shots[a].pictures) === '[]',
+        `${at} SCR-095: a picture taken off after the save stays off when the project is opened again although its Media mark remains (stored revision ${d4.revision}, reopened card picture ${JSON.stringify(reopened)}, migrated ${after.migrated}, the reopen wrote nothing)`)
+    }
+    // ---- SCR-095: while the Media shot marks cannot be read (a damaged marks file), a
+    // picture change is refused (shot_marks_unavailable, retryable) and nothing is stored. On the page the artist sees the
+    // route's reason where a conflict shows, the picture stays as it was shown (no false success) and nothing is sent
+    // again on its own; a stale save still answers plan_conflict first; once the marks read again, the same click stores
+    // the change, and it holds when the project is opened again.
+    {
+      const feed = () => [{ kind: 'image', module: 'image', item_id: PIC, label: 'letter', kept: true, kept_name: 'letter', prompt: 'letter', width: 64, height: 36, finished_at: Date.now() / 1000, tags: [] }]
+      await request(pb.port, 'POST', '/reset', {})
+      const { PROJECT, shots } = await mount({ tag: '1600', w: 1600, h: 1000, frame: null }, feed)
+      const [a, b] = [shots[0].id, shots[1].id]
+      await request(pb.port, 'POST', '/reset', { marked: { [a]: [PIC] } })
+      await page.evaluate(() => window.__emit && window.__emit('media.changed', {}))
+      await page.click(SS + '[data-testid="script-view-board"]')
+      const shown = await until(([s, id, pic]) => { const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"]`); return Boolean(c && c.dataset.picture === pic) }, [SS, a, PIC])
+      await page.click(SS + `[data-testid="plan-card"][data-shot="${a}"]`)
+      const X = SS + `[data-testid="plan-shot-tab"] [data-testid="plan-picture"][data-item="${PIC}"] [data-testid="plan-picture-remove"]`
+      const rm = await until(x => Boolean(document.querySelector(x)), X)
+      const writes = () => page.evaluate(() => window.__w20.calls.filter(c => c.url === '/projects/shot-plan/write'))
+      const look = () => page.evaluate(([s, id, pic]) => {
+        const n = document.querySelector(s + '[data-testid="plan-shot-tab"] [data-testid="plan-conflict"]')
+        const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"]`)
+        const w = document.querySelector(s + '[data-testid="plan-board"] [data-testid="plan-marks-warning"]')
+        return { notice: n ? n.textContent : null, tabPic: Boolean(document.querySelector(s + `[data-testid="plan-shot-tab"] [data-testid="plan-picture"][data-item="${pic}"]`)), cardPic: c ? c.dataset.picture || null : 'none', warn: w ? w.textContent : null }
+      }, [SS, a, PIC])
+      const SAID = /Media shot marks could not be read.*nothing was saved/
+      const d0 = await request(pb.port, 'GET', '/doc')
+      // The marks file breaks after the page read it; the artist takes the picture off 1.1.
+      const broke = await request(pb.port, 'POST', '/marks', { unreadable: true }).catch(e => ({ error: String(e) }))
+      const w0 = (await writes()).length
+      if (rm) await page.click(X)
+      const said = await until(([s, rx]) => { const n = document.querySelector(s + '[data-testid="plan-shot-tab"] [data-testid="plan-conflict"]'); return Boolean(n && new RegExp(rx).test(n.textContent)) }, [SS, SAID.source])
+      await frames()
+      const v1 = await look()
+      const ws1 = (await writes()).slice(w0)
+      const d1 = await request(pb.port, 'GET', '/doc')
+      PL.step(shown && rm && !broke.error && said && v1.tabPic && v1.cardPic === PIC && ws1.length === 1 && ws1[0].answer && ws1[0].answer.reason_code === 'shot_marks_unavailable' &&
+        ws1[0].answer.retryable === true && JSON.stringify(d1) === JSON.stringify(d0),
+        `${at} SCR-095 PB: a picture taken off while the Media marks cannot be read is refused; the page says why (the route's words where a conflict shows), the picture stays shown, one write, nothing stored ${JSON.stringify({ broke, view: v1, answers: ws1.map(w => w.answer && w.answer.reason_code), stored: d1.revision })}`)
+      await PL.shot('w20-plan-marks-unavailable-1600-dark')
+      // Stale first: another writer saves meanwhile, so the page's revision is old. The route answers plan_conflict before
+      // the marks refusal (the stand-in directly too); the page reads again (tolerant: the legacy picture is not shown
+      // while unknown), sends its op once more and shows the marks reason, not a conflict; the other change is kept.
+      const other = (await request(pb.port, 'POST', '/call', { url: '/projects/shot-plan/write', body: { expected_revision: d1.revision, changes: [{ shot: b, details: { size: 'WS' } }] } })).body
+      const staleDirect = (await request(pb.port, 'POST', '/call', { url: '/projects/shot-plan/write', body: { expected_revision: d1.revision, changes: [{ shot: a, pictures_ops: [{ op: 'remove', item: PIC }] }] } })).body
+      const d2 = await request(pb.port, 'GET', '/doc')
+      const w1 = (await writes()).length
+      if (await until(x => Boolean(document.querySelector(x)), X)) await page.click(X)
+      await until(n => window.__w20.calls.filter(c => c.url === '/projects/shot-plan/write' && c.answer).length >= n + 2, w1)
+      await until(([s, rx]) => { const n = document.querySelector(s + '[data-testid="plan-shot-tab"] [data-testid="plan-conflict"]'); return Boolean(n && new RegExp(rx).test(n.textContent)) }, [SS, SAID.source])
+      await frames()
+      const v2 = await look()
+      const ws2 = (await writes()).slice(w1)
+      const d3 = await request(pb.port, 'GET', '/doc')
+      // The fresh read after the conflict cannot see the legacy picture; the Board says the marks could not
+      // be read (partial, not empty) instead of only losing the picture.
+      PL.step(other.ok && staleDirect.reason_code === 'plan_conflict' && JSON.stringify(ws2.map(w => w.answer && w.answer.reason_code)) === '["plan_conflict","shot_marks_unavailable"]' && /could not be read/.test(v2.warn || '') &&
+        ws2[0].body.expected_revision === d1.revision && ws2[1].body.expected_revision === d2.revision && SAID.test(v2.notice || '') && !/Changed elsewhere/.test(v2.notice || '') &&
+        JSON.stringify(d3) === JSON.stringify(d2) && d3.shots[b].details.size === 'WS' && JSON.stringify((d3.shots[a] || { pictures: [] }).pictures) === '[]',
+        `${at} SCR-095 PB: a stale picture save answers plan_conflict first; after the fresh read the page shows the marks reason and stores nothing, the other writer's change stays ${JSON.stringify({ staleDirect: staleDirect.reason_code, sent: ws2.map(w => [w.body.expected_revision, w.answer && w.answer.reason_code]), notice: v2.notice, warn: v2.warn, stored: d3.revision })}`)
+      // The marks read again (Media opens): the page reads on media.changed, the picture shows again; the same click is
+      // the retry, it is stored (mark joined, picture off) and the notice goes; opened again it stays off, nothing written.
+      await request(pb.port, 'POST', '/marks', { marked: { [a]: [PIC] } }).catch(e => ({ error: String(e) }))
+      await page.evaluate(() => window.__emit && window.__emit('media.changed', {}))
+      const back = await until(x => Boolean(document.querySelector(x)), X)
+      const w2 = (await writes()).length
+      if (back) await page.click(X)
+      const off = await until(([s, id]) => { const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"]`); return Boolean(c && !c.dataset.picture) }, [SS, a])
+      await frames()
+      const v3 = await look()
+      const ws3 = (await writes()).slice(w2)
+      const d4 = await request(pb.port, 'GET', '/doc')
+      await mount({ tag: '1600', w: 1600, h: 1000, frame: null }, feed, PROJECT)
+      await page.click(SS + '[data-testid="script-view-board"]')
+      await until(([s, id]) => Boolean(document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"]`)), [SS, a])
+      await until(() => window.__w20.calls.some(c => c.url === '/projects/shot-plan/read' && c.answer), null)
+      await frames()
+      const reopened = await page.evaluate(([s, id]) => { const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"]`); return c ? c.dataset.picture || null : 'none' }, [SS, a])
+      const d5 = await request(pb.port, 'GET', '/doc')
+      const after = (await request(pb.port, 'POST', '/call', { url: '/projects/shot-plan/read', body: {} })).body
+      PL.step(back && off && ws3.length === 1 && ws3[0].answer && ws3[0].answer.ok && ws3[0].body.expected_revision === d2.revision && !v3.notice && !v3.tabPic && v3.warn === null &&
+        d4.revision === d2.revision + 1 && JSON.stringify(d4.shots[a].pictures) === '[]' && JSON.stringify(d4.shots[a].joined) === JSON.stringify([PIC]) && d4.shots[b].details.size === 'WS' &&
+        reopened === null && JSON.stringify(d5) === JSON.stringify(d4) && after.migrated === 0 && JSON.stringify(after.shots[a].pictures) === '[]',
+        `${at} SCR-095 PB: once the marks read again the same click is the retry: stored (mark joined, picture off, revision ${d2.revision} -> ${d4.revision}), the notice goes, and opened again the picture stays off with nothing written ${JSON.stringify({ view: v3, reopened, migrated: after.migrated })}`)
+    }
+    // ---- Partial, not empty: a picture known only from a Media mark cannot show while the
+    // marks file is damaged. The reads stay tolerant and write nothing, and every shot plan answer then carries an
+    // optional warning (only for a failed marks read, never for a project without marks): the Board and the Shot tab say
+    // so for as long as it lasts. Fresh open; a picture dragged onto a card is refused with the reason, nothing stored;
+    // an unrelated edit saves and the warning stays; once the marks read again the warning goes, the picture is back and
+    // the same drag is the safe retry; a switch to another project never carries the warning or the picture over.
+    {
+      const feed = () => [{ kind: 'image', module: 'image', item_id: PIC, label: 'letter', kept: true, kept_name: 'letter', prompt: 'letter', width: 64, height: 36, finished_at: Date.now() / 1000, tags: [] }]
+      await request(pb.port, 'POST', '/reset', {})
+      const { PROJECT, shots } = await mount({ tag: '1600', w: 1600, h: 1000, frame: null }, feed)
+      const [a, b] = [shots[0].id, shots[1].id]
+      const WARN = /Media shot marks could not be read/
+      const card = id => SS + `[data-testid="plan-card"][data-shot="${id}"]`
+      const view = () => page.evaluate(([s, ids, pic]) => {
+        const t = q => { const e = document.querySelector(s + q); return e ? e.textContent : null }
+        return { board: t('[data-testid="plan-board"] [data-testid="plan-marks-warning"]'), tab: t('[data-testid="plan-shot-tab"] [data-testid="plan-marks-warning"]'), notice: t('[data-testid="plan-shot-tab"] [data-testid="plan-conflict"]'),
+          cards: Object.fromEntries(ids.map(id => { const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"]`); return [id, c ? c.dataset.picture || null : 'none'] })),
+          anyPic: Boolean(document.querySelector(s + `[data-picture="${pic}"]`)) }
+      }, [SS, [a, b], PIC])
+      const answered = n => until(k => window.__w20.calls.filter(c => c.url === '/projects/shot-plan/write' && c.answer).length >= k, n)
+      const writes = () => page.evaluate(() => window.__w20.calls.filter(c => c.url === '/projects/shot-plan/write').length)
+      const drop = id => page.evaluate(([sel, pic]) => {
+        const c = document.querySelector(sel); if (!c) return false
+        const dt = new DataTransfer(); dt.setData('application/x-fsh-bin', JSON.stringify({ id: pic, kind: 'image', label: 'letter' }))
+        for (const type of ['dragenter', 'dragover', 'drop']) c.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }))
+        return true
+      }, [card(id), PIC])
+      // Fresh open with the marks file already damaged (the project is opened anew on the page).
+      await request(pb.port, 'POST', '/reset', { marked: { [a]: [PIC] }, unreadable: true })
+      await mount({ tag: '1600', w: 1600, h: 1000, frame: null }, feed, PROJECT)
+      await page.click(SS + '[data-testid="script-view-board"]')
+      const onBoard = await until(([s, rx]) => { const w = document.querySelector(s + '[data-testid="plan-board"] [data-testid="plan-marks-warning"]'); return Boolean(w && new RegExp(rx).test(w.textContent)) }, [SS, WARN.source])
+      await page.click(card(a))
+      await until(([s, id]) => Boolean(document.querySelector(s + `[data-testid="plan-shot-tab"][data-shot="${id}"] [data-testid="plan-marks-warning"]`)), [SS, a])
+      await frames()
+      const v0 = await view()
+      const d0 = await request(pb.port, 'GET', '/doc')
+      const r0 = (await request(pb.port, 'POST', '/call', { url: '/projects/shot-plan/read', body: {} })).body
+      PL.step(onBoard && WARN.test(v0.tab || '') && v0.cards[a] === null && !v0.anyPic && d0.revision === 0 && JSON.stringify(d0.shots) === '{}' &&
+        r0.warning && r0.warning.code === 'shot_marks_unavailable' && r0.migrated === 0,
+        `${at} partial: opened with the Media marks unreadable, the legacy-only picture cannot show and the Board and the Shot tab say why (warning), nothing written ${JSON.stringify({ v0, warning: r0.warning, stored: d0.revision })}`)
+      await PL.shot('w20-plan-marks-partial-1600-dark')
+      // Drag the picture onto card 1.2 while unknown: refused, the reason in the Shot tab, nothing stored, the warning stays.
+      const w0 = await writes()
+      const dropped = await drop(b)
+      await answered(w0 + 1)
+      await until(([s]) => Boolean(document.querySelector(s + '[data-testid="plan-shot-tab"] [data-testid="plan-conflict"]')), [SS])
+      await frames()
+      const v1 = await view()
+      const last = await page.evaluate(() => window.__w20.calls.filter(c => c.url === '/projects/shot-plan/write').slice(-1)[0])
+      const d1 = await request(pb.port, 'GET', '/doc')
+      PL.step(dropped && last && JSON.stringify(last.body.changes) === JSON.stringify([{ shot: b, pictures_ops: [{ op: 'add', item: PIC }] }]) && last.answer.reason_code === 'shot_marks_unavailable' &&
+        /nothing was saved/.test(v1.notice || '') && WARN.test(v1.board || '') && v1.cards[b] === null && JSON.stringify(d1) === JSON.stringify(d0),
+        `${at} partial: a picture dragged onto a card while the marks are unreadable is refused with the reason, nothing stored, the warning stays ${JSON.stringify({ v1, answer: last && last.answer.reason_code })}`)
+      // An unrelated edit while unknown (Size MCS on 1.1) saves; the save's answer still says the marks are unreadable.
+      await page.selectOption(SS + '[data-testid="plan-size"]', 'MCS')
+      await until(([s, id]) => { const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"] [data-testid="plan-card-codes"]`); return Boolean(c && c.textContent === 'MCS') }, [SS, a])
+      await frames()
+      const v2 = await view()
+      const d2 = await request(pb.port, 'GET', '/doc')
+      PL.step(d2.revision === 1 && d2.shots[a].details.size === 'MCS' && JSON.stringify(d2.shots[a].joined) === '[]' && WARN.test(v2.board || '') && WARN.test(v2.tab || '') && !v2.notice && v2.cards[a] === null,
+        `${at} partial: an unrelated edit saves while the marks are unreadable (nothing joined) and the warning stays ${JSON.stringify({ v2, stored: d2.revision })}`)
+      // Recovery: the marks read again (Media opens, media.changed): the warning goes, the picture shows again; the same
+      // drag onto 1.2 is the safe retry and is stored; the edit made meanwhile is kept.
+      await request(pb.port, 'POST', '/marks', { marked: { [a]: [PIC] } })
+      await page.evaluate(() => window.__emit && window.__emit('media.changed', {}))
+      const gone = await until(([s, id, pic]) => { const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"]`); return !document.querySelector(s + '[data-testid="plan-marks-warning"]') && Boolean(c && c.dataset.picture === pic) }, [SS, a, PIC])
+      const w2 = await writes()
+      await drop(b)
+      await answered(w2 + 1)
+      await until(([s, id, pic]) => { const c = document.querySelector(s + `[data-testid="plan-card"][data-shot="${id}"]`); return Boolean(c && c.dataset.picture === pic) }, [SS, b, PIC])
+      await frames()
+      const v3 = await view()
+      const d3 = await request(pb.port, 'GET', '/doc')
+      PL.step(gone && v3.board === null && v3.tab === null && !v3.notice && v3.cards[a] === PIC && v3.cards[b] === PIC && d3.revision === 2 && d3.shots[a].details.size === 'MCS' &&
+        JSON.stringify(d3.shots[a].joined) === JSON.stringify([PIC]) && d3.shots[b].pictures.some(p => p.item === PIC),
+        `${at} partial: once the marks read again the warning goes, the picture is back, the same drag is stored and the edit made meanwhile is kept ${JSON.stringify({ v3, stored: d3.revision })}`)
+      await PL.shot('w20-plan-marks-recovered-1600-dark')
+      // Project switch while unknown: the warning shows for this project; another project (no marks, a record of its own)
+      // opens without the warning and without this project's picture.
+      await request(pb.port, 'POST', '/marks', { unreadable: true })
+      await page.evaluate(() => window.__emit && window.__emit('media.changed', {}))
+      const again = await until(([s]) => Boolean(document.querySelector(s + '[data-testid="plan-board"] [data-testid="plan-marks-warning"]')), [SS])
+      const OTHER = { project_id: 'prj_' + '7'.repeat(32), name: 'Harbour', revision: 1 }
+      await request(pb.port, 'POST', '/reset', {})
+      await request(sb.port, 'POST', '/reset', { project_id: OTHER.project_id, fountain: SCRIPT })
+      const n0 = await page.evaluate(() => window.__w20.calls.length)
+      await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 6300 + Math.floor(Math.random() * 1000) }) }, OTHER)
+      const switched = await until(([n, id]) => window.__w20.calls.slice(n).some(c => c.url === '/projects/shot-plan/read' && c.answer && c.body.project_ref && c.body.project_ref.project_id === id), [n0, OTHER.project_id])
+      await until(s => Boolean(document.querySelector(s + '[data-testid="script-page"] .cm-content .cm-line')), SS, 12000)
+      if (!(await page.$(SS + '[data-testid="plan-board"]'))) await page.click(SS + '[data-testid="script-view-board"]').catch(() => {})
+      const boardShown = await until(([s]) => Boolean(document.querySelector(s + '[data-testid="plan-card"]')), [SS])
+      await frames()
+      const v4 = await view()
+      const reads = await page.evaluate(n => window.__w20.calls.slice(n).filter(c => c.url.startsWith('/projects/shot-plan/')).map(c => c.body.project_ref && c.body.project_ref.project_id), n0)
+      PL.step(again && switched && boardShown && v4.board === null && v4.tab === null && !v4.anyPic && reads.every(id => id === OTHER.project_id),
+        `${at} partial: switched to another project, neither the warning nor the first project's picture carries over ${JSON.stringify({ v4, reads })}`)
+    }
+    // ---- SCR-095, Elements (reads never write, Elements included). A project from before holds
+    // Elements the read has not stored yet: the script's parts, an element in the older shape (LAMP, no id, no
+    // aliases) and a Media reference picture for MARA. The page lists them while the read writes nothing (stored
+    // document and revision 3 unchanged, the same ids on every read); the first explicit edit (+ version on MARA, by the
+    // ids the read gave) stores them once with its own change, one revision; the next read has nothing left to store.
+    {
+      const PROJ = { project_id: 'prj_' + 'c'.repeat(32), name: 'Harbour', revision: 1 }
+      await request(sb.port, 'POST', '/reset', { project_id: PROJ.project_id, fountain: SCRIPT })
+      const real = (await request(sb.port, 'POST', '/call', { url: '/projects/script/read', body: { view: 'structured' } })).body
+      const OLD_ELS = { schema: 'studio.elements/1', revision: 3, elements: [{ key: 'lamp', name: 'LAMP', kind: 'prop', versions: [{ id: 'v-0000c0c0', name: '', pictures: [] }], joined: [], by: 'artist', at: null }] }
+      await request(pb.port, 'POST', '/reset', { derived: real.derived, references: [{ key: 'mara', name: 'MARA', items: [{ id: PIC, kind: 'image' }] }], els: OLD_ELS })
+      await mount({ tag: '1600', w: 1600, h: 1000, frame: null }, () => [{ kind: 'image', module: 'image', item_id: PIC, label: 'mara', kept: true, kept_name: 'mara', prompt: 'mara', width: 64, height: 36, finished_at: Date.now() / 1000, tags: [] }], PROJ)
+      await page.click(SS + '[data-testid="script-view-board"]')
+      const listed = await until(([s, pic]) => { const m = document.querySelector(s + '[data-testid="plan-element"][data-key="mara"] [data-testid="plan-portrait"]'); return Boolean(m && m.dataset.picture === pic && document.querySelector(s + '[data-testid="plan-element"][data-key="lamp"]')) }, [SS, PIC])
+      const elReads = () => page.evaluate(() => window.__w20.calls.filter(c => c.url === '/projects/elements/read' && c.answer).map(c => c.answer))
+      const n1 = (await elReads()).length
+      await page.evaluate(() => window.__emit && window.__emit('media.changed', {}))
+      await until(n => window.__w20.calls.filter(c => c.url === '/projects/elements/read' && c.answer).length > n, n1)
+      const answers = await elReads()
+      const [r1, r2] = answers.slice(-2)
+      const ids = a => a && a.elements.map(e => [e.name, e.id, e.versions.map(v => v.id).join()]).join('|')
+      const kept = await request(pb.port, 'GET', '/elements')
+      PL.step(listed && answers.length >= 2 && JSON.stringify(kept) === JSON.stringify(OLD_ELS) && r2.revision === 3 && r2.seeded > 0 && ids(r1) === ids(r2) &&
+        r2.elements.some(e => e.key === 'lamp' && /^el-[0-9a-f]{8}$/.test(e.id)) && r2.elements.some(e => e.key === 'harbour'),
+        `${at} SCR-095 Elements: the page lists the script's parts, the older LAMP and MARA's Media picture while the read writes nothing (stored revision 3 unchanged, seeded ${r2 && r2.seeded}, the same ids on every read) ${JSON.stringify({ listed, stored: kept.revision, reads: answers.length })}`)
+      // The first explicit edit: + version on MARA (its row's "+"), sent with the read's revision and ids.
+      await page.hover(SS + '[data-testid="plan-element"][data-key="mara"]')
+      await page.click(SS + '[data-testid="plan-element"][data-key="mara"] [data-testid="plan-element-add-version"]')
+      const wrote = await until(() => window.__w20.calls.some(c => c.url === '/projects/elements/write' && c.answer), null)
+      const w = await page.evaluate(() => window.__w20.calls.filter(c => c.url === '/projects/elements/write'))
+      const d1 = await request(pb.port, 'GET', '/elements')
+      const after = (await request(pb.port, 'POST', '/call', { url: '/projects/elements/read', body: {} })).body
+      const mara = d1.elements.find(e => e.key === 'mara'), maraRead = r2.elements.find(e => e.key === 'mara')
+      const names = d1.elements.map(e => e.name)
+      PL.step(wrote && w.length === 1 && w[0].body.expected_revision === 3 && w[0].answer.ok && d1.revision === 4 && new Set(names).size === names.length &&
+        mara && mara.id === maraRead.id && mara.versions.length === 2 && mara.versions[0].id === maraRead.versions[0].id && JSON.stringify(mara.joined) === JSON.stringify([PIC]) &&
+        d1.elements.find(e => e.key === 'lamp').id === r2.elements.find(e => e.key === 'lamp').id && after.seeded === 0 && ids(after) === ids({ elements: d1.elements.map(e => ({ ...e })) }),
+        `${at} SCR-095 Elements: the first explicit edit (expected_revision ${w[0] && w[0].body.expected_revision}) stores the projection once with its own change, one revision (3 -> ${d1.revision}), the read's ids, no duplicate; the next read stores nothing ${JSON.stringify({ names, seeded: after.seeded })}`)
+    }
+    // ---- A refusal of an Elements save reaches the artist. An element at the most versions a project
+    // allows (40): "+" New version is refused by the route (versions_invalid); the page shows the route's words where the
+    // Elements section shows a conflict, nothing is stored; the next saved change clears it.
+    {
+      const PROJ = { project_id: 'prj_' + '6'.repeat(32), name: 'Harbour', revision: 1 }
+      await request(sb.port, 'POST', '/reset', { project_id: PROJ.project_id, fountain: SCRIPT })
+      const real = (await request(sb.port, 'POST', '/call', { url: '/projects/script/read', body: { view: 'structured' } })).body
+      const hex = i => i.toString(16).padStart(8, '0')
+      const FULL = { schema: 'studio.elements/1', revision: 1, tombstones: [], elements: [{ id: 'el-0000aaaa', key: 'mara', aliases: ['mara'], name: 'MARA', kind: 'character', by: 'script', at: null, joined: [],
+        versions: Array.from({ length: 40 }, (_, i) => ({ id: 'v-' + hex(0xa000 + i), name: i ? `take ${i + 1}` : '', pictures: [] })) }] }
+      await request(pb.port, 'POST', '/reset', { derived: real.derived, references: [], els: FULL })
+      await mount({ tag: '1600', w: 1600, h: 1000, frame: null }, () => [], PROJ)
+      await page.click(SS + '[data-testid="script-view-board"]')
+      await until(s => Boolean(document.querySelector(s + '[data-testid="plan-element"][data-key="mara"]')), SS)
+      const stored0 = await request(pb.port, 'GET', '/elements')
+      await page.hover(SS + '[data-testid="plan-element"][data-key="mara"]')
+      await page.click(SS + '[data-testid="plan-element"][data-key="mara"] [data-testid="plan-element-add-version"]')
+      const answered = await until(() => window.__w20.calls.some(c => c.url === '/projects/elements/write' && c.answer), null)
+      const said = await until(s => { const n = document.querySelector(s + '[data-testid="plan-elements"] [data-testid="plan-conflict"]'); return Boolean(n && /at most 40 versions/.test(n.textContent)) }, SS)
+      const answer = await page.evaluate(() => (window.__w20.calls.filter(c => c.url === '/projects/elements/write').slice(-1)[0] || {}).answer)
+      const notice = await page.evaluate(s => (document.querySelector(s + '[data-testid="plan-elements"] [data-testid="plan-conflict"]') || {}).textContent || null, SS)
+      const stored1 = await request(pb.port, 'GET', '/elements')
+      PL.step(answered && said && answer && answer.ok === false && answer.reason_code === 'versions_invalid' && notice === answer.message && JSON.stringify(stored1) === JSON.stringify(stored0),
+        `${at} Elements: a refused save (New version on an element with 40) shows the route's words in the Elements section and stores nothing ${JSON.stringify({ code: answer && answer.reason_code, notice })}`)
+      await PL.shot('w20-plan-elements-refused-1600-dark')
+      await page.selectOption(SS + '[data-testid="plan-add-element"]', 'prop')
+      const cleared = await until(s => Boolean(document.querySelector(s + '[data-testid="plan-element"][data-kind="prop"]')) && !document.querySelector(s + '[data-testid="plan-elements"] [data-testid="plan-conflict"]'), SS)
+      PL.step(cleared, `${at} Elements: the next saved change (+ Prop) clears the notice`)
     }
     // ---- Item 6: elements and versions (board panels 4/5/10): on the Board with nothing selected the inspector lists the
     // script's characters and places (calm initial portraits); a click on a portrait shows the Media column and the next

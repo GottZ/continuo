@@ -24,6 +24,17 @@
    "license": "stabilityai-community-license",
    "gated": false
   },
+  "checkpoints/ace_music_v1_flash_int8_convrot.safetensors": {
+   "name": "ace_music_v1_flash_int8_convrot.safetensors",
+   "folder": "checkpoints",
+   "bytes": 6916029163,
+   "sha256": "488199ccb20e60b094a89b4f0a1e3a1d490a474e82eafe81ccb7c8baaa7fa71f",
+   "url": "https://huggingface.co/Comfy-Org/ACE-Music-V1-Flash/resolve/2af5ac7828712fb1cffb6aece3b57726e5cb9e3d/checkpoints/ace_music_v1_flash_int8_convrot.safetensors",
+   "repo": "Comfy-Org/ACE-Music-V1-Flash",
+   "license_source": "model card of Comfy-Org/ACE-Music-V1-Flash (the repo whose file has this sha256)",
+   "license": "ace-music-v1-flash-community-license",
+   "gated": false
+  },
   "checkpoints/stable_audio_3_small_music.safetensors": {
    "name": "stable_audio_3_small_music.safetensors",
    "folder": "checkpoints",
@@ -1165,6 +1176,11 @@
   "yue2-song-v1": {
    "models": [
     "checkpoints/yue2_3b_int8_convrot.safetensors"
+   ]
+  },
+  "ace-music-flash-v1": {
+   "models": [
+    "checkpoints/ace_music_v1_flash_int8_convrot.safetensors"
    ]
   },
   "relayvsr-video-upscale-v1": {

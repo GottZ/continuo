@@ -234,8 +234,8 @@ async def image_box_find(request: ImageBoxFindRequest) -> Any:
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
-        job_id = _edit_source_job_id(states, jobs, request.source)
-        job = _edit_owned_job(jobs, states, job_id) if job_id else None
+        job_id = await asyncio.to_thread(_edit_source_job_id, states, jobs, request.source)
+        job = (await asyncio.to_thread(_edit_owned_job, jobs, states, job_id)) if job_id else None
         if job is None:
             return unknown
         if job.get("state") != "published":

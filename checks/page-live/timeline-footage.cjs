@@ -81,7 +81,7 @@ module.exports = PL => async () => {
       window.__pickNext = 'D:/footage'
       window.hermesDesktop = Object.assign(window.hermesDesktop || {}, { selectPaths: async () => [window.__pickNext], readFileDataUrl: async () => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' })
     }, [state, EMPTY, REF, FACTS, HEX, TAKE_INFO])
-    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 921 }) }, PROJECT)
+    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, subtitleBinding: () => 'a'.repeat(64), contextEpoch: 921 }) }, PROJECT)
     await page.waitForSelector(TL + '[data-testid="tl"][data-state="ready"], ' + TL + '[data-testid="tl"][data-state="empty"]', { timeout: 8000 }).catch(() => {})
     await page.waitForTimeout(500)
   }

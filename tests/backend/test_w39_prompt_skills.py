@@ -34,7 +34,7 @@ GENERATION = ROOT / "backend" / "film-suite" / "dashboard" / "generation"
 NAME = re.compile(r"continuo_[a-z0-9_]+\*?")
 # w41-skills: voice and music target families added (omnivoice, drama3, sa3, yue2, foundation1).
 TARGET = re.compile(r"`((?:minimax-h3|krea2|qwen-image|flux[23]-klein|moss-image|anima|ideogram4|p-h3-image|"
-                    r"omnivoice|drama3|sa3-small|yue2|foundation1)[a-z0-9.\-]*)`")
+                    r"omnivoice|drama3|sa3-small|yue2|foundation1|ace-music)[a-z0-9.\-]*)`")
 PROMPT_SKILLS = ("video-prompts", "image-prompts", "voice-prompts", "music-prompts")
 ALL_SKILLS = ("continuo", *PROMPT_SKILLS)
 POINTER = re.compile(r"skill_view\(\s*['\"]film-suite:([a-z0-9-]+)['\"]\s*(?:,\s*['\"]([^'\"]+)['\"])?\s*\)")
