@@ -339,6 +339,10 @@ module.exports = PL => async () => {
         await page.waitForFunction(s => { const e = document.querySelector(s + '[data-testid="fsh-foot-line"]'); return Boolean(e && e.getClientRects().length) }, SH, { timeout: 3000 })
         await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running' || (a.effect && a.effect.getTiming().iterations === Infinity)), null, { timeout: 3000 })
       }
+      // Measure after a complete layout and ResizeObserver delivery, not between
+      // the line wrapping and its row-start markers being refreshed. Do not wait
+      // for a passing separator count: the first settled geometry must be right.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
       const g = await sepGeo()
       seen[w] = g.missing ? 'missing' : `${g.rows}r/${g.atEnd}e/${g.atStart}s`
       if (!g.missing && g.rows > 1) wrapped += 1

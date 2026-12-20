@@ -376,8 +376,18 @@ module.exports = PL => async ({ IM }) => {
   PL.step(cD.worst <= 3 && cD.inN > 200 && cD.outN > 180 && cF.worst <= 3 && cF.inN > 150 && cF.outN > 250,
     'MASKB depth selectivity on a synthetic depth (plane vs the band formula, every overlay px of a row): near band 0..0.5 + Smoothness 20 (worst ' + cD.worst + '/255), far band 0.6..1 hard (worst ' + cF.worst + ') ' + JSON.stringify({ cD, cF }))
   // The eyedropper reads the depth: a click at x 150 (depth 0.25) sets 0.15..0.35.
-  await PL.page.click(q('[data-testid="fw-mask-range-pick"]'), T).catch(() => {}); await PL.page.waitForTimeout(100)
-  await PL.page.mouse.click(...at(150, 200)); await PL.page.waitForTimeout(350)
+  await PL.page.click(q('[data-testid="fw-mask-range-pick"]'), T)
+  await PL.page.waitForSelector(q('[data-testid="fw-mask-range-picking"]'), T)
+  const beforePick = await PL.page.evaluate(() => window.__fake.bridge.revision)
+  await PL.page.mouse.click(...at(150, 200))
+  // The pane schedules a new bridge publication after each render. A painted canvas
+  // does not imply the agent can already read the selected depth range.
+  const sampled = await PL.page.waitForFunction(previous => {
+    const b = window.__fake.bridge, mask = b.state.develop?.masks?.[0], k = mask?.components?.[0]
+    return b.revision > previous && mask?.id === 1 && k?.kind === 'depth' && k.status === 'ready' &&
+      Array.isArray(k.range) && (k.range[0] !== 0.6 || k.range[1] !== 1)
+  }, beforePick, { timeout: 4000 })
+  await sampled.dispose()
   const kE = (await state()).masks[0].components[0], dE = 1 - Math.round(255 * (1 - 150 / 599)) / 255
   await focus(); await PL.page.keyboard.press('Escape')
   // The render (picture size) lifts only the band.
