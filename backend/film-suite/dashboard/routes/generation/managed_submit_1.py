@@ -262,6 +262,15 @@ async def _v4_submit_route(request: SubmitRequest) -> dict[str, Any]:
                     if upscale:
                         compiled = await _vsr_upload_and_compile(manifest, graph, h3_prepared)
                     elif continuation:
+                        # Pin starts are raw coordinates; the planner selects frames in each delivered parent.
+                        plan = h3_prepared["plan"]
+                        sides = {"extend": ("tail",), "prepend": ("head",), "bridge": ("tail", "head")}[plan["role"]]
+                        chosen = plan.get("source_frame") if plan["role"] != "bridge" else None
+                        raw_starts = []
+                        for parent, side in zip(h3_prepared["facts"], sides):
+                            frame = _h3x_module.used_source_frame(parent, side, chosen)
+                            start = frame + 1 - _h3x_module.WINDOW if side == "tail" else frame
+                            raw_starts.append(parent["pinned_head_frames"] + start)
                         compiled = await _h3x_stage_and_compile(manifest, graph, row.studio_job_id, h3_prepared)
                     elif finish:
                         compiled = await _h3f_stage_and_compile(manifest, graph, row.studio_job_id, h3_prepared)
@@ -292,6 +301,7 @@ async def _v4_submit_route(request: SubmitRequest) -> dict[str, Any]:
                 if finish:
                     facts_update.update(finish=compiled["finish"], staged=compiled["staged"])
                 if continuation:
+                    facts_update["expected_raw_starts"] = raw_starts
                     facts_update.update(continuation=compiled["continuation"], staged=compiled["staged"],
                                         **({"source_motion_activity": h3_prepared["source_motion"]}
                                            if h3_prepared.get("source_motion") is not None else {}))
