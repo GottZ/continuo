@@ -164,24 +164,27 @@ built.then(async result => {
   step(thrown === 'data:image/jpeg;base64,/9j/a2VwdA==' && routes().join() === '/media/feed/thumb,/media/feed/thumb,/media/feed/thumb',
     'pending as a thrown answer, and a host timeout, are asked again; the whole picture is not read')
 
-  // 4b. A host's own deadline, in each host's wording: Hermes Desktop's request deadline and socket timer
-  //     (apps/desktop/electron/api-transport.ts withRequestDeadline, main.ts fetchJson), as main throws it and as the
-  //     IPC bridge hands it to the page, and the Webapp's (apps/desktop/src/lib/browser-transport.ts
-  //     BrowserTimeoutError). After each, a clip tile and a picture tile ask again and read neither the poster nor the
-  //     whole picture. A refusal and a missing route, in the form the IPC bridge hands them over, still take the old read.
+  // 4b. A host's own deadline, in each host's wording. Hermes Desktop: "Timed out connecting to Hermes backend after
+  //     <ms>ms" (main.ts fetchJson's socket timer, later also api-transport.ts withRequestDeadline), as main throws it
+  //     and as the IPC bridge hands it to the page. The Webapp: "Request timed out after <ms>ms: <path>"
+  //     (browser-transport.ts BrowserTimeoutError, Hermes since commit 230ed822d3f); before it, as at the pinned Hermes
+  //     commit, the browser's AbortError from browserFetch's controller.abort(). After each, a clip tile and a picture
+  //     tile ask again and read neither the poster nor the whole picture. A refusal (through the IPC bridge) and a
+  //     missing route (preload hands a 404 over as a plain "404: <body>") still take the old read.
   const ipc = text => "Error invoking remote method 'hermes:api': Error: " + text
   const deadlines = {
-    'Hermes Desktop': 'Timed out connecting to Hermes backend after 60000ms',
-    'Hermes Desktop through IPC': ipc('Timed out connecting to Hermes backend after 60000ms'),
-    'the Webapp': 'Request timed out after 60000ms: /api/plugins/film-suite/media/feed/thumb'
+    'Hermes Desktop': () => new Error('Timed out connecting to Hermes backend after 60000ms'),
+    'Hermes Desktop through IPC': () => new Error(ipc('Timed out connecting to Hermes backend after 60000ms')),
+    'the Webapp': () => new Error('Request timed out after 60000ms: /api/plugins/film-suite/media/feed/thumb'),
+    'an older Webapp (AbortError)': () => new DOMException('signal is aborted without reason', 'AbortError')
   }
   for (const item of [clip, picture]) {
     const tile = item.kind === 'video' ? 'clip' : 'picture'
-    for (const [host, text] of Object.entries(deadlines)) {
+    for (const [host, deadline] of Object.entries(deadlines)) {
       asks = 0
       answer = route => {
         if (route !== '/media/feed/thumb') return poster
-        if (++asks === 1) throw new Error(text)
+        if (++asks === 1) throw deadline()
         return kept
       }
       const afterDeadline = await mediaThumbQuery(scope, item).queryFn({}).catch(error => error)
@@ -191,17 +194,17 @@ built.then(async result => {
     }
     const oldRead = item.kind === 'video' ? '/media/feed/poster' : '/projects/image-producer/picture'
     const controls = []
-    for (const text of ['409: {"error":{"code":"thumb_unavailable","message":"No preview could be made for this item."}}', '404: {"detail":"Not Found"}']) {
+    for (const refusal of [ipc('409: {"error":{"code":"thumb_unavailable","message":"No preview could be made for this item."}}'), '404: {"detail":"Not Found"}']) {
       answer = route => {
         if (route !== '/media/feed/thumb') return poster
-        throw new Error(ipc(text))
+        throw new Error(refusal)
       }
       await mediaThumbQuery(scope, item).queryFn({}).catch(() => null)
       controls.push(routes().join())
       clock += 5 * 60_000  // a missing route's pause ends
     }
     step(controls.every(seen => seen === '/media/feed/thumb,' + oldRead),
-      `through IPC, a refusal and a missing route still take the ${tile} tile's old read`)
+      `a refusal and a missing route still take the ${tile} tile's old read`)
   }
 
   // 5. The tile goes away while its preview is pending: nothing more is read, and the query ends.

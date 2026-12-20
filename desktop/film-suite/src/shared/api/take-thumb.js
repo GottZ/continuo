@@ -14,9 +14,12 @@ const MISSING_ROUTE = /"detail"\s*:\s*"Not Found"|Invalid JSON/
 // "Still being made", also when a host hands the answer over as a thrown error. A host timeout says nothing more about
 // the job: it may still be queued, so it is asked again like "pending" (the route itself answers within seconds).
 // Hermes Desktop words its deadline "Timed out connecting to Hermes backend after 60000ms" (also behind the IPC
-// bridge's "Error invoking remote method ..." prefix), the Webapp "Request timed out after 60000ms: <path>". A lost
-// or refused connection is no deadline: the take's own read, as before.
+// bridge's "Error invoking remote method ..." prefix), the Webapp "Request timed out after 60000ms: <path>". An
+// older Webapp (Hermes before commit 230ed822d3f) ends it with the browser's AbortError; the page hands the host no
+// signal of its own, so that abort is the host's deadline too. A lost or refused connection is no deadline: the
+// take's own read.
 const THUMB_PENDING = /"code"\s*:\s*"thumb_pending"|\btimed out (?:connecting to hermes backend )?after\b/i
+const hostDeadline = error => Boolean(error && error.name === 'AbortError')
 // A guard against a backend that never finishes, not a wait limit: a job always ends (each drawing has its own time
 // limit) and a long backlog drains, so a tile asks as long as it is shown. Past this it shows the item as unavailable,
 // still without a second read of the take.
@@ -75,7 +78,7 @@ async function takeThumb(call, ownerScope, itemId, size = TAKE_THUMB_PX, signal 
         missingUntil = Date.now() + MISSING_PAUSE_MS
         return ''
       }
-      if (!THUMB_PENDING.test(text)) return ''
+      if (!THUMB_PENDING.test(text) && !hostDeadline(error)) return ''
     }
     if (Date.now() >= until) return null
     await pauseOrStop(askAgainIn(wait), signal)

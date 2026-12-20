@@ -71673,6 +71673,7 @@ var TAKE_THUMB_ROUTE = "/media/feed/thumb";
 var TAKE_THUMB_PX = 320;
 var MISSING_ROUTE = /"detail"\s*:\s*"Not Found"|Invalid JSON/;
 var THUMB_PENDING = /"code"\s*:\s*"thumb_pending"|\btimed out (?:connecting to hermes backend )?after\b/i;
+var hostDeadline = (error) => Boolean(error && error.name === "AbortError");
 var THUMB_PENDING_MAX_MS = 15 * 6e4;
 var ASK_AGAIN_MS = { min: 50, standard: 500, max: 5e3 };
 var MISSING_PAUSE_MS = 5 * 6e4;
@@ -71714,7 +71715,7 @@ async function takeThumb(call3, ownerScope, itemId, size = TAKE_THUMB_PX, signal
         missingUntil = Date.now() + MISSING_PAUSE_MS;
         return "";
       }
-      if (!THUMB_PENDING.test(text2)) return "";
+      if (!THUMB_PENDING.test(text2) && !hostDeadline(error)) return "";
     }
     if (Date.now() >= until) return null;
     await pauseOrStop(askAgainIn(wait), signal);
