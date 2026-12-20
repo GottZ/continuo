@@ -5,6 +5,11 @@
 * One key is drawn once however many ask at the same time; a failure is answered at once for a while, then tried again.
 * The folder stays within its bound (least recently looked at first) and loses what was not looked at for long.
 * A request that gives up leaves the preview to be made; a caller with its own worker thread draws there.
+* A preview is kept only for the content its key names: a source replaced, moved or deleted while its job waited or
+  while it was drawn leaves nothing under the old key (``held_source``).
+* The backlog of distinct keys is bounded: work a caller still waits for goes first, work nobody waits for any more is
+  dropped before it starts, and a full backlog answers "pending" instead of growing.
+* A kept entry that is not a whole JPEG (empty, cut short, another type) is a miss and is drawn again once.
 """
 from __future__ import annotations
 
@@ -24,7 +29,18 @@ _SPEC = importlib.util.spec_from_file_location(
 thumbs = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(thumbs)
 
-JPEG = b"\xff\xd8\xff\xe0" + b"preview" * 100
+def _segment(marker: int, body: bytes) -> bytes:
+    return b"\xff" + bytes([marker]) + (len(body) + 2).to_bytes(2, "big") + body
+
+
+def _jpeg(payload: bytes = b"preview" * 100) -> bytes:
+    """A small JPEG laid out as a real one (start, a comment holding ``payload``, a frame header, a scan, the end)."""
+    return (b"\xff\xd8" + _segment(0xE0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0") + _segment(0xFE, payload)
+            + _segment(0xC0, b"\x08\0\x01\0\x01\x01\x01\x11\0") + _segment(0xDA, b"\x01\x01\0\0\x3f\0")
+            + b"\x12\x34" * 8 + b"\xff\xd9")
+
+
+JPEG = _jpeg()
 
 
 def _cache(root: Path, **options) -> "thumbs.ThumbCache":
@@ -136,7 +152,7 @@ def _kept(root: Path, name: str, size: int, last_look: float) -> Path:
     key = thumbs.content_key("sha256:" + name * 64, "picture:320")
     path = root / key[:2] / f"{key}.jpg"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(JPEG[:4] + b"\0" * (size - 4))
+    path.write_bytes(_jpeg(b"\0" * (size - len(_jpeg(b"")))))
     os.utime(path, (last_look, last_look))
     return path
 
@@ -206,3 +222,260 @@ def test_a_caller_that_gives_up_leaves_the_preview_to_be_made_and_kept(tmp_path)
     while not cache.has(key) and time.monotonic() < deadline:
         time.sleep(0.02)
     assert cache.lookup(key) == JPEG
+
+
+# -- a preview is kept only for the content its key names ------------------------------------------------------------
+
+def _file(path: Path, body: bytes) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    return thumbs.fingerprint(path)
+
+
+def _marker(path: Path) -> bytes:
+    """What a drawing of ``path`` shows: a preview that names the bytes it was drawn from."""
+    return _jpeg(b"drawn from " + path.read_bytes()[:1] * 8)
+
+
+def test_a_file_replaced_under_the_same_name_size_and_time_gets_a_new_identity(tmp_path):
+    # Another project's folder in the same place (unpacked again from another archive): same name, same size, same
+    # modified time, other bytes. The process's memory of fingerprints must not answer for the old file.
+    path = tmp_path / "Project" / "output" / "take.mp4"
+    first = _file(path, b"A" * 200_000)
+    info = path.stat()
+    incoming = path.with_name("incoming.mp4")
+    incoming.write_bytes(b"B" * 200_000)
+    os.utime(incoming, ns=(info.st_atime_ns, info.st_mtime_ns))
+    os.replace(incoming, path)
+    assert (path.stat().st_size, path.stat().st_mtime_ns) == (info.st_size, info.st_mtime_ns)
+    assert thumbs.fingerprint(path) != first
+
+
+def test_a_source_replaced_while_its_job_waited_leaves_nothing_under_the_old_key(tmp_path):
+    cache = _cache(tmp_path / "thumbs", workers=1)
+    started, release = threading.Event(), threading.Event()
+    blocker = cache.submit(thumbs.content_key("sha256:" + "8" * 64, "picture:320"),
+                           lambda: (started.set(), release.wait(10)) and JPEG)
+    assert started.wait(10)
+    clip = tmp_path / "take.mp4"
+    identity = _file(clip, b"A" * 100_000)
+    key = thumbs.content_key(identity, "clip-poster:320")
+    drawn: list = []
+
+    def draw() -> bytes:
+        with thumbs.held_source(clip, identity):
+            drawn.append(clip.read_bytes()[:1])
+            return _marker(clip)
+
+    job = cache.submit(key, draw)
+    aside = clip.with_name("aside.mp4")
+    os.replace(clip, aside)
+    clip.write_bytes(b"B" * 120_000)  # another file at the same path while the job waits
+    release.set()
+    assert blocker.result(10) == JPEG
+    with pytest.raises(thumbs.SourceChanged):
+        job.result(10)
+    os.replace(aside, clip)  # A is back
+    assert drawn == [], "nothing was drawn from the file that took A's place"
+    assert _cache(tmp_path / "thumbs").lookup(key) is None, "a new process finds nothing under A's key"
+    assert not cache.failed_recently(key), "a changed source is no failure: A is drawn at its next look"
+    assert cache.obtain(key, draw, timeout=10) == _marker(clip)
+    assert _cache(tmp_path / "thumbs").lookup(key) == _marker(clip)
+
+
+def test_a_source_deleted_while_its_job_waited_is_no_failure(tmp_path):
+    cache = _cache(tmp_path / "thumbs")
+    clip = tmp_path / "take.mp4"
+    identity = _file(clip, b"A" * 1000)
+    key = thumbs.content_key(identity, "clip-poster:320")
+    body = clip.read_bytes()
+    clip.unlink()
+
+    def draw() -> bytes:
+        with thumbs.held_source(clip, identity):
+            return _marker(clip)
+
+    with pytest.raises(thumbs.SourceChanged):
+        cache.make_here(key, draw)
+    clip.write_bytes(body)
+    os.utime(clip, ns=(0, int(identity.split(":")[2])))
+    assert cache.make_here(key, draw) == _marker(clip), "back again: drawn at once, not refused as a failure"
+
+
+def test_a_source_written_while_it_is_drawn_is_not_kept(tmp_path):
+    cache = _cache(tmp_path / "thumbs")
+    clip = tmp_path / "take.mp4"
+    identity = _file(clip, b"A" * 100_000)
+    key = thumbs.content_key(identity, "clip-poster:320")
+
+    def draw() -> bytes:
+        with thumbs.held_source(clip, identity):
+            with open(clip, "r+b") as handle:  # rewritten in place while the drawing reads it
+                handle.write(b"B" * 100_000)
+            return _marker(clip)
+
+    with pytest.raises(thumbs.SourceChanged):
+        cache.make_here(key, draw)
+    assert not cache.has(key)
+
+
+def _moves_change_the_change_time(folder: Path) -> bool:
+    probe = folder / "probe"
+    probe.write_bytes(b"probe")
+    before = probe.stat().st_ctime_ns
+    time.sleep(0.05)  # coarse file system clocks
+    os.replace(probe, folder / "probe-aside")
+    os.replace(folder / "probe-aside", probe)
+    changed = probe.stat().st_ctime_ns != before
+    probe.unlink()
+    return changed
+
+
+def test_a_source_moved_away_and_back_while_it_is_drawn_is_not_kept(tmp_path):
+    if os.name != "nt" and not _moves_change_the_change_time(tmp_path):
+        pytest.skip("this file system keeps a moved file's change time, so a move away and back cannot be seen")
+    cache = _cache(tmp_path / "thumbs")
+    clip = tmp_path / "take.mp4"
+    identity = _file(clip, b"A" * 100_000)
+    key = thumbs.content_key(identity, "clip-poster:320")
+    time.sleep(0.05)  # the moves below get a change time of their own (coarse file system clocks)
+    refused: list = []
+
+    def draw() -> bytes:
+        with thumbs.held_source(clip, identity):
+            aside, other = clip.with_name("aside.mp4"), clip.with_name("other.mp4")
+            try:
+                os.replace(clip, aside)
+            except PermissionError:  # Windows: a file held open for a drawing cannot be moved meanwhile
+                refused.append(True)
+                return _marker(clip)
+            other.write_bytes(b"B" * 100_000)
+            os.replace(other, clip)
+            drawn = _marker(clip)  # B is drawn
+            os.replace(clip, other)
+            os.replace(aside, clip)  # and A is back before the drawing ends
+            return drawn
+
+    if os.name == "nt":
+        assert cache.make_here(key, draw) == _marker(clip) and refused == [True]
+    else:
+        with pytest.raises(thumbs.SourceChanged):
+            cache.make_here(key, draw)
+        assert not cache.has(key)
+
+
+# -- the backlog of distinct keys is bounded ------------------------------------------------------------------------
+
+def _held(cache) -> tuple[threading.Event, "object"]:
+    """The cache's one worker held by a job of its own until the event is set."""
+    started, release = threading.Event(), threading.Event()
+    blocker = cache.submit(thumbs.content_key("sha256:" + "f" * 64, "picture:320"),
+                           lambda: (started.set(), release.wait(10)) and JPEG)
+    assert started.wait(10)
+    return release, blocker
+
+
+def _key(n: int) -> str:
+    return thumbs.content_key(f"sha256:{n:064x}", "picture:320")
+
+
+def test_work_a_caller_waits_for_goes_before_work_nobody_waits_for(tmp_path):
+    cache = _cache(tmp_path, workers=1)
+    release, blocker = _held(cache)
+    order: list = []
+    abandoned = cache.submit(_key(1), lambda: order.append("abandoned") or JPEG)
+    cache.leave(_key(1), abandoned)  # its caller gave up (the page moved to another project)
+    wanted = cache.submit(_key(2), lambda: order.append("wanted") or JPEG)
+    release.set()
+    assert blocker.result(10) == JPEG and wanted.result(10) == JPEG and abandoned.result(10) == JPEG
+    assert order == ["wanted", "abandoned"]
+
+
+def test_a_queued_job_nobody_waits_for_any_more_is_dropped_before_it_starts(tmp_path):
+    now = [1000.0]
+    cache = _cache(tmp_path, workers=1, monotonic=lambda: now[0])
+    release, blocker = _held(cache)
+    calls: list = []
+    abandoned = cache.submit(_key(3), _render(calls))
+    cache.leave(_key(3), abandoned)
+    now[0] += thumbs.ORPHAN_SECONDS + 1
+    release.set()
+    assert blocker.result(10) == JPEG
+    with pytest.raises(thumbs.Pending):
+        abandoned.result(10)
+    assert calls == [], "nobody asked for it any more: not drawn"
+    assert cache.obtain(_key(3), _render(calls), timeout=10) == JPEG, "asked again: drawn"
+
+
+def test_the_backlog_of_distinct_keys_is_bounded(tmp_path):
+    cache = _cache(tmp_path, workers=1, max_queued=2)
+    release, blocker = _held(cache)
+    calls: list = []
+    first, second = cache.submit(_key(4), _render(calls)), cache.submit(_key(5), _render(calls))
+    third = cache.submit(_key(6), _render(calls))  # both queued jobs have a caller: no room, nothing grows
+    with pytest.raises(thumbs.Pending):
+        third.result(0)
+    assert cache.submit(_key(4), _render(calls)) is first, "a key already queued is joined, not refused"
+    cache.leave(_key(5), second)
+    fourth = cache.submit(_key(7), _render(calls))  # room is made from work nobody waits for
+    with pytest.raises(thumbs.Pending):
+        second.result(0)
+    release.set()
+    assert blocker.result(10) == JPEG and first.result(10) == JPEG and fourth.result(10) == JPEG
+    assert len(calls) == 2
+
+
+# -- an incomplete entry is a miss --------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("stored", [
+    b"",
+    b"\xff\xd8",
+    JPEG[: len(JPEG) // 2],
+    JPEG[:-2],
+    JPEG + b"\0" * 16,
+    b"\xff\xd8\xff\xe0" + b"preview" * 100,
+    b"\xff\xd8" + _segment(0xE0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0") + _segment(0xDA, b"\x01\x01\0\0\x3f\0") + b"\x12\x34" * 8 + b"\xff\xd9",
+    b"\x89PNG\r\n\x1a\n" + b"\0" * 100,
+], ids=["empty", "start-only", "half", "no-end", "trailing", "start-and-junk", "no-frame", "png"])
+def test_a_kept_entry_that_is_no_whole_jpeg_is_a_miss_and_is_drawn_again_once(tmp_path, stored):
+    key = thumbs.content_key("sha256:" + "4" * 64, "picture:320")
+    entry = tmp_path / key[:2] / f"{key}.jpg"
+    entry.parent.mkdir(parents=True)
+    entry.write_bytes(stored)
+    calls: list = []
+    assert _cache(tmp_path).obtain(key, _render(calls), timeout=10) == JPEG
+    assert calls == [1] and entry.read_bytes() == JPEG
+    assert _cache(tmp_path).obtain(key, _render(calls), timeout=10) == JPEG and calls == [1]
+
+
+def test_a_drawing_cut_short_is_neither_kept_nor_drawn_again_at_once(tmp_path):
+    cache = _cache(tmp_path)
+    calls: list = []
+    key = thumbs.content_key("sha256:" + "5" * 64, "picture:320")
+    assert cache.obtain(key, _render(calls, JPEG[:-40]), timeout=10) is None
+    assert cache.obtain(key, _render(calls, JPEG[:-40]), timeout=10) is None
+    assert not (tmp_path / key[:2] / f"{key}.jpg").exists() and calls == [1]
+
+
+def test_a_drawing_that_fails_because_its_file_went_away_is_no_failure(tmp_path):
+    if os.name == "nt":
+        pytest.skip("on Windows the held file cannot be moved away while it is drawn")
+    cache = _cache(tmp_path / "thumbs")
+    clip = tmp_path / "take.mp4"
+    identity = _file(clip, b"A" * 1000)
+    key = thumbs.content_key(identity, "clip-poster:320")
+    body = clip.read_bytes()
+    gone: list = []
+
+    def draw() -> bytes:
+        with thumbs.held_source(clip, identity):
+            if not gone:  # moved away before the drawing opened it by its path
+                gone.append(True)
+                os.replace(clip, clip.with_name("aside.mp4"))
+            return _marker(clip)  # reads the path: fails while the file is away
+
+    with pytest.raises(thumbs.SourceChanged):
+        cache.make_here(key, draw)
+    os.replace(clip.with_name("aside.mp4"), clip)
+    assert clip.read_bytes() == body
+    assert cache.make_here(key, draw) == _marker(clip), "back again: drawn at once, not refused as a failure"

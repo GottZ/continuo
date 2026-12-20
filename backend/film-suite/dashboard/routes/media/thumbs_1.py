@@ -16,6 +16,15 @@ from __future__ import annotations
 # /media/feed stays a plain read (work it left running would outlive its caller). /media/thumb keeps folder pictures
 # and clip posters in the same bounded folder; its clip posters were kept in media-posters without a bound before, and
 # those files go once.
+#
+# A preview is kept only under the key of the content it was drawn from. A clip is drawn while the cache holds its file
+# and finds it to be the keyed content before and after the drawing (thumb_cache.held_source); a picture take is drawn
+# from bytes whose published file is the one its key names; a folder picture is drawn from the very bytes its key was
+# made of. A source that changed meanwhile keeps nothing and is resolved again at the next ask.
+#
+# A preview that is not made within THUMB_REQUEST_WAIT_SECONDS answers 202 thumb_pending (retryable): its job still
+# waits for a worker, and the page asks again instead of reading the take a second way. Only a failure answers
+# 409 thumb_unavailable, and the page then reads the take its old way.
 
 _thumb_cache_spec = importlib.util.spec_from_file_location(
     "film_suite_thumb_cache", Path(__file__).with_name("thumb_cache") / "__init__.py"
@@ -25,9 +34,13 @@ if _thumb_cache_spec is None or _thumb_cache_spec.loader is None:
 _thumb_cache_module = importlib.util.module_from_spec(_thumb_cache_spec)
 _thumb_cache_spec.loader.exec_module(_thumb_cache_module)
 
-# How long one request waits for its own preview, under the page's own time limits (30 s for a folder tile, 60 s for
-# a take tile); the page's old read takes over after that, and the preview is still kept for the next look.
-THUMB_REQUEST_WAIT_SECONDS = 25.0
+# How long one request waits for its own preview before it answers "pending" and the page asks again. Short enough
+# that a request of a tile that went away (another project opened) stops counting as waiting soon, so its job yields
+# to the work of the tiles now shown.
+THUMB_REQUEST_WAIT_SECONDS = 10.0
+# When the page asks again after "pending": at once after a full wait, later when the job could not even be queued.
+THUMB_ASK_AGAIN_MS = 250
+THUMB_ASK_LATER_MS = 1000
 # The size the page asks for (FILM_SUITE_THUMB_PX).
 THUMB_FEED_SIZE = 320
 _THUMB_SOURCES_MAX = 20_000
@@ -113,10 +126,12 @@ def _thumb_picture_digest(jobs: Any, states: Any, item_id: str) -> str:
     return digest
 
 
-def _thumb_picture_jpeg(owner_scope: str, item_id: str, size: int) -> bytes:
+def _thumb_picture_jpeg(owner_scope: str, item_id: str, size: int, digest: str) -> bytes:
     jobs, states, reader = _thumb_picture_services(owner_scope)
     _thumb_picture_digest(jobs, states, item_id)
-    data, _artifact = reader.read_published_job(item_id)  # size and sha256 checked against the ledger
+    data, artifact = reader.read_published_job(item_id)  # size and sha256 checked against the ledger
+    if (artifact or {}).get("artifact_sha256") != digest:  # the ledger names another published file than the key
+        raise _thumb_cache_module.SourceChanged("the picture is not the one the key names")
     return _render_thumbnail_uncached(io.BytesIO(data), size)
 
 
@@ -158,13 +173,13 @@ def _thumb_take_source(owner_scope: str, item_id: str, size: int) -> tuple[str, 
             digest = _thumb_picture_digest(jobs, states, item_id)
             _thumb_learn(owner_scope, item_id, digest)
         return (_thumb_cache_module.content_key("sha256:" + digest, f"picture:{size}"),
-                lambda: _thumb_picture_jpeg(owner_scope, item_id, size))
+                lambda: _thumb_picture_jpeg(owner_scope, item_id, size, digest))
     known = _thumb_known(owner_scope, item_id)
     if known is not None and not _take_removed(item_id, owner_scope):
         try:
             identity = _thumb_cache_module.fingerprint(Path(known))
             return (_thumb_cache_module.content_key(identity, f"clip-poster:{size}"),
-                    lambda: _thumb_clip_jpeg(owner_scope, item_id, size))
+                    lambda: _thumb_clip_jpeg(owner_scope, item_id, size, known, identity))
         except OSError:  # moved or gone: read the take again
             pass
     _thumb_learn(owner_scope, item_id, None)
@@ -180,17 +195,32 @@ def _thumb_take_source(owner_scope: str, item_id: str, size: int) -> tuple[str, 
     identity = _thumb_cache_module.fingerprint(clip)
     _thumb_learn(owner_scope, item_id, str(clip))
     # The frame and width /media/feed/poster answers, so the kept preview and the page's old read look the same.
-    return _thumb_cache_module.content_key(identity, f"clip-poster:{size}"), lambda: _video_poster_jpeg(str(clip), size)
+    return _thumb_cache_module.content_key(identity, f"clip-poster:{size}"), lambda: _thumb_held_frame(clip, identity, size)
 
 
-def _thumb_clip_jpeg(owner_scope: str, item_id: str, size: int) -> bytes:
-    """A remembered clip's poster frame, drawn only after its resolver found the take again (as /media/feed/poster)."""
+def _thumb_held_frame(clip: Path, identity: str, size: int) -> bytes:
+    """The clip's poster frame, drawn while its file is held and is the content ``identity`` names."""
+    with _thumb_cache_module.held_source(clip, identity):
+        return _video_poster_jpeg(str(clip), size)
+
+
+def _thumb_clip_jpeg(owner_scope: str, item_id: str, size: int, known: str, identity: str) -> bytes:
+    """A remembered clip's poster frame, drawn only after its resolver found the take again (as /media/feed/poster)
+    and still names the remembered file."""
     suffix = owner_scope[len("film_owner:"):]
     project_id = None if suffix == "scratch" else suffix
     record = _shoot_take(item_id, project_id)
     if getattr(record, "project_id", None) != project_id or record.state != "ready" or not record.published_path:
         raise RecipeError("thumbnail unavailable")
-    return _video_poster_jpeg(str(record.published_path), size)
+    if os.path.normcase(str(record.published_path)) != os.path.normcase(known):
+        raise _thumb_cache_module.SourceChanged("the take names another file now")
+    return _thumb_held_frame(Path(known), identity, size)
+
+
+def _thumb_pending(ask_again_ms: int) -> JSONResponse:
+    return JSONResponse(status_code=202, content={
+        "error": {"code": "thumb_pending", "message": "The preview is still being made.", "retryable": True},
+        "retry_after_ms": ask_again_ms})
 
 
 @project_router.post("/media/feed/thumb")
@@ -206,12 +236,21 @@ async def media_feed_thumb(request: MediaFeedThumbRequest):
     body = await asyncio.to_thread(_THUMB_CACHE.lookup, key)
     if body is None and not _THUMB_CACHE.failed_recently(key):
         # Waited for on the loop, not on a worker thread: a grid of misses never holds the threads other routes use.
-        # shield: a request that gives up leaves the preview to be made and kept for the next look.
+        # shield: a request that gives up leaves the job queued; it counts as waited for until the request leaves.
+        job = _THUMB_CACHE.submit(key, render)
         try:
-            made = asyncio.wrap_future(_THUMB_CACHE.submit(key, render))
-            body = await asyncio.wait_for(asyncio.shield(made), THUMB_REQUEST_WAIT_SECONDS)
-        except Exception:  # noqa: BLE001 - not made in time, or not at all: the page reads the take its old way
+            body = await asyncio.wait_for(asyncio.shield(asyncio.wrap_future(job)), THUMB_REQUEST_WAIT_SECONDS)
+        except asyncio.TimeoutError:  # still waiting for a worker: the page asks again, the job stays queued
+            return _thumb_pending(THUMB_ASK_AGAIN_MS)
+        except _thumb_cache_module.SourceChanged:  # the take's file changed under the job: resolve it again
+            _thumb_learn(request.owner_scope, request.item_id, None)
+            return _thumb_pending(THUMB_ASK_AGAIN_MS)
+        except _thumb_cache_module.Pending:  # dropped, or no room in the backlog: asked again a little later
+            return _thumb_pending(THUMB_ASK_LATER_MS)
+        except Exception:  # noqa: BLE001 - the job failed: the page reads the take its old way
             body = None
+        finally:
+            _THUMB_CACHE.leave(key, job)
     if body is None:
         return _media_feed_error(409, "thumb_unavailable", "No preview could be made for this item.")
     return {"schema": _MEDIA_FEED_SCHEMA, "mime_type": "image/jpeg", "data_base64": base64.b64encode(body).decode("ascii")}
@@ -228,11 +267,24 @@ def _render_thumbnail(path: Any, size: int) -> bytes:  # noqa: F811 - read by me
     if size > MEDIA_THUMB_MAX_SIZE or not isinstance(path, (str, os.PathLike)):
         return _render_thumbnail_uncached(path, size)
     source = Path(path)
-    key = _thumb_cache_module.content_key(_thumb_cache_module.fingerprint(source), f"picture:{size}")
-    body = _THUMB_CACHE.make_here(key, lambda: _render_thumbnail_uncached(source, size))
-    if body is None:
-        raise RecipeError("thumbnail unavailable")
-    return body
+    # Drawn from the file the cache holds and found to be the keyed content (not from the path, which may name another
+    # file by then); a file that changed meanwhile is keyed and drawn again once.
+    for info in (source.stat(), None):
+        identity = _thumb_cache_module.fingerprint(source, info)
+        key = _thumb_cache_module.content_key(identity, f"picture:{size}")
+        try:
+            body = _THUMB_CACHE.make_here(key, lambda: _thumb_held_picture(source, identity, size))
+        except _thumb_cache_module.SourceChanged:
+            continue
+        if body is None:
+            break
+        return body
+    raise RecipeError("thumbnail unavailable")
+
+
+def _thumb_held_picture(source: Path, identity: str, size: int) -> bytes:
+    with _thumb_cache_module.held_source(source, identity) as handle:
+        return _render_thumbnail_uncached(handle, size)
 
 
 def _media_poster_frame(path: Path, size: int) -> bytes:
@@ -242,15 +294,28 @@ def _media_poster_frame(path: Path, size: int) -> bytes:
 
 
 def _media_poster(path: Path, stat: os.stat_result, size: int) -> bytes:  # noqa: F811 - read by media_thumb
-    """A folder clip's poster frame (10 % in) through the thumbnail cache, drawn in media_thumb's thread when not kept."""
+    """A folder clip's poster frame (10 % in) through the thumbnail cache, drawn in media_thumb's thread when not kept,
+    while the file is held and is the content its key names; a file that changed meanwhile is keyed and drawn again
+    once."""
     if not _THUMB_OLD_POSTERS["cleared"]:
         _THUMB_OLD_POSTERS["cleared"] = True
         _thumb_clear_old_posters()  # in this worker thread: one listing of a small folder, once per process
-    key = _thumb_cache_module.content_key(_thumb_cache_module.fingerprint(path, stat), f"clip-poster-10pct:{size}")
-    body = _THUMB_CACHE.make_here(key, lambda: _media_poster_frame(path, size))
-    if body is None:
-        raise RecipeError("thumbnail unavailable")
-    return body
+    for info in (stat, None):
+        identity = _thumb_cache_module.fingerprint(path, info)
+        key = _thumb_cache_module.content_key(identity, f"clip-poster-10pct:{size}")
+        try:
+            body = _THUMB_CACHE.make_here(key, lambda: _thumb_held_poster(path, identity, size))
+        except _thumb_cache_module.SourceChanged:
+            continue
+        if body is None:
+            break
+        return body
+    raise RecipeError("thumbnail unavailable")
+
+
+def _thumb_held_poster(path: Path, identity: str, size: int) -> bytes:
+    with _thumb_cache_module.held_source(path, identity):
+        return _media_poster_frame(path, size)
 
 
 def _thumb_clear_old_posters() -> None:

@@ -1174,7 +1174,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # _thumb_unknown, _thumb_known, _thumb_learn, _thumb_picture_services, _thumb_picture_digest, _thumb_picture_jpeg,
     # _thumb_learn_pictures, _thumb_take_source, _thumb_clip_jpeg, media_feed_thumb, _render_thumbnail_uncached,
     # _THUMB_OLD_POSTERS, _render_thumbnail, _media_poster_frame, _media_poster, _thumb_clear_old_posters). 2233 -> 2266.
-    assert len(declarations) == 2266
+    # A preview kept only for the content it was drawn from, "pending" apart from a failure: +6 THUMB_ASK_AGAIN_MS,
+    # THUMB_ASK_LATER_MS, _thumb_held_frame, _thumb_pending, _thumb_held_poster, _thumb_held_picture. 2266 -> 2272.
+    assert len(declarations) == 2272
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1695,8 +1697,11 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # only a ledger that cannot be read is refused by the stamp's own reads). 2233 unchanged; 1b94de9d.. -> fd801614..
     # Thumbnail cache: new media/thumbs_1.py (POST /media/feed/thumb; /media/thumb's _render_thumbnail and _media_poster
     # rebound to the kept previews); no existing body changed. 2233 -> 2266; fd801614.. -> dd324040..
+    # Then only thumbs_1.py: the clip drawn while its file is held, the picture checked against its key, the folder
+    # picture drawn from the file the cache holds, 202 thumb_pending for a preview still waiting. 2266 -> 2272;
+    # dd324040.. -> 6b2ddb36..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'dd3240401ebbb59d3d35cfd1a87d94ac8dc5aaf0f97fdc9e7ac1ed97d7963203'
+        '6b2ddb36fb8384af5dd849dc667db6a45d5c1553bfac210f3aeca848895fd4ce'
     )
 
 

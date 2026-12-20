@@ -4,6 +4,10 @@
 // older backend, a preview that could not be made, an item of another scope) the tile reads the take its old way
 // (/media/feed/poster for a clip, the picture route for a picture), so a tile never shows less than before. A backend
 // that does not know the route is not asked again for a while; a refusal of one item does not switch it off.
+// A preview the backend still makes ("pending": its job waits for a worker) is asked for again and never read the old
+// way meanwhile, which would decode the same take a second time; a caller that stops wanting it (the tile went away,
+// the Image list moved on, the Cut timeline closed) reads nothing more, also not after the preview request it was
+// waiting for.
 // Runs the real modules (esbuild bundle of src/); only the REST door shared/api/runtime.js, React and the SDK are
 // stand-ins.
 // usage: node checks/take-thumb.cjs [src dir]   (the gate passes plugin.js, which is not a directory: default src)
@@ -26,7 +30,10 @@ const RUNTIME = [
   "export const readGrantedDataUrl = async () => ''", 'export const refreshGrants = async () => []',
   'export const requestFolder = async () => null', 'export const revealPath = async () => false', 'export const runAppAction = () => false'
 ].join('\n')
-const entry = `export { mediaThumbQuery } from ${JSON.stringify(path.join(SRC, 'media/feed/normalize-media-item.js').split(path.sep).join('/'))}`
+const slash = rel => JSON.stringify(path.join(SRC, rel).split(path.sep).join('/'))
+const entry = [`export { mediaThumbQuery } from ${slash('media/feed/normalize-media-item.js')}`,
+  `export * as thumbs from ${slash('shared/api/take-thumb.js')}`,
+  `export { useTimelinePosters } from ${slash('timeline/view/timeline-posters.js')}`].join('\n')
 const built = esbuild.build({
   stdin: { contents: entry, resolveDir: SRC, loader: 'js' }, bundle: true, write: false, format: 'cjs', platform: 'node', logLevel: 'silent',
   external: ['@hermes/plugin-sdk', 'react', 'react/jsx-runtime', 'react-dom', '@codemirror/*', '@lezer/*', 'three'], loader: { '.json': 'json' },
@@ -46,19 +53,36 @@ built.then(async result => {
   class FakeDate extends Date { static now() { return clock } }
   const ctx = {
     console, Date: FakeDate, Math, JSON, Promise, Map, Set, WeakMap, Array, Object, String, Number, Boolean, Error, RegExp, Symbol, Uint8Array, TextEncoder, TextDecoder,
-    setTimeout, clearTimeout, queueMicrotask, btoa: globalThis.btoa, atob: globalThis.atob,
+    setTimeout, clearTimeout, queueMicrotask, btoa: globalThis.btoa, atob: globalThis.atob, AbortController, AbortSignal,
+    Image: class { set src(v) { setTimeout(() => this.onload && this.onload()) } },
     __rest: async (route, opts) => { calls.push({ route, body: opts && opts.body }); return answer(route, opts) }
   }
   ctx.globalThis = ctx; ctx.window = ctx; ctx.document = deep(); ctx.navigator = {}; ctx.addEventListener = () => {}; ctx.removeEventListener = () => {}
   ctx.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
   vm.createContext(ctx)
+  // Hooks run in a small host while one renders (the Cut timeline's poster hook below), else as inert stand-ins.
+  let host = null
+  const hookHost = () => {
+    const slots = [], cleanups = new Map(), due = []
+    let at = 0
+    const self = {
+      slot: init => { const k = at++; if (!(k in slots)) slots[k] = init(); return [k, slots[k]] },
+      effect: (fn, deps) => { const [k, box] = self.slot(() => ({ deps: null })); if (!box.deps || !deps || deps.some((d, j) => d !== box.deps[j])) { box.deps = deps; due.push([k, fn]) } },
+      render: fn => { at = 0; host = self; try { fn() } finally { host = null } for (const [k, run] of due.splice(0)) { const stop = cleanups.get(k); if (typeof stop === 'function') stop(); cleanups.set(k, run()) } },
+      unmount: () => { for (const stop of cleanups.values()) if (typeof stop === 'function') stop(); cleanups.clear() }
+    }
+    return self
+  }
   const react = { createElement: () => null, Fragment: 'f', forwardRef: f => f, memo: f => f, createContext: v => ({ _v: v }), useContext: c => c && c._v,
-    useRef: v => ({ current: v }), useEffect: () => {}, useState: v => [typeof v === 'function' ? v() : v, () => {}], useMemo: f => f(), useCallback: f => f, useLayoutEffect: () => {}, useSyncExternalStore: () => null }
+    useRef: v => (host ? host.slot(() => ({ current: v }))[1] : { current: v }),
+    useEffect: (fn, deps) => { if (host) host.effect(fn, deps) },
+    useState: v => { if (!host) return [typeof v === 'function' ? v() : v, () => {}]; const [, box] = host.slot(() => ({ value: typeof v === 'function' ? v() : v })); return [box.value, n => { box.value = typeof n === 'function' ? n(box.value) : n }] },
+    useMemo: f => f(), useCallback: f => f, useLayoutEffect: () => {}, useSyncExternalStore: () => null }
   const req = name => name === 'react' ? { ...react, default: react } : name === 'react/jsx-runtime' ? { jsx: () => null, jsxs: () => null, Fragment: 'f' }
     : name === '@hermes/plugin-sdk' ? new Proxy({ atom, useValue: a => (a && a.get ? a.get() : null), useQuery: () => ({}) }, { get: (o, k) => (k in o ? o[k] : deep()) }) : deep()
   const mod = { exports: {} }
   vm.runInContext('(function (require, module, exports) {' + code + '\n})', ctx)(req, mod, mod.exports)
-  const { mediaThumbQuery } = mod.exports
+  const { mediaThumbQuery, thumbs, useTimelinePosters } = mod.exports
   assert.equal(typeof mediaThumbQuery, 'function', 'normalize-media-item.js exports mediaThumbQuery')
 
   const scope = 'film_owner:prj_' + 'a'.repeat(32)
@@ -118,6 +142,99 @@ built.then(async result => {
   await mediaThumbQuery(scope, clip).queryFn()
   await mediaThumbQuery(scope, clip).queryFn()
   step(routes().join() === '/media/feed/thumb,/media/feed/poster,/media/feed/poster', 'a body that is not JSON pauses the route too')
+
+  // 4. The backend still makes the preview (202 thumb_pending, its job waits for a worker): the tile asks again and
+  //    never reads the poster meanwhile, which would decode the same clip a second time.
+  clock += 5 * 60_000
+  const pending = { error: { code: 'thumb_pending', message: 'The preview is still being made.', retryable: true }, retry_after_ms: 1 }
+  let asks = 0
+  answer = route => (route === '/media/feed/thumb' ? (++asks < 3 ? pending : kept) : poster)
+  const waited = await mediaThumbQuery(scope, clip).queryFn({}).catch(error => error)
+  step(waited === 'data:image/jpeg;base64,/9j/a2VwdA==' && routes().join() === '/media/feed/thumb,/media/feed/thumb,/media/feed/thumb',
+    'a pending preview is asked for again; the poster is not read meanwhile')
+  asks = 0
+  answer = route => {
+    if (route !== '/media/feed/thumb') return poster
+    if (++asks === 1) throw new Error('202: {"error":{"code":"thumb_pending","message":"The preview is still being made.","retryable":true}}')
+    if (asks === 2) throw new Error('Request timed out after 60000ms')
+    return kept
+  }
+  const thrown = await mediaThumbQuery(scope, picture).queryFn({}).catch(error => error)
+  step(thrown === 'data:image/jpeg;base64,/9j/a2VwdA==' && routes().join() === '/media/feed/thumb,/media/feed/thumb,/media/feed/thumb',
+    'pending as a thrown answer, and a host timeout, are asked again; the whole picture is not read')
+
+  // 5. The tile goes away while its preview is pending: nothing more is read, and the query ends.
+  const away = new AbortController()
+  answer = route => {
+    if (route !== '/media/feed/thumb') return poster
+    away.abort()
+    return pending
+  }
+  const gone = await mediaThumbQuery(scope, clip).queryFn({ signal: away.signal }).then(() => 'answered', () => 'stopped')
+  step(gone === 'stopped' && routes().join() === '/media/feed/thumb', 'a tile that went away while pending reads nothing more')
+
+  // 6. A refusal arrives after the tile went away: the old read is not started for nobody.
+  const late = new AbortController()
+  answer = route => {
+    if (route !== '/media/feed/thumb') return poster
+    late.abort()
+    throw new Error('409: {"error":{"code":"thumb_unavailable","message":"No preview could be made for this item."}}')
+  }
+  const lateRead = await mediaThumbQuery(scope, clip).queryFn({ signal: late.signal }).then(() => 'answered', () => 'stopped')
+  step(lateRead === 'stopped' && routes().join() === '/media/feed/thumb', 'after the preview request, a cancelled tile does not read the poster')
+
+  // 7. The Image kept list (takeThumbOr with its own read): the whole picture only when the list still wants it.
+  const takeThumbOr = thumbs && thumbs.takeThumbOr
+  if (typeof takeThumbOr !== 'function') step(false, 'shared/api/take-thumb.js exports takeThumbOr')
+  else {
+    const reads = []
+    const read = async () => { reads.push(1); return 'data:image/png;base64,c21hbGw=' }
+    answer = () => { throw new Error('409: {"error":{"code":"thumb_unavailable","message":"No preview could be made for this item."}}') }
+    const own = await takeThumbOr(ctx.__rest, scope, picture.id, 320, read)
+    const moved = new AbortController()
+    answer = () => { moved.abort(); throw new Error('409: {"error":{"code":"thumb_unavailable","message":"x"}}') }
+    const after = await takeThumbOr(ctx.__rest, scope, picture.id, 320, read, moved.signal).then(() => 'answered', () => 'stopped')
+    step(own === 'data:image/png;base64,c21hbGw=' && after === 'stopped' && reads.length === 1 && routes().join() === '/media/feed/thumb,/media/feed/thumb',
+      'the kept list reads the whole picture only while it still wants it')
+  }
+
+  // 8. A preview pending past the page's patience: the tile shows it as unavailable, still without a second read.
+  answer = route => {
+    if (route !== '/media/feed/thumb') return poster
+    clock += 301_000
+    return pending
+  }
+  const tired = await mediaThumbQuery(scope, clip).queryFn({}).then(() => 'answered', () => 'stopped')
+  const tiredRoutes = routes()
+  step(tired === 'stopped' && tiredRoutes.length >= 2 && tiredRoutes.length <= 5 && tiredRoutes.every(route => route === '/media/feed/thumb'),
+    'a backend that stays pending past the guard ends the tile\'s wait without reading the poster')
+
+  // 9. The Cut timeline's posters (useTimelinePosters, no query of its own): a timeline that closes while a poster is
+  //    pending stops asking and remembers no failure, so it is asked for again when the timeline opens again.
+  if (typeof useTimelinePosters !== 'function') step(false, 'timeline-posters.js exports useTimelinePosters')
+  else {
+    const take = { ref: 'studio:' + '3'.repeat(32), kind: 'take' }
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+    answer = route => (route === '/media/feed/thumb' ? { ...pending, retry_after_ms: 20 } : poster)
+    const first = hookHost()
+    first.render(() => useTimelinePosters(scope, [take]))
+    await sleep(120)
+    first.unmount()
+    await sleep(60)
+    const whileOpen = routes()
+    await sleep(200)
+    const afterClose = routes()
+    answer = route => (route === '/media/feed/thumb' ? kept : poster)
+    const again = hookHost()
+    let shown = null
+    again.render(() => { shown = useTimelinePosters(scope, [take]) })
+    await sleep(80)
+    again.render(() => { shown = useTimelinePosters(scope, [take]) })
+    again.unmount()
+    step(whileOpen.length >= 2 && whileOpen.every(route => route === '/media/feed/thumb') && afterClose.length === 0
+      && routes().join() === '/media/feed/thumb' && shown.urls.get(take.ref) === 'data:image/jpeg;base64,/9j/a2VwdA==',
+    'a closed timeline stops asking for a pending poster, and asks for it again when it opens again')
+  }
 
   if (results.some(ok => !ok)) process.exit(1)
   console.log('take-thumb: ' + results.length + ' checks passed')

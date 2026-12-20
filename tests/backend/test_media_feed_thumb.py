@@ -6,12 +6,18 @@ once and read back from disk afterwards, also by a new process; a replaced file 
 scope answers like an unknown one and no path leaves the backend. /media/feed answers as before and starts nothing. The
 folder grid's /media/thumb keeps its pictures and clip posters in the same bounded folder, and the poster files of its
 old unbounded folder go.
+
+A preview is kept only under the key of the content it was drawn from: a file swapped, deleted or rewritten while its
+job waited or while it was drawn leaves nothing under the old key, also for a new process. A preview still waiting
+for a worker answers "pending" (202 thumb_pending), never "unavailable", so the page asks again instead of reading the
+take a second way; a kept entry that is no whole JPEG is drawn again.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
 import collections
+import hashlib
 import importlib
 import io
 import json
@@ -42,7 +48,26 @@ from tests.backend import test_media_feed_route as _feed_tests  # the module, so
 _SCHEMA = "studio.media-feed/1"
 _SCOPE = "film_owner:" + _PROJECT_ID
 _CLIP_ID = "studio:" + "1" * 8 + "-1111-1111-1111-" + "1" * 12
-_JPEG = b"\xff\xd8\xff\xe0poster-frame" + b"\0" * 200
+
+
+def _segment(marker: int, body: bytes) -> bytes:
+    return b"\xff" + bytes([marker]) + (len(body) + 2).to_bytes(2, "big") + body
+
+
+def _jpeg(payload: bytes) -> bytes:
+    """A small JPEG laid out as a real one (start, a comment holding ``payload``, a frame header, a scan, the end)."""
+    return (b"\xff\xd8" + _segment(0xE0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0") + _segment(0xFE, payload)
+            + _segment(0xC0, b"\x08\0\x01\0\x01\x01\x01\x11\0") + _segment(0xDA, b"\x01\x01\0\0\x3f\0")
+            + b"\x12\x34" * 8 + b"\xff\xd9")
+
+
+_JPEG = _jpeg(b"poster-frame")
+
+
+def _drawn_from(source, *_size) -> bytes:
+    """A marker frame: names what it was drawn from (a path, or the bytes handed over) by the sha256 of its bytes."""
+    data = source.read() if hasattr(source, "read") else Path(source).read_bytes()
+    return _jpeg(b"drawn from " + hashlib.sha256(data).hexdigest().encode("ascii"))
 
 
 def _png(width: int, height: int) -> bytes:
@@ -61,15 +86,20 @@ def _jpeg_size(data: bytes) -> tuple[str, tuple[int, int]]:
 
 
 class _Reader:
+    """The published picture's bytes and the artifact its ledger names now (as image_material_read derives it)."""
     material_root = None
 
     def __init__(self) -> None:
         self.pictures: dict[str, bytes] = {}
         self.reads: list[str] = []
+        self.store = None
+        self.artifact_sha256: dict[str, str] = {}
 
     def read_published_job(self, job_id: str):
         self.reads.append(job_id)
-        return self.pictures[job_id], {"mime_type": "image/png"}
+        recorded = (self.store.get_job(job_id).get("artifact") or {}).get("artifact_sha256") if self.store else None
+        return self.pictures[job_id], {"mime_type": "image/png",
+                                       "artifact_sha256": self.artifact_sha256.get(job_id, recorded)}
 
 
 class _Ledger:
@@ -107,6 +137,7 @@ class MediaFeedThumbTests(unittest.TestCase):
         self.addCleanup(self.stores.images.close)
         self.addCleanup(self.stores.videos.close)
         self.reader = _Reader()
+        self.reader.store = self.stores.images
         self.handoff = _feed_tests._Handoff(self.stores.images, {_OWNED_CONTEXT}, [], self.reader)
         for patch in (
             mock.patch.object(self.api, "_IMAGE_FILM_ROOT", _Root(self.handoff)),
@@ -247,7 +278,7 @@ class MediaFeedThumbTests(unittest.TestCase):
                 mock.patch.object(self.api, "THUMB_REQUEST_WAIT_SECONDS", 0.2):
             busy = cache.submit(self.api._thumb_cache_module.content_key("sha256:" + "0" * 64, "picture:320"),
                                 lambda: release.wait(10) and _JPEG)
-            gave_up = self.thumb(_CLIP_ID)  # its preview is still queued behind the busy one
+            gave_up = self.thumb(_CLIP_ID)  # its preview is still queued behind the busy one: pending
             release.set()
             busy.result(10)
             deadline = time.monotonic() + 10
@@ -255,7 +286,7 @@ class MediaFeedThumbTests(unittest.TestCase):
                 time.sleep(0.05)
             kept = len(list((self.root / "thumbs").rglob("*.jpg")))
             later = self.thumb(_CLIP_ID)
-        self.assertEqual((gave_up.status_code, gave_up.json()["error"]["code"]), (409, "thumb_unavailable"))
+        self.assertEqual((gave_up.status_code, gave_up.json()["error"]["code"]), (202, "thumb_pending"))
         self.assertEqual(kept, 2, "the clip's preview was made and kept after its request had given up, unasked")
         self.assertEqual(later.status_code, 200, later.text)
         self.assertEqual(len(calls), 1, "the frame was drawn once, after the request had given up")
@@ -291,6 +322,174 @@ class MediaFeedThumbTests(unittest.TestCase):
             changed = self.thumb(_CLIP_ID)
         self.assertEqual((changed.status_code, changed.json()["error"]["code"]), (409, "thumb_unavailable"))
         self.assertEqual(frame.call_count, 1, "no frame of a file the resolver refuses")
+
+    # -- a preview is kept only for the content it was drawn from --------------------------------------------------
+
+    def held(self, workers: int = 1):
+        """A cache whose workers are all held by jobs of their own until the returned event is set."""
+        cache = self.api._thumb_cache_module.ThumbCache(lambda: self.root / "thumbs", workers=workers)
+        release, started = threading.Event(), threading.Semaphore(0)
+        blockers = [cache.submit(self.api._thumb_cache_module.content_key(f"sha256:{n:064x}", "picture:320"),
+                                 lambda: (started.release(), release.wait(10)) and _JPEG) for n in range(workers)]
+        for _ in range(workers):
+            self.assertTrue(started.acquire(timeout=10))
+        return cache, release, blockers
+
+    def kept_under(self, path: Path, variant: str = "clip-poster:320") -> bytes | None:
+        """What the folder holds under the key of the file now at ``path`` (read by a new process, as at a restart)."""
+        module = self.api._thumb_cache_module
+        module._FINGERPRINTS.clear()
+        key = module.content_key(module.fingerprint(path), variant)
+        entry = self.root / "thumbs" / key[:2] / f"{key}.jpg"
+        return entry.read_bytes() if entry.exists() else None
+
+    def ask_while(self, cache, during) -> httpx.Response:
+        """Ask for the clip's preview; once its job is queued, run ``during`` (the job's worker is still held)."""
+        answers: list = []
+        with mock.patch.object(cache, "submit", wraps=cache.submit) as submit:
+            asker = threading.Thread(target=lambda: answers.append(self.thumb(_CLIP_ID)))
+            asker.start()
+            deadline = time.monotonic() + 10
+            while not submit.call_count and time.monotonic() < deadline:
+                time.sleep(0.01)
+            during()
+            asker.join(30)
+        return answers[0]
+
+    def test_a_clip_swapped_while_its_preview_waited_leaves_nothing_under_its_key(self) -> None:
+        a_bytes = b"\0\0\0\x18ftypmp42" + b"A" * 5000
+        path, record = self.clip(a_bytes)
+        aside = path.with_name("aside.mp4")
+        cache, release, _blockers = self.held()
+
+        def swap_and_release() -> None:
+            os.replace(path, aside)
+            path.write_bytes(b"\0\0\0\x18ftypmp42" + b"B" * 6000)  # B at A's path while A's job waits
+            release.set()
+
+        with self.shoot(record), mock.patch.object(self.api, "_THUMB_CACHE", cache), \
+                mock.patch.object(self.api, "_video_poster_jpeg", side_effect=_drawn_from):
+            during = self.ask_while(cache, swap_and_release)
+        os.replace(aside, path)  # A is back
+        self.assertIsNone(self.kept_under(path), "nothing drawn from B is kept under A's key")
+
+        self.restart()  # a new process draws A from A ...
+        with self.shoot(record), mock.patch.object(self.api, "_video_poster_jpeg", side_effect=_drawn_from):
+            first = self.thumb(_CLIP_ID)
+        self.restart()  # ... and the next new process reads it from disk without drawing
+        with self.shoot(record), mock.patch.object(self.api, "_video_poster_jpeg", side_effect=AssertionError("drawn again")):
+            cold = self.thumb(_CLIP_ID)
+        expected = base64.b64encode(_drawn_from(io.BytesIO(a_bytes))).decode("ascii")
+        self.assertEqual((first.status_code, first.json().get("data_base64")), (200, expected), first.text)
+        self.assertEqual((cold.status_code, cold.json().get("data_base64")), (200, expected), cold.text)
+        self.assertEqual(self.kept_under(path), _drawn_from(io.BytesIO(a_bytes)))
+        self.assertEqual(during.status_code, 202, "the request that waited for A's job is asked again, not answered with B")
+        self.assertEqual(during.json()["error"]["code"], "thumb_pending")
+
+    def test_a_clip_moved_away_while_its_preview_waited_is_drawn_once_it_is_back(self) -> None:
+        a_bytes = b"\0\0\0\x18ftypmp42" + b"A" * 5000
+        path, record = self.clip(a_bytes)
+        aside = path.with_name("aside.mp4")
+        cache, release, _blockers = self.held()
+
+        def move_and_release() -> None:
+            os.replace(path, aside)
+            release.set()
+
+        with self.shoot(record), mock.patch.object(self.api, "_THUMB_CACHE", cache), \
+                mock.patch.object(self.api, "_video_poster_jpeg", side_effect=_drawn_from):
+            during = self.ask_while(cache, move_and_release)
+            os.replace(aside, path)
+            back = self.thumb(_CLIP_ID)  # same process: the move was no failure to remember
+        self.assertEqual(during.status_code, 202, during.text)
+        self.assertEqual((back.status_code, back.json().get("data_base64")),
+                         (200, base64.b64encode(_drawn_from(io.BytesIO(a_bytes))).decode("ascii")), back.text)
+
+    def test_a_clip_rewritten_while_it_is_drawn_leaves_nothing_under_its_key(self) -> None:
+        a_bytes = b"\0\0\0\x18ftypmp42" + b"A" * 5000
+        path, record = self.clip(a_bytes)
+        info = path.stat()
+
+        def rewrite_then_draw(source, width) -> bytes:
+            Path(source).write_bytes(b"\0\0\0\x18ftypmp42" + b"B" * 5000)  # rewritten in place during the drawing
+            return _drawn_from(source)
+
+        with self.shoot(record), mock.patch.object(self.api, "_video_poster_jpeg", side_effect=rewrite_then_draw):
+            during = self.thumb(_CLIP_ID)
+        path.write_bytes(a_bytes)
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))  # A back as it was
+        self.assertEqual(during.status_code, 202, during.text)
+        self.assertIsNone(self.kept_under(path), "B's frame is not kept under A's key")
+        self.restart()
+        with self.shoot(record), mock.patch.object(self.api, "_video_poster_jpeg", side_effect=_drawn_from):
+            after = self.thumb(_CLIP_ID)
+        self.assertEqual(after.json().get("data_base64"), base64.b64encode(_drawn_from(io.BytesIO(a_bytes))).decode("ascii"))
+
+    def test_a_remembered_clip_that_now_names_another_file_is_not_drawn_under_the_old_key(self) -> None:
+        path, record = self.clip(b"\0\0\0\x18ftypmp42" + b"A" * 5000)
+        other = path.with_name("moved.mp4")
+        other.write_bytes(b_bytes := b"\0\0\0\x18ftypmp42" + b"B" * 6000)
+        with self.shoot(record), mock.patch.object(self.api, "_video_poster_jpeg", side_effect=_drawn_from):
+            self.assertEqual(self.thumb(_CLIP_ID).status_code, 200)  # remembered: this take is that file
+            record.published_path = str(other)  # the take's receipt names another file now
+            changed = self.thumb(_CLIP_ID, size=256)  # a size not kept yet: a drawing
+            again = self.thumb(_CLIP_ID, size=256)
+        self.assertIsNone(self.kept_under(path, "clip-poster:256"), "the other file's frame is not kept under this one's key")
+        self.assertEqual(changed.status_code, 202, changed.text)
+        self.assertEqual(again.json().get("data_base64"), base64.b64encode(_drawn_from(io.BytesIO(b_bytes))).decode("ascii"))
+
+    def test_a_picture_read_from_another_file_than_its_key_names_is_not_kept(self) -> None:
+        job = self.published("op-swap", "a picture read again", digest="c")
+        job_id = job["image_producer_job_id"]
+        self.reader.pictures[job_id] = _png(400, 300)
+        self.assertEqual(self.thumb(job_id).status_code, 200)  # remembered: its ledger recorded "c" * 64
+        self.reader.artifact_sha256[job_id] = "d" * 64  # the read now answers another published file
+        self.reader.pictures[job_id] = _png(400, 300)
+        changed = self.thumb(job_id, size=256)
+        key = self.api._thumb_cache_module.content_key("sha256:" + "c" * 64, "picture:256")
+        self.assertFalse((self.root / "thumbs" / key[:2] / f"{key}.jpg").exists())
+        self.assertEqual((changed.status_code, changed.json()["error"]["code"]), (202, "thumb_pending"))
+
+    # -- pending is not a failure; an incomplete entry is a miss ---------------------------------------------------
+
+    def test_a_preview_waiting_for_a_worker_answers_pending_and_is_drawn_once(self) -> None:
+        _path, record = self.clip()
+        cache, release, blockers = self.held(workers=4)
+        frames: list = []
+        with self.shoot(record), mock.patch.object(self.api, "_THUMB_CACHE", cache), \
+                mock.patch.object(self.api, "_video_poster_jpeg", side_effect=lambda source, width: frames.append(source) or _JPEG), \
+                mock.patch.object(self.api, "THUMB_REQUEST_WAIT_SECONDS", 0.2):
+            waiting = self.thumb(_CLIP_ID)
+            again = self.thumb(_CLIP_ID)  # asked again while the job still waits: the same job, still pending
+            release.set()
+            for blocker in blockers:
+                blocker.result(10)
+            deadline = time.monotonic() + 10
+            done = self.thumb(_CLIP_ID)
+            while done.status_code == 202 and time.monotonic() < deadline:
+                time.sleep(0.05)
+                done = self.thumb(_CLIP_ID)
+        for answer in (waiting, again):
+            self.assertEqual((answer.status_code, answer.json()["error"]["code"]), (202, "thumb_pending"), answer.text)
+            self.assertIs(answer.json()["error"]["retryable"], True)
+        self.assertEqual(done.status_code, 200, done.text)
+        self.assertEqual(len(frames), 1, "one drawing for the job, however often it was asked for")
+
+    def test_a_kept_preview_cut_to_its_first_two_bytes_is_drawn_again(self) -> None:
+        _path, record = self.clip()
+        with self.shoot(record), mock.patch.object(self.api, "_video_poster_jpeg", return_value=_JPEG) as frame:
+            self.assertEqual(self.thumb(_CLIP_ID).status_code, 200)
+            [entry] = list((self.root / "thumbs").rglob("*.jpg"))
+            entry.write_bytes(b"\xff\xd8")
+            self.restart()
+            redrawn = self.thumb(_CLIP_ID)
+            self.restart()
+            kept = self.thumb(_CLIP_ID)
+        expected = base64.b64encode(_JPEG).decode("ascii")
+        self.assertEqual((redrawn.status_code, redrawn.json().get("data_base64")), (200, expected), redrawn.text)
+        self.assertEqual((kept.status_code, kept.json().get("data_base64")), (200, expected), kept.text)
+        self.assertEqual(frame.call_count, 2, "drawn again once, then read from disk")
+        self.assertEqual(entry.read_bytes(), _JPEG)
 
     # -- one ledger read per scope; the feed starts nothing -------------------------------------------------------
 
@@ -389,6 +588,52 @@ class FolderThumbTests(unittest.TestCase):
         kept = list((Path(self.tmp.name) / "thumbs").rglob("*.jpg"))
         self.assertEqual(len(kept), 1)
         self.assertFalse(old.exists(), "the old unbounded poster folder is emptied")
+
+    def test_a_folder_clip_rewritten_while_it_is_drawn_is_not_kept_under_its_old_key(self) -> None:
+        clip = self.folder / "pan.mp4"
+        clip.write_bytes(a_bytes := b"\0\0\0\x18ftypmp42" + b"A" * 3000)
+        info = clip.stat()
+        rewritten: list = []
+
+        def render(path, size, target) -> bytes:
+            if not rewritten:  # once: the file is rewritten in place while it is drawn
+                rewritten.append(True)
+                Path(path).write_bytes(b"\0\0\0\x18ftypmp42" + b"B" * 3000)
+            body = _drawn_from(path)
+            Path(target).write_bytes(body)
+            return body
+
+        with mock.patch.object(self.api, "_THUMB_OLD_POSTERS", {"cleared": True}), \
+                mock.patch.object(self.api, "_media_poster_render", side_effect=render):
+            status, _body = self.thumb(clip, size=160)
+            clip.write_bytes(a_bytes)
+            os.utime(clip, ns=(info.st_atime_ns, info.st_mtime_ns))  # A back as it was
+            self.restart()
+            again_status, again = self.thumb(clip, size=160)
+        self.assertEqual((status, again_status), (200, 200))
+        self.assertEqual(again["data_url"], "data:image/jpeg;base64," + base64.b64encode(_drawn_from(io.BytesIO(a_bytes))).decode("ascii"))
+
+    def test_a_folder_picture_rewritten_while_it_is_drawn_is_kept_under_the_key_of_what_was_drawn(self) -> None:
+        picture = self.folder / "still.png"
+        picture.write_bytes(a_bytes := _png(300, 200))
+        info = picture.stat()
+        rewritten: list = []
+
+        def render(source, size) -> bytes:
+            if not rewritten:
+                rewritten.append(True)
+                picture.write_bytes(_png(300, 200))  # rewritten in place while it is drawn
+            return _drawn_from(source)
+
+        with mock.patch.object(self.api, "_render_thumbnail_uncached", side_effect=render):
+            status, _body = self.thumb(picture)
+        picture.write_bytes(a_bytes)
+        os.utime(picture, ns=(info.st_atime_ns, info.st_mtime_ns))  # A back as it was
+        self.restart()
+        with mock.patch.object(self.api, "_render_thumbnail_uncached", side_effect=_drawn_from):
+            again_status, again = self.thumb(picture)
+        self.assertEqual((status, again_status), (200, 200))
+        self.assertEqual(again["data_url"], "data:image/jpeg;base64," + base64.b64encode(_drawn_from(io.BytesIO(a_bytes))).decode("ascii"))
 
 
 if __name__ == "__main__":

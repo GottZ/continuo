@@ -71672,22 +71672,60 @@ function MediaFilmAdd({ ownerScope, item }) {
 var TAKE_THUMB_ROUTE = "/media/feed/thumb";
 var TAKE_THUMB_PX = 320;
 var MISSING_ROUTE = /"detail"\s*:\s*"Not Found"|Invalid JSON/;
+var THUMB_PENDING = /"code"\s*:\s*"thumb_pending"|\btimed out after\b/i;
+var THUMB_PENDING_MAX_MS = 15 * 6e4;
+var ASK_AGAIN_MS = { min: 50, standard: 500, max: 5e3 };
 var MISSING_PAUSE_MS = 5 * 6e4;
 var missingUntil = 0;
-async function takeThumb(call3, ownerScope, itemId, size = TAKE_THUMB_PX) {
+var unwanted = (signal) => Boolean(signal && signal.aborted);
+function pauseOrStop(ms, signal) {
+  if (unwanted(signal)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      if (signal && typeof signal.removeEventListener === "function") signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    if (signal && typeof signal.addEventListener === "function") signal.addEventListener("abort", done, { once: true });
+  });
+}
+var askAgainIn = (value) => Number.isFinite(value) ? Math.min(ASK_AGAIN_MS.max, Math.max(ASK_AGAIN_MS.min, value)) : ASK_AGAIN_MS.standard;
+async function takeThumb(call3, ownerScope, itemId, size = TAKE_THUMB_PX, signal = null) {
   if (Date.now() < missingUntil || typeof call3 !== "function" || typeof ownerScope !== "string" || typeof itemId !== "string" || !ownerScope || !itemId) return "";
-  try {
-    const payload = await call3(TAKE_THUMB_ROUTE, {
-      method: "POST",
-      body: { schema: "studio.media-feed/1", kind: "media_feed_thumb", owner_scope: ownerScope, item_id: itemId, size },
-      timeoutMs: 6e4
-    });
-    if (!payload || payload.error || typeof payload.data_base64 !== "string" || !payload.data_base64) return "";
-    return `data:${payload.mime_type || "image/jpeg"};base64,${payload.data_base64}`;
-  } catch (error) {
-    if (MISSING_ROUTE.test(String(error && error.message || error))) missingUntil = Date.now() + MISSING_PAUSE_MS;
-    return "";
+  const until = Date.now() + THUMB_PENDING_MAX_MS;
+  for (; ; ) {
+    if (unwanted(signal)) return null;
+    let wait = null;
+    try {
+      const payload = await call3(TAKE_THUMB_ROUTE, {
+        method: "POST",
+        body: { schema: "studio.media-feed/1", kind: "media_feed_thumb", owner_scope: ownerScope, item_id: itemId, size },
+        timeoutMs: 6e4
+      });
+      if (payload && !payload.error && typeof payload.data_base64 === "string" && payload.data_base64) {
+        return `data:${payload.mime_type || "image/jpeg"};base64,${payload.data_base64}`;
+      }
+      if (!(payload && payload.error && payload.error.code === "thumb_pending")) return "";
+      wait = payload.retry_after_ms;
+    } catch (error) {
+      const text2 = String(error && error.message || error);
+      if (MISSING_ROUTE.test(text2)) {
+        missingUntil = Date.now() + MISSING_PAUSE_MS;
+        return "";
+      }
+      if (!THUMB_PENDING.test(text2)) return "";
+    }
+    if (Date.now() >= until) return null;
+    await pauseOrStop(askAgainIn(wait), signal);
   }
+}
+async function takeThumbOr(call3, ownerScope, itemId, size, read2, signal = null) {
+  const kept = await takeThumb(call3, ownerScope, itemId, size, signal);
+  if (kept) return kept;
+  if (unwanted(signal)) throw new Error("The thumbnail is no longer wanted.");
+  if (kept === null) throw new Error("The preview is still being made.");
+  return read2();
 }
 
 // desktop/film-suite/src/media/feed/normalize-media-item.js
@@ -72796,9 +72834,9 @@ function useMediaFeed(ownerScope, { visible = true } = {}) {
 }
 var mediaThumbQuery = (ownerScope, item) => ({
   queryKey: [ID, "film-suite", "thumb", ownerScope, item.id],
-  queryFn: async () => {
-    const kept = await takeThumb(rest, ownerScope, item.id, FILM_SUITE_THUMB_PX);
-    if (kept) return kept;
+  // The backend's kept preview first (a few KB); without one, the take's own read below as before. A tile that goes
+  // away aborts the signal: a pending preview is not asked for again and the take's own read does not start.
+  queryFn: ({ signal } = {}) => takeThumbOr(rest, ownerScope, item.id, FILM_SUITE_THUMB_PX, async () => {
     if (item.kind === "video") {
       const payload2 = await rest("/media/feed/poster", {
         method: "POST",
@@ -72815,7 +72853,7 @@ var mediaThumbQuery = (ownerScope, item) => ({
     });
     if (!payload || payload.error || typeof payload.data_base64 !== "string") throw new Error("unavailable");
     return shrinkPicture(`data:${payload.mime_type || "image/png"};base64,${payload.data_base64}`, FILM_SUITE_THUMB_PX);
-  },
+  }, signal),
   staleTime: Infinity,
   retry: 1,
   enabled: Boolean(rest)
@@ -89544,13 +89582,21 @@ function useImageState(ctx) {
   }, [ownerScope]);
   useEffect(() => {
     let cancelled = false;
+    const moved = typeof AbortController === "function" ? new AbortController() : null;
     const missing = keptRows.filter((row2) => !thumbs2[row2.jobId]).slice(0, KEPT_THUMB_LIMIT);
     if (!missing.length) return void 0;
     (async () => {
       for (const row2 of missing) {
         if (cancelled) return;
         try {
-          const small = await takeThumb(rest, ownerScope, row2.jobId) || await shrinkPicture((await fetchPicture(row2.jobId)).src, KEPT_THUMB_PX);
+          const small = await takeThumbOr(
+            rest,
+            ownerScope,
+            row2.jobId,
+            TAKE_THUMB_PX,
+            async () => shrinkPicture((await fetchPicture(row2.jobId)).src, KEPT_THUMB_PX),
+            moved && moved.signal
+          );
           if (!cancelled) setThumbs((current2) => ({ ...current2, [row2.jobId]: small }));
         } catch {
           if (!cancelled) setThumbs((current2) => ({ ...current2, [row2.jobId]: "missing" }));
@@ -89559,6 +89605,7 @@ function useImageState(ctx) {
     })();
     return () => {
       cancelled = true;
+      if (moved) moved.abort();
     };
   }, [keptRows, thumbs2, fetchPicture]);
   const openKept = useCallback(async (row2) => {
@@ -108036,23 +108083,32 @@ function folderStillRead(ref) {
     return url;
   };
 }
-function posterRead(ownerScope, w) {
+function posterRead(ownerScope, w, signal) {
   if (w.path) return () => mediaThumbSrc(w.path).then((url) => {
     if (!url) throw new Error("unavailable");
     return url;
   });
   if (w.kind === "image" && w.media && FILE_REF.test(w.ref)) return folderStillRead(w.ref);
   const query = mediaThumbQuery(ownerScope, { id: w.ref, kind: w.kind, label: "" });
-  return () => query.queryFn();
+  return () => query.queryFn({ signal });
 }
 function useTimelinePosters(ownerScope, clips) {
   const [version, setVersion] = useState(0);
   const busy2 = useRef(/* @__PURE__ */ new Set());
+  const readsStop = useRef(null);
+  useEffect(() => {
+    const readsGone = typeof AbortController === "function" ? new AbortController() : null;
+    readsStop.current = readsGone;
+    return () => {
+      if (readsGone) readsGone.abort();
+    };
+  }, [ownerScope]);
   const wanted = clips.filter((c) => c && c.ref && !c.offline).map((c) => ({ ref: c.ref, kind: c.still ? "image" : "video", media: c.kind === "media", path: folderPath(c) }));
   const keyList = [...new Set(wanted.map((w) => w.ref))].join("|");
   useEffect(() => {
     if (!ownerScope) return void 0;
     let live2 = true;
+    const signal = readsStop.current ? readsStop.current.signal : null;
     const queue = [...new Map(wanted.map((w) => [w.ref, w])).values()].filter((w) => !cache.has(ownerScope + "|" + w.ref));
     let active = 0;
     const pump2 = () => {
@@ -108062,15 +108118,13 @@ function useTimelinePosters(ownerScope, clips) {
         if (busy2.current.has(key) || cache.has(key)) continue;
         busy2.current.add(key);
         active += 1;
-        Promise.resolve().then(posterRead(ownerScope, w)).then(decodeAndKeep(key), () => {
-          remember2(key, { failed: true });
+        Promise.resolve().then(posterRead(ownerScope, w, signal)).then(decodeAndKeep(key), () => {
+          if (!(signal && signal.aborted)) remember2(key, { failed: true });
         }).finally(() => {
           busy2.current.delete(key);
           active -= 1;
-          if (live2) {
-            setVersion((v) => v + 1);
-            pump2();
-          }
+          setVersion((v) => v + 1);
+          if (live2) pump2();
         });
       }
     };
