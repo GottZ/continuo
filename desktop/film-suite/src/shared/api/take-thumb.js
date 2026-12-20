@@ -13,7 +13,10 @@ const TAKE_THUMB_PX = 320
 const MISSING_ROUTE = /"detail"\s*:\s*"Not Found"|Invalid JSON/
 // "Still being made", also when a host hands the answer over as a thrown error. A host timeout says nothing more about
 // the job: it may still be queued, so it is asked again like "pending" (the route itself answers within seconds).
-const THUMB_PENDING = /"code"\s*:\s*"thumb_pending"|\btimed out after\b/i
+// Hermes Desktop words its deadline "Timed out connecting to Hermes backend after 60000ms" (also behind the IPC
+// bridge's "Error invoking remote method ..." prefix), the Webapp "Request timed out after 60000ms: <path>". A lost
+// or refused connection is no deadline: the take's own read, as before.
+const THUMB_PENDING = /"code"\s*:\s*"thumb_pending"|\btimed out (?:connecting to hermes backend )?after\b/i
 // A guard against a backend that never finishes, not a wait limit: a job always ends (each drawing has its own time
 // limit) and a long backlog drains, so a tile asks as long as it is shown. Past this it shows the item as unavailable,
 // still without a second read of the take.

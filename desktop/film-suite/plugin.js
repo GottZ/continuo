@@ -71672,7 +71672,7 @@ function MediaFilmAdd({ ownerScope, item }) {
 var TAKE_THUMB_ROUTE = "/media/feed/thumb";
 var TAKE_THUMB_PX = 320;
 var MISSING_ROUTE = /"detail"\s*:\s*"Not Found"|Invalid JSON/;
-var THUMB_PENDING = /"code"\s*:\s*"thumb_pending"|\btimed out after\b/i;
+var THUMB_PENDING = /"code"\s*:\s*"thumb_pending"|\btimed out (?:connecting to hermes backend )?after\b/i;
 var THUMB_PENDING_MAX_MS = 15 * 6e4;
 var ASK_AGAIN_MS = { min: 50, standard: 500, max: 5e3 };
 var MISSING_PAUSE_MS = 5 * 6e4;
