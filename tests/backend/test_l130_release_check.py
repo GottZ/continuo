@@ -192,6 +192,8 @@ from pathlib import Path
 name = Path(sys.argv[1]).name
 answers = {
     "clean": ["from x", "jobs 7 bad 0"],
+    "empty": ["jobs 0 bad 0"],
+    "fewer": ["jobs 6 bad 0"],
     "duplicate": ["BAD plugin a error", "BAD plugin a error", "jobs 7 bad 2"],
     "anonymous": ["BAD plugin ? error", "jobs 7 bad 1"],
     "missing": ["jobs 7 bad 1"],
@@ -203,6 +205,18 @@ answers = {
 }
 print("\\n".join(answers[name]))
 """
+
+
+def test_empty_or_mismatched_ledgers_cannot_pass(rc, tmp_path):
+    probe = tmp_path / "probe.py"
+    probe.write_text(FAKE_PROBE, encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+    run = rc.LedgerProbe(probe=probe, home=home, python=Path(sys.executable), cwd=tmp_path)
+    results = [rc.check_ledger_source(run, tmp_path / "empty")]
+    for candidate, public in (("empty", "empty"), ("fewer", "clean"), ("clean", "fewer")):
+        results.append(rc.check_ledger_package(run, tmp_path / candidate, tmp_path / public))
+    assert all(result.state == "FAIL" for result in results), results
 
 
 def test_the_ledger_probe_answer_decides(rc, tmp_path):

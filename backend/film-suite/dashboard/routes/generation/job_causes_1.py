@@ -89,6 +89,13 @@ def _job_refusal_note(request: Any, result: Any) -> None:
     try:
         if not isinstance(result, dict) or "error" not in result or result.get("details") is not None:
             return
+        # Even finding the causes file opens the ledger. A blocked local destination or a rejected
+        # H3 count/seed (still the batch envelope, not a take) precedes any job.
+        if getattr(request, "provider_id", None) == VIDEO_LINE_CONNECTION and (
+            result.get("reason_code") == "project_rebase_pending"
+            or (result.get("reason_code") == "invalid_request" and _h3k_fans_out(request))
+        ):
+            return
         # Lane w11-fixb item 3: the reason alone (reason_text) when /submit sent one.
         text = _job_cause_text(result.get("reason_text")) or _job_cause_text(result.get("error"))
         if not text:

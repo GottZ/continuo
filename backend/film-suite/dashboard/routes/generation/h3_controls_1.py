@@ -132,7 +132,17 @@ _H3K_PENDING: "collections.OrderedDict[str, SubmitRequest]" = collections.Ordere
 _H3K_PENDING_MAX = 64
 
 
-async def _h3k_submit_batch(request: SubmitRequest) -> dict[str, Any]:
+def _h3k_make_take(request: SubmitRequest, index: int, take_seed: int, crid: str) -> SubmitRequest:
+    if request.args["count"] == 1:
+        return request.model_copy(update={"args": {k: v for k, v in request.args.items() if k != "count"}})
+    return request.model_copy(update={
+        "args": {**request.args, "seed": take_seed, "take_index": index},
+        "client_request_id": crid,
+        "requested_basename": _h3k_take_basename(request.requested_basename, index),
+    })
+
+
+async def _h3k_submit_batch(request: SubmitRequest, *, advancing: bool = False, apply_defaults=None) -> dict[str, Any]:
     """Generate x N: one request, N takes (seed + i), each its own durable request.
 
     Take i is submitted as ``client_request_id:take-i`` (take 0 keeps the id) with ``take_index``.
@@ -141,6 +151,16 @@ async def _h3k_submit_batch(request: SubmitRequest) -> dict[str, Any]:
     A retry replays every submitted take's receipt and never makes a take twice.  Count 1 is
     exactly a request without ``count``.
     """
+    prepared = _VQ_H3_BATCH.get()
+    if not advancing and prepared is not None and prepared[0] is request:
+        _, first_take, owner = prepared
+        token = _VQ_H3_BATCH.set(None)  # a waiting runner must not inherit the preflight
+        try:
+            result = await _vq_submit_checked(first_take, first_take)
+            return await _h3k_finish_batch(request, result, owner)
+        finally:
+            _VQ_H3_BATCH.reset(token)
+
     try:
         count = request.args["count"]
         if isinstance(count, bool) or type(count) is not int or not _h3k_module.COUNT_MIN <= count <= _h3k_module.COUNT_MAX:
@@ -148,14 +168,46 @@ async def _h3k_submit_batch(request: SubmitRequest) -> dict[str, Any]:
         seed = request.args.get("seed")
         if isinstance(seed, bool) or type(seed) is not int:
             raise _h3k_module.H3ControlError("seed must be a whole number")
+        if not 0 <= seed < _h3k_module.SEED_MODULUS:
+            raise _h3k_module.H3ControlError(f"seed must be a whole number from 0 to {_h3k_module.SEED_MODULUS - 1}")
     except _h3k_module.H3ControlError as exc:
         return {"error": str(exc), "reason_code": "invalid_request"}
+
+    batch = _h3k_module.batch_id(request.client_request_id or "") if count > 1 else None
+    owner = request if advancing else _H3K_PENDING.get(batch)
+
+    first_take = _h3k_make_take(request, 0, seed, request.client_request_id or "")
+    refusal = None
+    if apply_defaults is not None:
+        # Capture the pending owner above, before either preflight or lookup yields. Never
+        # carry a resolved destination into admission: the line checks it again at start.
+        _, refusal = await asyncio.to_thread(_vq_validated, first_take, identity=False)
+        if refusal is None:
+            first_take = await apply_defaults(first_take)
+            added = {key: first_take.args[key] for key in _SUBMIT_SAMPLING_KEYS
+                     if key in first_take.args and key not in request.args}
+            if added:
+                request = request.model_copy(update={"args": {**request.args, **added}})
+
+    if apply_defaults is None or refusal is not None:
+        result = refusal if refusal is not None else await _v4_submit_route(first_take)
+        return await _h3k_finish_batch(request, result, owner, advancing=advancing)
+    # Resume only this exact envelope inside the normal managed submit window.
+    token = _VQ_H3_BATCH.set((request, first_take, owner))
+    try:
+        return await _v4_submit_route_before_line(request)
+    finally:
+        _VQ_H3_BATCH.reset(token)
+
+
+async def _h3k_finish_batch(request: SubmitRequest, first_result: dict[str, Any], owner: SubmitRequest | None,
+                            *, advancing: bool = False) -> dict[str, Any]:
+    count, seed = request.args["count"], request.args["seed"]
     if count == 1:
-        args = {k: v for k, v in request.args.items() if k != "count"}
-        return await _v4_submit_route(request.model_copy(update={"args": args}))
+        return first_result
     batch = _h3k_module.batch_id(request.client_request_id or "")
+    refused = False
     takes: list[dict[str, Any]] = []
-    first: dict[str, Any] | None = None
     waiting = False
     for index in range(count):
         take_seed = _h3k_module.take_seed(seed, index)
@@ -165,30 +217,28 @@ async def _h3k_submit_batch(request: SubmitRequest) -> dict[str, Any]:
             waiting = True
             takes.append({"index": index, "seed": take_seed, "id": None, "status": "waiting"})
             continue
-        take = request.model_copy(update={
-            "args": {**request.args, "seed": take_seed, "take_index": index},
-            "client_request_id": crid,
-            "requested_basename": _h3k_take_basename(request.requested_basename, index),
-        })
-        result = await _v4_submit_route(take)
+        result = first_result
+        if index:
+            result = await _v4_submit_route(_h3k_make_take(request, index, take_seed, crid))
         details = result.get("details") if isinstance(result, dict) else None
         takes.append({"index": index, "seed": take_seed, "id": (details or {}).get("id"),
                       "status": (details or {}).get("status"), "reason_code": result.get("reason_code") if isinstance(result, dict) else None,
                       **({"error": result["error"]} if isinstance(result, dict) and result.get("error") else {})})
-        if first is None:
-            first = result
         if details is None:
+            refused = True
             break  # a refused take stops the batch: the next ones would be refused for the same reason
         _announce_shoot_job(result, submitted=True)
-    if waiting:
+    unchanged = _H3K_PENDING.get(batch) is owner
+    if waiting and unchanged:
         _H3K_PENDING[batch] = request
         _H3K_PENDING.move_to_end(batch)
         while len(_H3K_PENDING) > _H3K_PENDING_MAX:
             _H3K_PENDING.popitem(last=False)
         _h3k_start_runner(batch)  # the backend advances the batch itself; no page poll needed
-    else:
+    # Only an automatic replay may retire its waiting batch on a refusal at any index.
+    elif unchanged and not waiting and (not refused or advancing):
         _H3K_PENDING.pop(batch, None)
-    answer = dict(first or {})
+    answer = dict(first_result or {})
     answer["batch"] = {"id": batch, "count": count, "seed": "seed + index", "takes": takes}
     return answer
 
@@ -222,7 +272,7 @@ async def _h3k_advance_after(result: Any) -> None:
     if request is None:
         return
     try:
-        await _h3k_submit_batch(request)
+        await _h3k_submit_batch(request, advancing=True)
     except Exception:  # noqa: BLE001 - a poll never fails because the next take could not start
         pass
 
@@ -264,6 +314,7 @@ async def _h3k_run_batch(batch: str) -> None:
     try:
         while request is not None and time.monotonic() - started < _H3K_RUNNER_MAX_SECONDS:
             await asyncio.sleep(_H3K_RUNNER_POLL_SECONDS)
+            request = _H3K_PENDING.get(batch, request)
             row = await asyncio.to_thread(_h3k_active_take, request)
             if batch not in _H3K_PENDING:  # every take is submitted: follow the last one until it is published
                 if row is None or _normalized_state(row.state) in _H3K_ENDED:
@@ -274,7 +325,7 @@ async def _h3k_run_batch(batch: str) -> None:
                     fields["expected_project_id"] = row.project_id
                 await poll(PollRequest(**fields))  # the page's poll: publishes the take, then advances the batch
             else:
-                await _h3k_submit_batch(request)
+                await _h3k_submit_batch(request, advancing=True)
     except asyncio.CancelledError:
         raise
     except Exception:  # noqa: BLE001 - a broken runner leaves the batch to the page's poll and a retry

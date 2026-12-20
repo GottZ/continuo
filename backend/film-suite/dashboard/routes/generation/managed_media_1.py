@@ -2,6 +2,10 @@ from __future__ import annotations
 
 
 def _v4_destination(request: SubmitRequest) -> tuple[Path, str, str | None]:
+    return _v4_resolve_destination(request, preview=False)
+
+
+def _v4_resolve_destination(request: SubmitRequest, *, preview: bool) -> tuple[Path, str, str | None]:
     """Validate and normalize the sole V4 destination form before admission."""
     save_to = "" if request.save_to is None else request.save_to
     basename = "" if request.requested_basename is None else request.requested_basename
@@ -19,7 +23,10 @@ def _v4_destination(request: SubmitRequest) -> tuple[Path, str, str | None]:
             folder = _project_output_dir(project_directory, project_id, create=True)
             if basename and (not basename.lower().endswith(".mp4") or "/" in basename or "\\" in basename):
                 raise ValueError("requested basename is invalid")  # owner after p6: a typed name stays an MP4 name (no silent .mp4 append)
-            name = _project_result_name(project_directory, folder, manifest.get("name"), "video", ".mp4", typed=basename or None)  # p6-name
+            if preview and not basename:
+                name = _naming.preview(project_directory, folder, manifest.get("name") or "Project", "video", suffix=".mp4")
+            else:
+                name = _project_result_name(project_directory, folder, manifest.get("name"), "video", ".mp4", typed=basename or None)
             if "/" in name or "\\" in name or not name.lower().endswith(".mp4") or len(name) > 255:
                 raise ValueError("requested basename is invalid")
             return Path(folder).absolute(), name, project_id

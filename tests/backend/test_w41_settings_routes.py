@@ -154,10 +154,19 @@ def test_an_invalid_address_is_refused_and_nothing_is_written(api, home, bad):
     assert not (home / "config.yaml").exists() or "comfy_url" not in (home / "config.yaml").read_text(encoding="utf-8")
 
 
-def test_the_page_may_save_another_host(api, home):
+def test_the_page_may_save_another_host(api, home, monkeypatch):
+    probes = []
+
+    def offline(url, *, timeout):
+        probes.append(url)
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(api._comfy_endpoint_module._opener, "open", offline)
     status, data = _page(api, "PUT", "/settings", {"comfy_url": "http://10.0.0.5:8188"})
     assert status == 200 and _saved(home) == "http://10.0.0.5:8188"
     assert data["settings"]["comfy_url"]["source"] == "setting"
+    assert probes == ["http://10.0.0.5:8188/system_stats"]
+    assert data["settings"]["comfy_url"]["reachable"] is False
 
 
 def test_the_agent_sets_this_machine_and_clears(api, home, engine):

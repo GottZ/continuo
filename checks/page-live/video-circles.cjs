@@ -4,6 +4,7 @@
 //    buttons out in whole rows that share ONE right edge (within 0.5 px, the group's content edge), no button
 //    label is cut unless its tooltip holds the whole text; Measure sync ends on the same right edge. Measured at the
 //    panel's default width (320) and its narrowest (220), dark and light. Picture take-actions-<tag>.png (2x).
+//    Section heads (collapsible .fim-blk-h, titled .fw-sec-h) are no action group; they share one right edge instead (1c).
 //  2 (W39_VIDEO_ITEMS=2): the player's transport speaks Cut's language: 36 px bar, Cut's order and glyphs (stepb/stepf
 //    for start/end, chevrons for one frame, as Cut), ghost FwButtons 28 px, Play the largest, Loop in the house pressed
 //    look, the time Cut's 14 px 600 tabular and stronger than the total, the total the take's LENGTH (its frame count).
@@ -66,7 +67,7 @@ module.exports = PL => async () => {
     if (!panel) return { missing: true }
     const vis = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'
     const kids = e => [...e.children].flatMap(c => getComputedStyle(c).display === 'contents' ? kids(c) : [c]).filter(c => c.tagName !== 'STYLE' && vis(c))
-    const textBtn = b => b.tagName === 'BUTTON' && vis(b) && b.textContent.trim().length > 1 && !b.closest('.fw-seg,.fw-dtabs,.fw-tabs,.fsh-stars,[role=tablist],.fw-sec-h,.fw-hist,.fw-menu')
+    const textBtn = b => b.tagName === 'BUTTON' && vis(b) && b.textContent.trim().length > 1 && !b.closest('.fw-seg,.fw-dtabs,.fw-tabs,.fsh-stars,[role=tablist],.fw-sec-h,.fim-blk-h,.fw-hist,.fw-menu')
     const ownBtn = c => textBtn(c) ? c : ([...c.querySelectorAll('button')].filter(textBtn).length === 1 && c.getBoundingClientRect().height <= 40 ? [...c.querySelectorAll('button')].find(textBtn) : null)
     const out = []
     for (const e of panel.querySelectorAll('*')) {
@@ -85,7 +86,11 @@ module.exports = PL => async () => {
     }
     const sync = document.querySelector(s + '[data-testid="fsh-take-sync-measure"]'), acts = document.querySelector(s + '[data-testid="fsh-take-actions"]')
     const syncRight = sync && acts && vis(sync) ? Math.round((sync.getBoundingClientRect().right - (acts.getBoundingClientRect().right - parseFloat(getComputedStyle(acts).paddingRight))) * 10) / 10 : null
-    return { groups: out, syncRight }
+    // Section heads are not an action group: the collapsible ones (.fim-blk-h) and the titled ones (.fw-sec-h) of the
+    // Shot body instead share one right edge with each other (±0.5 px).
+    const body = panel.querySelector('[data-testid="fsh-body"]')
+    const heads = body ? [...body.querySelectorAll('.fim-blk-h,.fw-sec-h')].filter(vis).map(h => ({ t: h.textContent.trim().slice(0, 24), right: Math.round(h.getBoundingClientRect().right * 10) / 10 })) : []
+    return { groups: out, syncRight, heads }
   }, SH)
 
   if (ITEMS.includes('1') || ITEMS.includes('2')) {
@@ -169,6 +174,8 @@ module.exports = PL => async () => {
     const syncBad = Object.entries(seen).filter(([, v]) => v.take.syncRight === null || Math.abs(v.take.syncRight) > 0.5).map(([k, v]) => [k, v.take.syncRight])
     const narrowOk = Object.entries(seen).every(([k, v]) => !k.startsWith('narrowest') || v.inspW <= 221)
     PL.step(!bad.length && takeGroups.every(n => n >= 2) && narrowOk, `W39Video 1a: every action group of the Video right panel (Take, Shot, History; panel 320 and 220 px, dark and light) ends every row on its content edge (±0.5 px) in equal columns (±0.5 px) and cuts no label without a whole-text tooltip ${JSON.stringify({ groups: all.length, takeGroups, narrowOk, bad: bad.slice(0, 6) })}`)
+    const headsBad = Object.entries(seen).filter(([, v]) => { const r = (v.shot.heads || []).map(h => h.right); return r.length < 2 || Math.max(...r) - Math.min(...r) > 0.5 }).map(([k, v]) => [k, v.shot.heads])
+    PL.step(!headsBad.length, `W39Video 1c: on the Shot tab every section head (collapsible and titled) ends on one right edge (±0.5 px) at both widths and themes ${JSON.stringify(headsBad.slice(0, 2))}`)
     PL.step(!syncBad.length, `W39Video 1b: Measure sync ends on the Take actions' right edge (±0.5 px) at both widths and themes ${JSON.stringify(syncBad)}`)
     await page.evaluate(() => { delete window.__storage['filmSuite.shoot.inspectorWidth'] })
   }

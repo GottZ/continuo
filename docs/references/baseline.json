@@ -1,6 +1,6 @@
 {
   "schema": "studio.source-baseline/1",
-  "captured_at": "2026-12-19",
+  "captured_at": "2026-12-20",
   "installed_plugin_id": "film-suite",
   "sources": {
     "desktop": {
@@ -41,7 +41,7 @@
     "plugin_manifest": {
       "repository_path": "backend/film-suite/plugin.yaml",
       "live_path_relative_to_hermes_home": "plugins/film-suite/plugin.yaml",
-      "sha256": "d9c9eaaab1f5d4d3b281395c831c33f24c1a6edc554f87d07489c559c30a8423"
+      "sha256": "814852791eb3bd2f6c28ac77ba0274473787891a75bca9b7d6b5507d59032d35"
     },
     "dashboard_manifest": {
       "repository_path": "backend/film-suite/dashboard/manifest.json",
@@ -741,20 +741,20 @@
         "generation/comfy_catalog_1.py": "4aaae895ad3c525581a77ac9875cf084f6c3a595549de3a32999cb6810e874c0",
         "generation/controls_1.py": "6164d1a60d622b4ec8bd8bfa26336c59d0e62d472894436cc9c2f433aa5e1c04",
         "generation/gmi_submit_1.py": "a1bdc1fb1e263b5387a2087fec18285f305f9481f92f8e2ff0137e33850e170b",
-        "generation/h3_controls_1.py": "5f5423ca9e49f50ef13b0a580fad0d923435e4aac3df704e9b640d002363dcda",
+        "generation/h3_controls_1.py": "4db62dc51f1b729a9481a20ed8b228d8a3138abc55ebfdca06bf3ac903abdb7b",
         "generation/h3_finish_1.py": "93bd4bbe5fe3346aa58285922db5b809433ea7e0f7062d3bcf44212eca49cef4",
         "generation/h3_lineage_1.py": "1577de66502fdb35144ec73aba43299bd6d649c4824db1f7334e8722ec2bc040",
         "generation/h3_sound_1.py": "1a599dd2d4c5fc112bf1e21d39fe43a48d7800e12d02e3550a521452e0a0bbd7",
         "generation/health_scope_1.py": "18cd8daa7e9f7041e3e7160bcaea2a6c6f5deb528d05ea84cb2d200af3e55068",
         "generation/job_authors_1.py": "757a00c8105a09042712f09d0dff744960195a1c2834c437a64c351eeeb08703",
-        "generation/job_causes_1.py": "a202ba5e2a8388894e1063203108984bdec3432e07a7cf78a02008b0d1e32dd5",
+        "generation/job_causes_1.py": "8208ec36d6958ac2d9f329f41fce6829f1b67c2fd10b935205e43b2f2516c74d",
         "generation/job_names_1.py": "9b04921c8501b576ee9e0037f438a5cdcbbbfa870e03c8e298b3eff00de1b350",
         "generation/jobs_1.py": "bfdb23ad4c6229135282a19c73868ff7124b4cf663cb5512181c76fffbc2a002",
         "generation/jobs_audio_1.py": "f5c33ceaf158b0eac82c2cb2148fab9cef934e9dd35c54cba033d9ec4ffe46a0",
         "generation/jobs_dismiss_1.py": "aa31b3b6fc0847d783fed5ed8a6fe2f48ab04f0b867644ee41071afef1344eca",
-        "generation/lifecycle_1.py": "fe0271aeacf5bf193fc86cea070fc7b006ceed7d879cebc9e81da4cd588102fb",
+        "generation/lifecycle_1.py": "55e749b3b7a3f5dd763f6f035956e629f0a653fee97f540492ad23f74aaabb34",
         "generation/lineage_1.py": "3bfb35a8f49b9f6277535e6675bf660bf3e86293fabede01c5d98ae4c165d2a9",
-        "generation/managed_media_1.py": "f1325881272a487ff4f28d99d23f921771e30177345144e3ac28ddbab067b27f",
+        "generation/managed_media_1.py": "dac0f2a8ac4a89f52efc5e6232c02386d4c6bb0e86e46498fdc2f1a1ce7090e3",
         "generation/managed_submit_1.py": "a6c80a463bcdde5e7e34d52b7decb014c39ca5bd8da49e2868ce7aab5768b696",
         "generation/model_catalog_1.py": "d003aa22e0fc65e31ad2ceccbb08674a16253ee3ee826f1f2342d574f6138efa",
         "generation/model_catalog_bootstrap_1.py": "2afd384a515df7ef4feba7d820d2d4842b5ef13ba71219e7809015826c863862",
@@ -767,7 +767,7 @@
         "generation/take_delete_1.py": "4c107cd31b7de1868f80d58d4e1d9ee82b9544313f8ec45ee489b5739c4ca048",
         "generation/take_length_1.py": "4907f0175f412b6ed6c578018e603cc1a267f94acb51940c22c6aea387ca7c52",
         "generation/take_owners_1.py": "248d1e8fa9567e44ff8ec2f8a3c5715be32522ed7e94322ee584b34bacd44feb",
-        "generation/video_line_1.py": "a4fb7b98410ca199d52141eb31be899547c2ceb8888d4b2a69d211680cbd19f3",
+        "generation/video_line_1.py": "c5438718796c1e37a09ba8df4c79737148a05364a8885bd36de8ab2faa70f3f6",
         "generation/video_line_engine_1.py": "204fe4ac2cf19a2e4287e9550daef51a0da25672820a2ff747f9567348049df6",
         "generation/video_line_order_1.py": "3d9424848e5ae91c890f2142975bc2433d9b2d81f09b8c1ba25fa7026ad0d7aa",
         "generation/video_line_settle_1.py": "ac7d126001a106b381cc4b0d84f32eb78076cff1c3ebe2441bc3c6e2634db775",

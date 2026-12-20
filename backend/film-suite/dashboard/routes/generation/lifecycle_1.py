@@ -332,9 +332,26 @@ async def _submit_plain(request: SubmitRequest) -> dict[str, Any]:
         return _folder_refusal(exc)
     if request.provider_id is not None or request.schema == "studio.generation-request/1":
         request = _submit_normalised(request)
-        stored = await asyncio.to_thread(_submit_stored_request, request)  # a replay is judged by what was stored
-        request, filled = _submit_sampling_defaults(request, None if stored is None else stored["args"])
-        result = await _v4_submit_route(request)
+        stored, filled = None, {}
+
+        async def apply_defaults(take: SubmitRequest | None = None) -> SubmitRequest:
+            nonlocal request, stored, filled
+            if take is not None:
+                request = take  # compare conflicts against the actual first take, not its batch envelope
+            stored = await asyncio.to_thread(_submit_stored_request, request)
+            request, filled = _submit_sampling_defaults(request, None if stored is None else stored["args"])
+            return request
+
+        # Keep the one-request route boundary. Only this submit may fill defaults after its line check.
+        if _VQ_RESERVED.get() is None and (_vq_applies(request) or _h3k_fans_out(request)):
+            token = _VQ_PLAIN_DEFAULTS.set((request, apply_defaults))
+            try:
+                result = await _v4_submit_route(request)
+            finally:
+                _VQ_PLAIN_DEFAULTS.reset(token)
+        else:
+            await apply_defaults()
+            result = await _v4_submit_route(request)
         reason_text = _submit_reason_text(result)  # lane w11-fixb: the reason alone, beside error
         if reason_text and not result.get("reason_text"):
             result = {**result, "reason_text": reason_text}

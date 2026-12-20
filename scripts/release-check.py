@@ -796,6 +796,8 @@ def check_ledger_source(run: LedgerProbe | None, tree: Path) -> Result:
     if isinstance(answer, str):
         return fail("ledger-source", answer)
     total, refused = answer
+    if not total:
+        return fail("ledger-source", "the probe read no job records")
     if refused:
         return fail("ledger-source", f"{len(refused)} of {total} job records refused by the source: {_causes(refused)}")
     return ok("ledger-source", f"jobs {total} bad 0")
@@ -814,7 +816,9 @@ def check_ledger_package(run: LedgerProbe | None, tree: Path | None, public: Pat
                 return fail("ledger-package", f"{label}: {answer}")
             answers[label] = answer
     total, refused = answers["package"]
-    _, before = answers["public package"]
+    previous_total, before = answers["public package"]
+    if not total or total != previous_total:
+        return fail("ledger-package", f"expected equal, nonzero job counts; package: {total}, public package: {previous_total}")
     new = {job: text for job, text in refused.items() if job not in before}
     if new:
         return fail("ledger-package", f"the package refuses {len(new)} job record(s) the public package reads: "
