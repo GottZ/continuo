@@ -24,6 +24,7 @@ import ntpath
 import os
 import posixpath
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1158,15 +1159,14 @@ class ModelFetchTests(unittest.TestCase):
 
     def test_without_hard_links_a_file_that_appeared_is_not_replaced(self) -> None:
         dest = self.dir / "f.safetensors"
-        real_open = os.open
 
-        def late(path, flags, *args):
-            # fetch() opens the destination in its long form on Windows (\\?\C:\...): the same file either way.
-            if str(path) in (str(dest), str(self.fetch.long_path(dest))):
-                dest.write_bytes(b"theirs")
-            return real_open(path, flags, *args)
+        def late(*args, **kwargs):
+            # The file arrives as the hard link is refused, before the move without one (a rename on Windows, a name of our
+            # own and a move elsewhere).
+            dest.write_bytes(b"theirs")
+            raise OSError(1, "no hard links here")
 
-        with mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")), mock.patch.object(self.fetch.os, "open", late):
+        with mock.patch.object(self.fetch.os, "link", late):
             with self.assertRaises(self.fetch.FetchError) as caught:
                 self.run_fetch(dest)
         self.assertEqual(caught.exception.code, "exists")
@@ -1230,7 +1230,8 @@ class ModelFetchTests(unittest.TestCase):
         read_back, progress = [], []
         with mock.patch.object(self.fetch, "CHUNK_BYTES", 65536):
             self.assertTrue(self.run_fetch(dest, checking=read_back.append, progress=progress.append))
-        self.assertEqual(read_back, [65536, 131072, 150_000])
+        # The kept part, then the whole file once more from the download's own handle before it gets its final name.
+        self.assertEqual(read_back, [65536, 131072, 150_000, 65536, 131072, 196608, 200_000])
         self.assertEqual(progress[0], 150_000)
         self.assertEqual(dest.read_bytes(), self.data)
 
@@ -1314,7 +1315,8 @@ class ModelFetchTests(unittest.TestCase):
                  ("a wrong part another program holds open", "sha256", wrong, [mock.patch.object(self.fetch.os, "unlink", held)]),
                  ("a checked part another program holds open, no hard links", "locked", self.data,
                   [mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")),
-                   mock.patch.object(self.fetch.os, "replace", side_effect=PermissionError(13, "held open by another program"))])]
+                   mock.patch.object(self.fetch.os, "replace", side_effect=PermissionError(13, "held open by another program")),
+                   mock.patch.object(self.fetch.os, "rename", side_effect=PermissionError(13, "held open by another program"))])]
         for name, code, served, patches in cases:
             with self.subTest(name):
                 for path in (part, dest):
@@ -1375,6 +1377,519 @@ class ModelFetchTests(unittest.TestCase):
         with mock.patch.object(self.fetch.os, "unlink", gone):
             self.assertTrue(self.run_fetch(dest))
         self.assertEqual(dest.read_bytes(), self.data)
+
+    # Another program or account that can write in the models folder: a download never writes, cuts, replaces or removes
+    # a file that is not its own, and never puts bytes under the final name that were not checked there.
+
+    def symlinks_or_skip(self) -> None:
+        """Skips where this account may not make a symbolic link (Windows without the privilege or Developer Mode)."""
+        probe = self.dir / "symlink-probe"
+        try:
+            os.symlink(self.dir / "absent", probe)
+        except OSError as exc:
+            self.skipTest(f"no symbolic links here: {exc}")
+        probe.unlink()
+
+    def fetch_into(self, dest: Path, **kwargs) -> bool:
+        return self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), base=self.dir,
+                                open_url=self.hub.open, **kwargs)
+
+    def test_a_link_under_the_name_of_the_lock_or_the_part_is_never_written_through(self) -> None:
+        # A link under the lock's or the part's name, to a file elsewhere or to a name that is not there yet: nothing is
+        # opened, created or written through it, the link stays, and the download says why before any request. Also the
+        # way Windows takes, where os.open has no O_NOFOLLOW: the name's own entry is looked at before the open.
+        self.symlinks_or_skip()
+        for windows_way in (False, True):
+            for which in ("lock", "part"):
+                for there in (True, False):
+                    with self.subTest(windows_way=windows_way, which=which, there=there), contextlib.ExitStack() as stack:
+                        if windows_way:
+                            stack.enter_context(mock.patch.object(self.fetch, "NO_FOLLOW", 0))
+                        folder = self.dir / f"link-{which}-{there}-{windows_way}"
+                        folder.mkdir()
+                        target = folder / "elsewhere.txt"
+                        if there:
+                            target.write_bytes(b"not a model")
+                        dest = folder / "f.safetensors"
+                        name = (self.fetch.lock_path if which == "lock" else self.fetch.part_path)(dest)
+                        os.symlink(target, name)
+                        self.hub.requests.clear()
+                        with self.assertRaises(self.fetch.FetchError) as caught:
+                            self.fetch_into(dest)
+                        self.assertEqual(caught.exception.code, "link", caught.exception.text)
+                        self.assertIn(name.name, caught.exception.text)
+                        self.assertEqual(self.hub.requests, [])
+                        self.assertTrue(os.path.islink(name))
+                        self.assertEqual(target.read_bytes() if there else os.path.lexists(target), b"not a model" if there else False)
+                        self.assertFalse(os.path.lexists(dest))
+
+    def test_a_name_that_becomes_a_link_as_it_is_opened_is_not_written_through(self) -> None:
+        # The lock's or the part's name is a plain file when it is looked at and a link to another file when it is opened.
+        # POSIX refuses the link in the open itself (O_NOFOLLOW); on the way Windows takes, the open file is not the one
+        # the name holds, and it is closed unwritten. The other file stays as it was.
+        self.symlinks_or_skip()
+        real_open = os.open
+        for windows_way in (False, True):
+            for which in ("lock", "part"):
+                with self.subTest(windows_way=windows_way, which=which), contextlib.ExitStack() as stack:
+                    folder = self.dir / f"turn-{which}-{windows_way}"
+                    folder.mkdir()
+                    other = folder / "elsewhere.txt"
+                    other.write_bytes(b"not a model")
+                    dest = folder / "f.safetensors"
+                    name = (self.fetch.lock_path if which == "lock" else self.fetch.part_path)(dest)
+                    name.write_bytes(b"x" * 1000)  # a lock or a part from before
+                    turned: list = []
+
+                    def turn(path, flags, *args, name=name, other=other, turned=turned):
+                        if os.path.basename(str(path)) == name.name and not turned:
+                            turned.append(path)
+                            os.unlink(name)
+                            os.symlink(other, name)
+                        return real_open(path, flags, *args)
+
+                    stack.enter_context(mock.patch.object(self.fetch.os, "open", turn))
+                    if windows_way:
+                        stack.enter_context(mock.patch.object(self.fetch, "NO_FOLLOW", 0))
+                    with self.assertRaises(self.fetch.FetchError) as caught:
+                        self.fetch_into(dest)
+                    self.assertEqual(caught.exception.code, "link", caught.exception.text)
+                    self.assertTrue(turned)
+                    self.assertEqual(other.read_bytes(), b"not a model")
+                    self.assertTrue(os.path.islink(name))
+                    self.assertFalse(os.path.lexists(dest))
+
+    def test_a_lock_or_part_that_is_a_second_name_of_another_file_is_never_written(self) -> None:
+        # The lock's or the part's name is a second name (a hard link) of another file in the folder: that file is neither
+        # written nor cut, both names stay, and the download says why before any request.
+        for which in ("lock", "part"):
+            with self.subTest(which):
+                folder = self.dir / f"second-{which}"
+                folder.mkdir()
+                other = folder / "other.bin"
+                other.write_bytes(b"another file")
+                dest = folder / "f.safetensors"
+                name = (self.fetch.lock_path if which == "lock" else self.fetch.part_path)(dest)
+                os.link(other, name)
+                self.hub.requests.clear()
+                with self.assertRaises(self.fetch.FetchError) as caught:
+                    self.fetch_into(dest)
+                self.assertEqual(caught.exception.code, "link", caught.exception.text)
+                self.assertEqual(self.hub.requests, [])
+                self.assertEqual((other.read_bytes(), name.read_bytes(), os.stat(other).st_nlink), (b"another file", b"another file", 2))
+                self.assertFalse(os.path.lexists(dest))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "named pipes in a folder are POSIX's")
+    def test_a_lock_or_part_that_is_no_plain_file_is_refused(self) -> None:
+        # A named pipe under the lock's or the part's name: not a file the download writes to; it stays. The test holds the
+        # pipe's reading end, so no open of it waits for a reader, and a download that writes into the pipe fails the test
+        # instead of hanging (closing that end ends its write).
+        for which in ("lock", "part"):
+            with self.subTest(which):
+                folder = self.dir / f"pipe-{which}"
+                folder.mkdir()
+                dest = folder / "f.safetensors"
+                name = (self.fetch.lock_path if which == "lock" else self.fetch.part_path)(dest)
+                os.mkfifo(name)
+                reader = os.open(name, os.O_RDONLY | os.O_NONBLOCK)
+                ended: dict = {}
+
+                def run(dest=dest, ended=ended) -> None:
+                    try:
+                        ended["clean"] = self.fetch_into(dest)
+                    except BaseException as exc:  # noqa: BLE001 - the assertion below names it
+                        ended["error"] = exc
+
+                thread = threading.Thread(target=run, daemon=True)
+                thread.start()
+                thread.join(10)
+                os.close(reader)
+                thread.join(10)
+                self.assertFalse(thread.is_alive())
+                caught = ended.get("error")
+                self.assertIsInstance(caught, self.fetch.FetchError, ended)
+                self.assertEqual(caught.code, "link", caught.text)
+                self.assertEqual(self.hub.requests, [])
+                self.assertTrue(stat.S_ISFIFO(os.lstat(name).st_mode))
+                self.assertFalse(os.path.lexists(dest))
+
+    def test_bytes_changed_on_disk_at_the_same_length_are_never_put_in_place(self) -> None:
+        # All bytes arrived, were hashed and are on disk; then another writer, which holds no claim, rewrites some of them
+        # in place. The length stays, but the bytes on disk are not the ones checked: the file is read once more from the
+        # download's own handle, fails its sha256 and is removed, on both ways of putting a file in place.
+        real_fsync = os.fsync
+        for hard_links in (True, False):
+            with self.subTest(hard_links=hard_links), contextlib.ExitStack() as stack:
+                dest = self.dir / f"same-length-{hard_links}" / "f.safetensors"
+                part = self.fetch.part_path(dest)
+
+                def rewrite(fd: int, part=part) -> None:
+                    real_fsync(fd)
+                    with open(part, "r+b") as other:
+                        other.seek(1000)
+                        other.write(bytes(255 - b for b in self.data[1000:1100]))
+
+                stack.enter_context(mock.patch.object(self.fetch.os, "fsync", rewrite))
+                if not hard_links:
+                    stack.enter_context(mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")))
+                with self.assertRaises(self.fetch.FetchError) as caught:
+                    self.fetch_into(dest)
+                self.assertEqual(caught.exception.code, "sha256", caught.exception.text)
+                self.assertFalse(os.path.lexists(dest))
+                self.assertFalse(part.exists())
+
+    def test_a_file_moved_onto_the_part_name_before_the_final_name_is_not_put_in_place_as_checked(self) -> None:
+        # Right after the last check, another writer moves a file of its own with the same size onto the part's name.
+        # That file is not given out as the checked one: the download fails, and what the other writer put down stays,
+        # since whose it is cannot be told; on both ways of putting a file in place.
+        theirs = bytes(reversed(self.data))
+        real_link, real_replace = os.link, os.replace
+        for hard_links in (True, False):
+            with self.subTest(hard_links=hard_links), contextlib.ExitStack() as stack:
+                dest = self.dir / f"moved-{hard_links}" / "f.safetensors"
+                part = self.fetch.part_path(dest)
+                other = self.dir / f"theirs-{hard_links}.bin"
+
+                def move_theirs(part=part, other=other) -> None:
+                    other.write_bytes(theirs)
+                    real_replace(other, part)
+
+                if hard_links:
+                    def link(src, dst, *args, move_theirs=move_theirs, **kwargs):
+                        move_theirs()
+                        return real_link(src, dst, *args, **kwargs)
+                    stack.enter_context(mock.patch.object(self.fetch.os, "link", link))
+                else:
+                    def moving(real):
+                        def move(src, dst, *args, part=part, move_theirs=move_theirs, **kwargs):
+                            if os.path.basename(str(src)) == part.name:
+                                move_theirs()
+                            return real(src, dst, *args, **kwargs)
+                        return move
+                    stack.enter_context(mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")))
+                    stack.enter_context(mock.patch.object(self.fetch.os, "replace", moving(real_replace)))
+                    stack.enter_context(mock.patch.object(self.fetch.os, "rename", moving(os.rename)))
+                with self.assertRaises(self.fetch.FetchError) as caught:
+                    self.fetch_into(dest)
+                self.assertEqual(caught.exception.code, "changed", caught.exception.text)
+                self.assertEqual(dest.read_bytes(), theirs)
+
+    def test_a_file_moved_onto_the_part_name_while_it_is_checked_gets_no_final_name(self) -> None:
+        # While the part is read for the last time, another writer moves a file of its own onto the part's name. That
+        # file gets no final name at all: nothing is put in place, and it stays where it is.
+        dest = self.dir / "f.safetensors"
+        part = self.fetch.part_path(dest)
+        other = self.dir / "theirs.bin"
+        refused: list = []
+
+        def move_at_the_end(count: int) -> None:
+            if count == len(self.data) and not refused and not other.exists() and part.exists():
+                other.write_bytes(b"theirs")
+                try:
+                    os.replace(other, part)
+                except PermissionError:
+                    refused.append(count)
+
+        with self.assertRaises(self.fetch.FetchError) as caught:
+            self.fetch_into(dest, checking=move_at_the_end)
+        if refused:
+            self.skipTest("the name of a file that is open does not change here (Windows)")
+        self.assertEqual(caught.exception.code, "changed", caught.exception.text)
+        self.assertFalse(os.path.lexists(dest))
+        self.assertEqual(part.read_bytes(), b"theirs")
+
+    def test_a_part_started_over_from_zero_keeps_only_the_new_bytes(self) -> None:
+        # A part from before, and a server that sends the whole file instead of the rest: the part is written anew from
+        # its first byte. Stopped after one block, it holds that block only, and the next download goes on from there.
+        dest = self.dir / "f.safetensors"
+        part = self.fetch.part_path(dest)
+        part.write_bytes(b"x" * 150_000)
+        self.hub.ignore_range = True
+        stop = threading.Event()
+        with self.assertRaises(self.fetch.Stopped):
+            self.fetch_into(dest, stop=stop, progress=lambda count: 0 < count < 150_000 and stop.set())
+        self.assertEqual(part.read_bytes(), self.data[:65536])
+        self.hub.ignore_range = False
+        self.assertTrue(self.fetch_into(dest))
+        self.assertEqual(self.hub.requests[-1]["range"], "bytes=65536-")
+        self.assertEqual(dest.read_bytes(), self.data)
+
+    def test_a_file_moved_onto_the_part_name_after_the_final_name_stays_beside_the_file(self) -> None:
+        # The checked file has its final name (a hard link); before the part's name is removed, another writer puts a file
+        # of its own under that name, or a link to the placed file. The download is done and says a file stayed beside
+        # it; what the other writer put there stays.
+        real_link, real_replace = os.link, os.replace
+        for theirs in ("file", "link"):
+            with self.subTest(theirs):
+                if theirs == "link":
+                    self.symlinks_or_skip()
+                dest = self.dir / theirs / "f.safetensors"
+                part = self.fetch.part_path(dest)
+                other = self.dir / f"theirs-{theirs}"
+
+                def link_then_put(src, dst, *args, theirs=theirs, dest=dest, part=part, other=other, **kwargs):
+                    real_link(src, dst, *args, **kwargs)
+                    if theirs == "link":
+                        os.symlink(dest, other)
+                    else:
+                        other.write_bytes(b"theirs")
+                    real_replace(other, part)
+
+                with mock.patch.object(self.fetch.os, "link", link_then_put):
+                    self.assertFalse(self.fetch_into(dest))
+                self.assertEqual(dest.read_bytes(), self.data)
+                self.assertEqual(os.path.islink(part), theirs == "link")
+                self.assertEqual(part.read_bytes(), self.data if theirs == "link" else b"theirs")
+
+    def test_stop_holds_while_the_file_is_read_for_the_last_time(self) -> None:
+        # Stop during the last reading of the whole file: nothing is put in place, the part stays whole, and the next
+        # download asks Hugging Face for nothing more and puts it in place.
+        dest = self.dir / "f.safetensors"
+        stop = threading.Event()
+        with self.assertRaises(self.fetch.Stopped):
+            self.fetch_into(dest, stop=stop, checking=lambda count: stop.set())
+        self.assertFalse(os.path.lexists(dest))
+        self.assertEqual(self.fetch.part_path(dest).stat().st_size, len(self.data))
+        self.assertEqual(len(self.hub.requests), 1)
+        self.assertTrue(self.fetch_into(dest))
+        self.assertEqual((len(self.hub.requests), dest.read_bytes()), (1, self.data))
+
+    @unittest.skipIf(os.name == "nt", "CreateHardLinkW follows a link given as the source; the check of the final name then fails")
+    def test_a_link_put_under_the_part_name_before_the_final_name_gives_its_target_no_second_name(self) -> None:
+        # Right before the hard link, the part's name becomes a link to a file elsewhere. The hard link is made to that link
+        # itself, never to the file it points to (macOS and the BSDs follow it with a plain link()): the file elsewhere
+        # gets no second name in the models folder, and the download ends with "changed".
+        self.symlinks_or_skip()
+        dest = self.dir / "f.safetensors"
+        part = self.fetch.part_path(dest)
+        private = self.dir / "private"
+        private.mkdir()
+        elsewhere = private / "elsewhere.bin"
+        elsewhere.write_bytes(b"not a model")
+        real_link = os.link
+
+        def turn_then_link(src, dst, *args, **kwargs):
+            os.unlink(part)
+            os.symlink(elsewhere, part)
+            return real_link(src, dst, *args, **kwargs)
+
+        with mock.patch.object(self.fetch.os, "link", turn_then_link), self.assertRaises(self.fetch.FetchError) as caught:
+            self.fetch_into(dest)
+        self.assertEqual(caught.exception.code, "changed", caught.exception.text)
+        self.assertEqual(os.stat(elsewhere).st_nlink, 1)
+
+    def test_a_file_put_under_the_part_name_during_the_download_is_never_written(self) -> None:
+        # No part when the download starts (or an oversized one, which it removes); before the first bytes are written,
+        # another writer puts a file of its own under the part's name. The download does not take it as its part: it ends
+        # with "changed" and that file stays as it is.
+        for before in (None, b"x" * (len(self.data) + 10)):
+            with self.subTest(oversized=before is not None):
+                dest = self.dir / f"taken-{before is not None}" / "f.safetensors"
+                part = self.fetch.part_path(dest)
+                if before:
+                    dest.parent.mkdir()
+                    part.write_bytes(before)
+                real_open = self.hub.open
+
+                def answer_and_take(request, timeout=None, part=part):
+                    part.write_bytes(b"theirs")
+                    return real_open(request, timeout)
+
+                with mock.patch.object(self.hub, "open", answer_and_take), self.assertRaises(self.fetch.FetchError) as caught:
+                    self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), base=self.dir,
+                                     open_url=self.hub.open)
+                self.assertEqual(caught.exception.code, "changed", caught.exception.text)
+                self.assertEqual(part.read_bytes(), b"theirs")
+                self.assertFalse(os.path.lexists(dest))
+
+    def test_a_resume_answered_from_another_point_keeps_no_old_bytes_when_the_whole_file_does_not_come(self) -> None:
+        # A part from before; the resume is answered from another point, so the part starts over and the whole file is asked
+        # for, which fails. The page is told no bytes stayed, and none did.
+        dest = self.dir / "f.safetensors"
+        part = self.fetch.part_path(dest)
+        part.write_bytes(self.data[:100_000])
+        self.hub.range_start = 50_000
+        real_open = self.hub.open
+
+        def then_refused(request, timeout=None):
+            if self.hub.requests:
+                self.hub.requests.append({"url": request.full_url, "range": request.get_header("Range")})
+                raise urllib.error.HTTPError(request.full_url, 503, "busy", {}, io.BytesIO(b""))
+            return real_open(request, timeout)
+
+        with self.assertRaises(self.fetch.FetchError) as caught:
+            self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), base=self.dir, open_url=then_refused)
+        self.assertEqual((caught.exception.code, caught.exception.part_kept), ("http", False), caught.exception.text)
+        self.assertEqual([r["range"] for r in self.hub.requests], ["bytes=100000-", None])
+        self.assertEqual(part.stat().st_size if part.exists() else 0, 0)
+
+    @unittest.skipIf(os.name == "nt", "file modes are POSIX's")
+    def test_the_file_gets_the_mode_any_new_file_gets_here(self) -> None:
+        # The part, and so the model file, is made as open() makes a new file: 0o666 less the umask (with umask 002 the
+        # group may write it, as the person set up).
+        old = os.umask(0o002)
+        try:
+            self.assertTrue(self.fetch_into(self.dir / "f.safetensors"))
+        finally:
+            os.umask(old)
+        self.assertEqual(stat.S_IMODE(os.stat(self.dir / "f.safetensors").st_mode), 0o664)
+
+    def test_a_part_that_cannot_be_read_back_stays_and_is_said_to_stay(self) -> None:
+        # The last reading of the whole file fails (a read error of the disk or the share): the download ends with that
+        # fact, not an unexpected error, and the part stays on record for the next download.
+        dest = self.dir / "f.safetensors"
+        reads = []
+
+        def failing(fd, count):
+            reads.append(fd)
+            raise OSError(errno.EIO, "Input/output error")
+
+        with mock.patch.object(self.fetch.os, "read", failing), self.assertRaises(self.fetch.FetchError) as caught:
+            self.fetch_into(dest)
+        self.assertTrue(reads)
+        self.assertEqual((caught.exception.code, caught.exception.part_kept), ("no_read", True), caught.exception.text)
+        self.assertEqual(self.fetch.part_path(dest).stat().st_size, len(self.data))
+        self.assertFalse(os.path.lexists(dest))
+
+    def test_a_lock_name_another_writer_took_meanwhile_is_not_removed_at_the_end(self) -> None:
+        # While the download holds its lock, another writer moves a file of its own onto the lock's name. The download
+        # ends and that file stays: the lock's name goes only while it holds the download's own file.
+        dest = self.dir / "f.safetensors"
+        lock = self.fetch.lock_path(dest)
+        self.hub.hold_after = 65536
+        ended: dict = {}
+
+        def run() -> None:
+            try:
+                ended["clean"] = self.fetch_into(dest)
+            except Exception as exc:  # noqa: BLE001 - the assertion below names it
+                ended["error"] = exc
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        self.assertTrue(self.hub.held.wait(10))
+        other = self.dir / "theirs.bin"
+        other.write_bytes(b"theirs")
+        try:
+            os.replace(other, lock)
+        except PermissionError:
+            self.hub.release.set()
+            thread.join(20)
+            self.skipTest("the name of a file that is open does not change here (Windows)")
+        self.hub.release.set()
+        thread.join(20)
+        self.assertEqual(ended, {"clean": True})
+        self.assertEqual(lock.read_bytes() if lock.exists() else None, b"theirs")
+
+    def test_a_part_name_another_writer_took_is_not_removed_when_the_check_fails(self) -> None:
+        # The bytes served have another sha256; once they are on disk, another writer moves a file of its own onto the
+        # part's name. The failed check drops the download's own bytes, never that file.
+        self.hub.content[self.url] = bytes(reversed(self.data))
+        dest = self.dir / "f.safetensors"
+        part = self.fetch.part_path(dest)
+        other = self.dir / "theirs.bin"
+        real_fsync, real_replace = os.fsync, os.replace
+        refused: list = []
+
+        def take(fd: int) -> None:
+            real_fsync(fd)
+            other.write_bytes(b"theirs")
+            try:
+                real_replace(other, part)
+            except PermissionError:
+                refused.append(fd)
+
+        with mock.patch.object(self.fetch.os, "fsync", take), self.assertRaises(self.fetch.FetchError) as caught:
+            self.fetch_into(dest)
+        if refused:
+            self.skipTest("the name of a file that is open does not change here (Windows)")
+        self.assertEqual(caught.exception.code, "sha256", caught.exception.text)
+        self.assertEqual(part.read_bytes() if part.exists() else None, b"theirs")
+        self.assertFalse(dest.exists())
+
+    @unittest.skipIf(os.name == "nt", "Windows moves the part with a rename that never replaces: no empty file of its own")
+    def test_without_hard_links_a_file_moved_onto_the_final_name_stays_when_the_part_cannot_be_moved(self) -> None:
+        # The final name is claimed with an empty file of the download's own; the part cannot be moved onto it (another
+        # program holds it open), and meanwhile another writer moved a file of its own onto that name. Only the empty
+        # file of the download's own would be removed: that file stays, and so does the part.
+        dest = self.dir / "f.safetensors"
+        part = self.fetch.part_path(dest)
+        other = self.dir / "theirs.bin"
+        real_replace = os.replace
+
+        def refused(src, dst, *args, **kwargs):
+            other.write_bytes(b"theirs")
+            real_replace(other, dest)
+            raise PermissionError(13, "held open by another program")
+
+        with mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")), \
+                mock.patch.object(self.fetch.os, "replace", refused), mock.patch.object(self.fetch, "LOCKED_PAUSE_S", 0):
+            with self.assertRaises(self.fetch.FetchError) as caught:
+                self.fetch_into(dest)
+        self.assertEqual((caught.exception.code, caught.exception.part_kept), ("locked", True), caught.exception.text)
+        self.assertEqual(dest.read_bytes() if dest.exists() else None, b"theirs")
+        self.assertEqual(part.stat().st_size, len(self.data))
+
+    def test_an_interrupted_download_goes_on_from_its_part_on_both_ways_of_putting_it_in_place(self) -> None:
+        # Stopped after its first block, then started again: only the rest is asked for, the whole file is checked and put
+        # in place, with hard links and without. A kept part whose bytes were changed meanwhile at the same length fails
+        # its check and is removed, and the next download starts from zero.
+        for hard_links in (True, False):
+            with self.subTest(hard_links=hard_links), contextlib.ExitStack() as stack:
+                if not hard_links:
+                    stack.enter_context(mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")))
+                dest = self.dir / f"resumed-{hard_links}" / "f.safetensors"
+                part = self.fetch.part_path(dest)
+                stop = threading.Event()
+                with self.assertRaises(self.fetch.Stopped):
+                    self.fetch_into(dest, stop=stop, progress=lambda count, stop=stop: count >= 65536 and stop.set())
+                self.assertEqual((part.stat().st_size, os.path.lexists(dest)), (65536, False))
+                self.assertTrue(self.fetch_into(dest))
+                self.assertEqual(self.hub.requests[-1]["range"], "bytes=65536-")
+                self.assertEqual(dest.read_bytes(), self.data)
+                self.assertEqual(sorted(p.name for p in dest.parent.iterdir()), ["f.safetensors"])
+                changed = dest.with_name("g.safetensors")
+                kept = bytearray(self.data[:100_000])
+                kept[5000] ^= 0xFF
+                self.fetch.part_path(changed).write_bytes(bytes(kept))
+                with self.assertRaises(self.fetch.FetchError) as caught:
+                    self.fetch_into(changed)
+                self.assertEqual(caught.exception.code, "sha256", caught.exception.text)
+                self.assertEqual(self.hub.requests[-1]["range"], "bytes=100000-")
+                self.assertFalse(self.fetch.part_path(changed).exists())
+                self.assertTrue(self.fetch_into(changed))
+                self.assertEqual(self.hub.requests[-1]["range"], None)
+                self.assertEqual(changed.read_bytes(), self.data)
+
+    def test_without_hard_links_a_second_download_of_one_file_is_refused_and_then_finds_it_in_place(self) -> None:
+        # Two downloads of one file at once on a file system without hard links: the second is refused while the first
+        # holds the file; once the first is done, the second finds the file under its name and leaves it.
+        dest = self.dir / "f.safetensors"
+        self.hub.hold_after = 131072
+        first: dict = {}
+
+        def run_first() -> None:
+            try:
+                first["clean"] = self.fetch_into(dest)
+            except Exception as exc:  # noqa: BLE001 - the assertion below names it
+                first["error"] = exc
+
+        with mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")):
+            thread = threading.Thread(target=run_first)
+            thread.start()
+            self.assertTrue(self.hub.held.wait(10))
+            with self.assertRaises(self.fetch.FetchError) as caught:
+                self.fetch_into(dest)
+            self.assertEqual(caught.exception.code, "busy")
+            self.hub.release.set()
+            thread.join(20)
+            self.assertEqual(first, {"clean": True})
+            with self.assertRaises(self.fetch.FetchError) as caught:
+                self.fetch_into(dest)
+        self.assertEqual(caught.exception.code, "exists")
+        self.assertEqual(len(self.hub.requests), 1)
+        self.assertEqual(dest.read_bytes(), self.data)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["f.safetensors"])
 
     def test_a_server_that_sends_a_trickle_ends_with_connection_and_keeps_the_part(self) -> None:
         dest = self.dir / "f.safetensors"
