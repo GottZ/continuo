@@ -9,7 +9,7 @@ let tick, clock = 10_000_000_000
 class Clock extends Date { static now() { return clock } }
 const doc = { hidden: false }
 const box = { Date: Clock, Math, String, Number, Array, Boolean, Object, RegExp, Error, Set, Map,
-  useCallback: f => f, useEffect: f => f(), usePluginEvent() {}, setInterval: f => { tick = f; return 1 }, clearInterval() {}, document: doc,
+  useCallback: f => f, useEffect: f => f(), useRef: value => ({ current: value }), usePluginEvent() {}, setInterval: f => { tick = f; return 1 }, clearInterval() {}, document: doc,
   generationIdentityState: () => 'complete', normaliseRememberedJob: j => j, receiptFields: () => ({}), outcomeFor: () => 'accepted',
   HISTORICAL_PROVIDER_ID: 'comfyui-local', HISTORICAL_TARGET_ID: 'minimax-h3-t2v', isActive: j => ['waiting', 'queued', 'running'].includes(j.status),
   pollCadence: () => CADENCE, MAX_AUTO_POLL_MS: CAP, canCancelJob: () => true, cancelRequestBody: j => ({ id: j.id }), pollRequestBody: j => ({ id: j.id }),

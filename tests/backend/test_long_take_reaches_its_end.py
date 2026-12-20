@@ -88,6 +88,25 @@ class _Watch(LineRouteFixture):
     def announced(self, job: str) -> list[str]:
         return [reason for ids, reason in self.events if job in ids]
 
+    def age(self, job: str, seconds: float) -> None:
+        """The take's ledger row last moved this long ago (past the missing-job grace of a poll, say)."""
+        connection = self.api._comfy_store()._connect()
+        try:
+            connection.execute("UPDATE studio_jobs SET updated_at = ? WHERE studio_job_id = ?", (time.time() - seconds, job))
+            connection.commit()
+        finally:
+            connection.close()
+
+    def calls(self, name: str) -> int:
+        return sum(1 for call in list(self.fake_client.calls) if call[0] == name)
+
+    def engine_not_kept(self, job: str) -> None:
+        """The take as stored before the ledger kept each take's engine (#56 keeps it; a take stored before has none).
+        Without #56 no take has one, and there is nothing to clear."""
+        keep = getattr(self.api._comfy_store(), "keep_engine", None)
+        if callable(keep):
+            keep(job, None)
+
     def forget(self) -> None:
         """This process forgets everything in memory (the watcher, what it looked at); the ledger stays."""
         self.api._vq_stop()
@@ -171,7 +190,10 @@ class LoneTakeTests(_Watch):
             self.assertTrue(self.wait_for(lambda: row().state != "queued"), "a project take is not asked in its project")
         self.assertEqual((row().state, row().reason_code, row().project_id), ("failed", "execution_failed", project))
 
-    def test_a_contract3_take_left_open_by_an_earlier_release_ends_too(self) -> None:
+    def test_a_contract3_row_is_left_to_the_page_as_on_dev(self) -> None:
+        """No release writes a Contract-3 video row: the handler that makes one (_comfy_submit_route, a frozen handler
+        tests seed rows with) has no caller in any release. Such a row has no engine of its own in the ledger, so the
+        watcher does not poll it; a poll of the page moves it on, as on dev."""
         answer = asyncio.run(self.api._comfy_submit_route(self.api.SubmitRequest(
             schema="studio.generation-request/1", provider_id="comfyui-local", target_id="minimax-h3-t2v",
             args={"prompt": "exact artist prompt", "duration_seconds": 5, "seed": 1, "aspect_ratio": "16:9 (Widescreen)",
@@ -179,10 +201,159 @@ class LoneTakeTests(_Watch):
         job = answer["details"]["id"]
         record = self.api._comfy_store().get_job(job)
         self.assertEqual((record.row_contract, record.state), (3, "queued"))
-        self.restart()  # nothing of this process sent it: as after an update from a release that still made such rows
+        self.restart()
         self.engine_says(record.provider_job_id, "error")
-        self.assertTrue(self.wait_for(lambda: self.api._comfy_store().get_job(job).state != "queued"))
+        time.sleep(FAST * 6)
+        self.assertEqual(self.api._comfy_store().get_job(job).state, "queued", "the watcher polled a Contract-3 row")
+        self.assertEqual(self.history_reads(record.provider_job_id), 0)
+        self.assertTrue(self.wait_for(lambda: self.watcher() is None, 5), "a watcher stays for a Contract-3 row alone")
+        store, reads = self.api._comfy_store(), []
+        real = store.active_rows
+
+        def counted(connection_id):  # ledger reads after the watcher left: none starts again for the Contract-3 row
+            reads.append(connection_id)
+            return real(connection_id)
+        with mock.patch.object(store, "active_rows", counted):
+            time.sleep(FAST * 4)
+        self.assertEqual(reads, [], "a watcher keeps starting for a Contract-3 row")
+        asyncio.run(self.api.poll(self.api.PollRequest(id=job)))  # the page's poll, as on dev
         self.assertEqual(self.api._comfy_store().get_job(job).state, "failed")
+
+
+class EngineChangeTests(_Watch):
+    """A take sent to engine A, the address switched to a reachable engine B that does not know it, then a start with the
+    take past its missing-job grace. When the ledger does not name the take's engine (#56 keeps it; a take stored
+    before that has none), an empty answer from the engine in use alone does not end the take on the watcher's poll:
+    the take stays open, and switching back to A brings it home. A poll someone asks for decides as before."""
+
+    def test_a_start_after_an_engine_change_leaves_a_take_whose_engine_is_unknown_open(self) -> None:
+        job, prompt = self.lone_take("lt-switch")
+        self.engine_not_kept(job)
+        self.queue_result["queue_running"] = [[1, prompt, {}, {}, []]]  # engine A renders it
+        self.assertTrue(self.wait_for(lambda: self.state(job)[0] == "running"))
+        self.forget()
+        self.queue_result["queue_running"] = []  # engine B: reachable, it knows nothing of the take
+        self.age(job, 600)
+        before = self.history_reads(prompt)
+        self.restart()
+        self.assertTrue(self.wait_for(lambda: self.history_reads(prompt) > before, 5), "the take is not asked after a start")
+        self.wait_for(lambda: self.history_reads(prompt) - before >= 3 or self.state(job)[0] != "running")
+        print("ENGINE_CHANGE:", self.state(job), "asked", self.history_reads(prompt) - before)
+        self.assertEqual(self.state(job), ("running", None), "an empty answer of another engine ended the take")
+        self.assertGreaterEqual(self.history_reads(prompt) - before, 3, "the watcher stopped asking")
+        self.engine_says(prompt, "success")  # back on engine A, which finished it
+        self.assertTrue(self.wait_for(lambda: self.state(job)[0] == "ready"), "switching back does not bring it home")
+        self.assertTrue(self.wait_for(lambda: "published" in self.announced(job)), "an open page is not told")
+
+    def test_a_take_stored_before_its_engine_was_kept_stays_open_on_an_empty_answer(self) -> None:
+        """The upgrade case with #56: the ledger keeps engines, but this row was written before (engine_of answers None)."""
+        job, prompt = self.lone_take("lt-upgrade")
+        self.forget()
+        self.age(job, 600)
+        with mock.patch.object(self.api._comfy_store(), "engine_of", create=True, new=lambda studio_job_id: None):
+            self.restart()
+            self.assertTrue(self.wait_for(lambda: self.history_reads(prompt) >= 1, 5), "the take is not asked")
+            self.wait_for(lambda: self.history_reads(prompt) >= 2 or self.state(job)[0] != "queued")
+            self.assertEqual(self.state(job), ("queued", None), "an empty answer of the engine in use ended the take")
+            self.assertGreaterEqual(self.history_reads(prompt), 2, "the watcher stopped asking")
+
+    def test_a_take_whose_engine_cannot_be_read_stays_open_on_an_empty_answer(self) -> None:
+        job, prompt = self.lone_take("lt-unread")
+        self.forget()
+        self.age(job, 600)
+
+        def busy(studio_job_id):
+            raise RuntimeError("database is locked")
+        with mock.patch.object(self.api._comfy_store(), "engine_of", create=True, new=busy):
+            self.restart()
+            self.assertTrue(self.wait_for(lambda: self.history_reads(prompt) >= 1, 5), "the take is not asked")
+            self.wait_for(lambda: self.history_reads(prompt) >= 2 or self.state(job)[0] != "queued")
+            self.assertEqual(self.state(job), ("queued", None), "an engine that could not be read counted as known")
+            self.assertGreaterEqual(self.history_reads(prompt), 2, "the watcher stopped asking")
+
+    def test_the_watchers_mark_names_the_take_it_asks_about(self) -> None:
+        """What the watcher's poll starts runs in its context (Generate x N submits and follows its next take there, on
+        the watcher's loop). Only the watcher's poll of the take it asks about is undecided; any other poll there decides."""
+        asked, other = SimpleNamespace(studio_job_id="studio:" + "1a" * 16), SimpleNamespace(studio_job_id="studio:" + "2b" * 16)
+        self.assertFalse(self.api._vt_undecided(asked), "a poll outside the watcher counts as its own")
+        mark = self.api._VT_ASKING.set(asked.studio_job_id)
+        try:
+            self.assertTrue(self.api._vt_undecided(asked))
+            self.assertFalse(self.api._vt_undecided(other), "a poll of another take in the watcher's context is undecided")
+        finally:
+            self.api._VT_ASKING.reset(mark)
+
+    def test_a_take_whose_ledger_names_its_engine_ends_on_its_engines_empty_answer_as_before(self) -> None:
+        """With #56 the take's polls go to the engine its ledger row names; an empty answer is that engine's own."""
+        job, prompt = self.lone_take("lt-known")
+        self.forget()
+        self.age(job, 600)
+        with mock.patch.object(self.api._comfy_store(), "engine_of", create=True,
+                               new=lambda studio_job_id: "http://127.0.0.1:8188"):
+            self.restart()
+            self.assertTrue(self.wait_for(lambda: self.state(job)[0] != "queued"), "the watcher no longer decides at all")
+        self.assertEqual(self.state(job), ("failed", "job_lost"))
+
+    def test_a_poll_from_the_page_ends_a_take_the_engine_in_use_does_not_list_as_on_dev(self) -> None:
+        job, prompt = self.lone_take("lt-page-lost")
+        self.forget()
+        self.age(job, 600)
+        answer = asyncio.run(self.api.poll(self.api.PollRequest(id=job, expected_project_id=None)))
+        self.assertEqual((answer["details"]["status"], answer.get("reason_code")), ("failed", "job_lost"))
+
+    def test_a_take_never_handed_to_comfyui_still_ends_on_the_watchers_look(self) -> None:
+        """A take still submitting was never posted (the send's compare-and-set comes first), so no engine has it: past
+        the lost-submit limit the watcher's look ends it, whatever engine is in use."""
+        job = "studio:" + "5b" * 16
+        request_json = json.dumps({"schema": "studio.generation-request/1", "client_request_id": "lt-unsent",
+                                   "provider_id": "comfyui-local", "target_id": "minimax-h3-t2v",
+                                   "args": {"prompt": "the harbour at dawn"}, "approved_roots": []},
+                                  sort_keys=True, separators=(",", ":"))
+        store = self.api._comfy_store()
+        store.create_or_get_v4(studio_job_id=job, client_request_id="lt-unsent", provider_id="comfyui-local",
+                               target_id="minimax-h3-t2v", project_id=None, request_json=request_json,
+                               request_hash=hashlib.sha256(request_json.encode()).hexdigest(),
+                               destination_identity="c" * 64, requested_basename="take.mp4")
+        self.assertEqual(self.state(job), ("submitting", None))
+        self.engine_not_kept(job)
+        self.age(job, 3600)
+        ops = SimpleNamespace(load_for_job=lambda row: "operation", recover_delivery_before_provider=lambda op, row: None,
+                              release_terminal_without_output=lambda op, state: None)
+        with mock.patch.object(self.api, "_private_ops", return_value=ops):
+            self.restart()
+            self.assertTrue(self.wait_for(lambda: self.state(job)[0] != "submitting"), "a take never sent stays open")
+        self.assertEqual(self.state(job), ("failed", "submission_unknown"))
+
+    def test_a_start_after_an_engine_change_leaves_a_take_being_sent_open_until_its_engine_lists_it(self) -> None:
+        """A take whose prompt went to A while its answer was lost (sending: queued without a prompt id). B does not list
+        its marker; that alone does not give the take up on the watcher's poll. Back on A, the marker binds it."""
+        out = Path(self.temp_dir.name) / "takes"
+        out.mkdir(exist_ok=True)
+        self.fake_client.submit_error = ConnectionResetError("lost answer")
+        try:
+            answer = self.submit("lt-sent", save_to=str(out), requested_basename="lt-sent.mp4",
+                                 approved_roots=[self.temp_dir.name])
+        finally:
+            self.fake_client.submit_error = None
+        job = answer["details"]["id"]
+        record = self.ledger(job)
+        self.assertEqual((record.state, record.provider_job_id), ("queued", None), answer)
+        self.engine_not_kept(job)
+        self.forget()
+        self.age(job, 3600)  # well past the lost-submit limit
+        before = self.calls("recent_history")
+        self.restart()
+        self.assertTrue(self.wait_for(lambda: self.calls("recent_history") > before, 5), "the take is not looked up")
+        self.wait_for(lambda: self.calls("recent_history") - before >= 3 or self.state(job)[0] != "queued")
+        print("SENDING_AFTER_CHANGE:", self.state(job), "looked up", self.calls("recent_history") - before)
+        self.assertEqual(self.state(job), ("queued", None), "an empty marker lookup of another engine gave the take up")
+        self.assertGreaterEqual(self.calls("recent_history") - before, 3, "the watcher stopped looking it up")
+        self.queue_result["queue_pending"] = [[1, "comfy-a-1", {}, {"studio": {"client_request_id": record.client_request_id}},
+                                               []]]  # back on A, which has the prompt
+        self.assertTrue(self.wait_for(lambda: self.ledger(job).provider_job_id == "comfy-a-1"), "the marker on A binds nothing")
+        self.queue_result["queue_pending"] = []
+        self.engine_says("comfy-a-1", "success")
+        self.assertTrue(self.wait_for(lambda: self.state(job)[0] == "ready"), "the take bound on A is not brought home")
 
 
 class RestartTests(_Watch):
@@ -563,5 +734,14 @@ def test_the_page_reads_a_take_past_its_cap_once_when_it_opens():
     """The page side: checks/long-take-once.cjs runs the real useShootJobs ticker (a reload, a hidden window, the cap)."""
     root = Path(__file__).resolve().parents[2]
     result = subprocess.run([node_executable() or "node", str(root / "checks" / "long-take-once.cjs")], cwd=root,
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_an_event_during_the_pages_read_of_a_take_is_read_once_after_it():
+    """The page side: checks/take-event-during-read.cjs runs the real useShootJobs with held answers (the review's case:
+    the one read after a reopen past the cap, a published event during it, then the older running answer)."""
+    root = Path(__file__).resolve().parents[2]
+    result = subprocess.run([node_executable() or "node", str(root / "checks" / "take-event-during-read.cjs")], cwd=root,
                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr

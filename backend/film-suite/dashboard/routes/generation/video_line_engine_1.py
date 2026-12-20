@@ -354,11 +354,20 @@ def _vq_stop(timeout: float = 10.0) -> None:  # noqa: F811
 # open take and a start of Hermes start it again. A watcher whose look has not returned for _VT_HUNG_SECONDS is replaced
 # by the next start; the old one leaves when its look returns. A round that fails (in its notes, say, which a poll's
 # answer on another thread changes meanwhile) is done again after the interval: no error in a round ends the watcher.
+# Nobody asked for the watcher's poll, so it does not end a take on the word of an engine that may not be the take's:
+# when the ledger does not name the take's engine (it keeps none before #56, and a take stored before that has none),
+# an engine in use that does not list the take (missing, or no marker for a take being sent) leaves the take open, and
+# it is asked again; an engine that lists it, say after the address is switched back, moves it on (_vt_undecided).
+# The mark names the take the watcher asks about, so any other poll decides as before: one someone asks for (the page,
+# Hermes, Check), the line's starter, and a poll of another take that the watcher's poll starts (Generate x N's next).
+# The watcher follows Contract-4 takes only: no release writes a Contract-3 video row, and such a row keeps no engine;
+# a poll of the page moves it on.
 _VT_LOOK_SECONDS = 30.0  # a take that got no answer to a poll of this process for this long is asked by the watcher
 _VT_MISSES_MAX = 6  # a take whose polls keep answering an error is asked at most every 2**6 intervals (32 minutes)
 _VT_HUNG_SECONDS = 300.0  # above one bounded look (_VQ_STEP_SECONDS) plus the interval: a watcher this silent is stuck
 _VT_LOOKS_KEPT = 512  # when each recent take was last asked about (the oldest entries go first)
 _VT_OPEN = ("queued", "running")  # receipt states of a take open in the ledger (submitting reads as queued)
+_VT_ASKING = contextvars.ContextVar("film_suite_take_watcher_poll", default=None)  # the take the watcher's poll asks
 
 
 def _vt_state() -> dict[str, Any]:
@@ -439,15 +448,36 @@ def _vt_watch_open() -> None:
         pass
 
 
+def _vt_undecided(row: Any) -> bool:
+    """Whether this poll leaves an open take as it is although the engine in use does not list it: only the watcher's
+    own poll of this take does, and only when the ledger does not name the take's engine (no engine_of before #56; None
+    for a take stored before #56). The engine in use may then be another engine than the one that took it."""
+    if _VT_ASKING.get() != row.studio_job_id:
+        return False
+    try:
+        engine_of = getattr(_comfy_store(), "engine_of", None)
+        return not callable(engine_of) or engine_of(row.studio_job_id) is None
+    except Exception:  # noqa: BLE001 - an engine that cannot be read is not known
+        return True
+
+
+def _vt_open(store: Any) -> list[Any]:
+    """The open local takes the watcher follows: the Contract-4 rows of the ledger's video connection."""
+    return [row for row in store.active_rows(VIDEO_LINE_CONNECTION) if getattr(row, "row_contract", None) == 4]
+
+
 async def _vt_ask(rows: list[Any]) -> None:
     misses = _vt_state()["misses"]
     for row in rows:
         _vt_looked(row.studio_job_id)  # the next look counts from this one, answered or not
-        try:  # the take's own project, as the starter polls it (a Contract-3 row has none and reads None)
-            result = await asyncio.wait_for(poll(PollRequest(id=row.studio_job_id, expected_project_id=row.project_id)),
-                                            float(_VQ_STEP_SECONDS))
+        asking = _VT_ASKING.set(row.studio_job_id)  # this poll of this take is the watcher's own: _vt_undecided
+        try:  # the take's own project, as the starter polls it (None for a take outside a project)
+            request = PollRequest(id=row.studio_job_id, expected_project_id=row.project_id)
+            result = await asyncio.wait_for(poll(request), float(_VQ_STEP_SECONDS))
         except Exception:  # noqa: BLE001 - not answered: asked again after the interval
             result = None
+        finally:
+            _VT_ASKING.reset(asking)
         if _vt_about(row.studio_job_id, result) is None:
             misses[row.studio_job_id] = misses.get(row.studio_job_id, 0) + 1
 
@@ -462,7 +492,7 @@ def _vt_watch(store: Any) -> None:
         while mine():
             state["beat"] = time.monotonic()
             try:
-                rows = store.active_rows(VIDEO_LINE_CONNECTION)
+                rows = _vt_open(store)
             except Exception:  # noqa: BLE001 - unreadable: looked at again after the interval
                 rows = None
             if rows is not None and not rows:
@@ -470,7 +500,7 @@ def _vt_watch(store: Any) -> None:
                     if state["thread"] is me:
                         state["thread"] = None
                 try:
-                    if store.active_rows(VIDEO_LINE_CONNECTION):  # opened while this watcher was leaving
+                    if _vt_open(store):  # opened while this watcher was leaving
                         _vt_watch_start()
                 except Exception:  # noqa: BLE001
                     pass

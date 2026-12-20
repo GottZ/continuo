@@ -66040,6 +66040,16 @@ function useShootJobs(ctx) {
     },
     [ctx.approvedRoots, ctx.note]
   );
+  const refreshAfter = useRef(/* @__PURE__ */ new Set());
+  const refreshJob = (job) => {
+    if (ctx.inFlight.current.has(job.id) || ctx.cancellingRef.current.has(job.id)) refreshAfter.current.add(job.id);
+    else ctx.pollRef.current?.(job);
+  };
+  const drainRefresh = (id) => {
+    if (!refreshAfter.current.delete(id)) return;
+    const job = ctx.jobsRef.current.find((item) => item.id === id);
+    if (job) refreshJob(job);
+  };
   const pollJob = useCallback(
     async (jobOrId, target, providerId, targetId) => {
       const job = jobOrId && typeof jobOrId === "object" ? jobOrId : { id: jobOrId, saveTo: target, providerId, targetId };
@@ -66056,6 +66066,7 @@ function useShootJobs(ctx) {
       } finally {
         ctx.inFlight.current.delete(id);
         ctx.setPollingIds([...ctx.inFlight.current]);
+        drainRefresh(id);
       }
     },
     [applyPayload, ctx.note]
@@ -66084,6 +66095,7 @@ function useShootJobs(ctx) {
       } finally {
         ctx.cancellingRef.current.delete(job.id);
         ctx.setCancellingIds([...ctx.cancellingRef.current]);
+        drainRefresh(job.id);
       }
     },
     [applyPayload, ctx.note]
@@ -66095,7 +66107,7 @@ function useShootJobs(ctx) {
     const ids = Array.isArray(payload.job_ids) ? payload.job_ids : [];
     if (!ids.length) return;
     for (const job of ctx.jobsRef.current) {
-      if (isActive(job) && ids.includes(job.id) && !ctx.cancellingRef.current.has(job.id)) ctx.pollRef.current?.(job);
+      if (isActive(job) && ids.includes(job.id)) refreshJob(job);
     }
   });
   useEffect(() => {

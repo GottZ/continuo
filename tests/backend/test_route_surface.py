@@ -1170,7 +1170,9 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # _VT_MISSES_MAX, _VT_HUNG_SECONDS, _VT_LOOKS_KEPT, _VT_OPEN, _vt_state, _vt_looked, _vt_about, _vt_answered,
     # _vt_watcher, _vt_watch_start, _vt_watch_open, _vt_ask, _vt_watch; _v4_submit_route, _poll_route,
     # _video_jobs_for_scope and _vq_stop wrapped append-only with their _before_takes names). 2233 -> 2255.
-    assert len(declarations) == 2255
+    # Then +3 there (_VT_ASKING, _vt_undecided: the watcher's own poll ends no take on the word of an engine not known to
+    # be the take's; _vt_open: it follows Contract-4 takes). 2255 -> 2258.
+    assert len(declarations) == 2258
     # Lane p13c-safe item 1: body changed: recipe_stamp (_rebase_pending_refusal before the confinement; the
     # refusal answers reason_code project_rebase_pending), _stamp_v4_take (the published take at the old place).
     # 1445 unchanged; sha 42cbdc54.. -> 3cb8bcfb..
@@ -1693,8 +1695,12 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # _vq_on_startup (a start of Hermes also starts the take watcher). 2233 -> 2255; fd801614.. -> 4cad1a46..
     # Then body changed _vt_watch (it reads its misses over a snapshot, and a round that fails is done again after the
     # interval instead of ending the watcher). 2255 unchanged; 4cad1a46.. -> d0cf595b..
+    # Then +3 above (_VT_ASKING, _vt_undecided, _vt_open); body changed _vt_ask (marks the take each poll asks about),
+    # _vt_watch (the Contract-4 takes), _v4_poll_route (missing) and _v4_recover_lost_submit (a take being sent): the
+    # watcher's poll ends no take on the word of an engine not known to be the take's.
+    # 2255 -> 2258; d0cf595b.. -> 282da980..
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'd0cf595b07511ecefbc27db83cfe730c06106c94ec3921a018ac14b0f25b90c5'
+        '282da9808b4943f40bfa821766cb3185e029b7a0ad26801351e73b42e7918ff7'
     )
 
 
