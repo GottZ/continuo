@@ -1150,7 +1150,7 @@ class ModelFetchTests(unittest.TestCase):
         return self.fetch.fetch(self.url, dest, len(self.data), hashlib.sha256(self.data).hexdigest(), base=self.dir,
                                 open_url=self.hub.open, **kwargs)
 
-    def test_without_hard_links_the_file_is_put_in_place_through_a_name_of_its_own(self) -> None:
+    def test_without_hard_links_the_file_is_put_in_place_by_a_move_that_never_replaces(self) -> None:
         dest = self.dir / "sub" / "f.safetensors"
         with mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")):
             self.assertTrue(self.run_fetch(dest))
@@ -1160,10 +1160,10 @@ class ModelFetchTests(unittest.TestCase):
     def test_without_hard_links_a_file_that_appeared_is_not_replaced(self) -> None:
         dest = self.dir / "f.safetensors"
 
-        def late(*args, **kwargs):
-            # The file arrives as the hard link is refused, before the move without one (a rename on Windows, a name of our
-            # own and a move elsewhere).
-            dest.write_bytes(b"theirs")
+        def late(src, dst, *args, **kwargs):
+            if os.path.basename(str(dst)) == dest.name:
+                # The file arrives as the hard link is refused, before the move that never replaces.
+                dest.write_bytes(b"theirs")
             raise OSError(1, "no hard links here")
 
         with mock.patch.object(self.fetch.os, "link", late):
@@ -1315,8 +1315,8 @@ class ModelFetchTests(unittest.TestCase):
                  ("a wrong part another program holds open", "sha256", wrong, [mock.patch.object(self.fetch.os, "unlink", held)]),
                  ("a checked part another program holds open, no hard links", "locked", self.data,
                   [mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")),
-                   mock.patch.object(self.fetch.os, "replace", side_effect=PermissionError(13, "held open by another program")),
-                   mock.patch.object(self.fetch.os, "rename", side_effect=PermissionError(13, "held open by another program"))])]
+                   mock.patch.object(self.fetch, "_move_without_replacing",
+                                     side_effect=PermissionError(13, "held open by another program"))])]
         for name, code, served, patches in cases:
             with self.subTest(name):
                 for path in (part, dest):
@@ -1543,7 +1543,7 @@ class ModelFetchTests(unittest.TestCase):
         # That file is not given out as the checked one: the download fails, and what the other writer put down stays,
         # since whose it is cannot be told; on both ways of putting a file in place.
         theirs = bytes(reversed(self.data))
-        real_link, real_replace = os.link, os.replace
+        real_link, real_replace, real_move = os.link, os.replace, self.fetch._move_without_replacing
         for hard_links in (True, False):
             with self.subTest(hard_links=hard_links), contextlib.ExitStack() as stack:
                 dest = self.dir / f"moved-{hard_links}" / "f.safetensors"
@@ -1555,20 +1555,18 @@ class ModelFetchTests(unittest.TestCase):
                     real_replace(other, part)
 
                 if hard_links:
-                    def link(src, dst, *args, move_theirs=move_theirs, **kwargs):
-                        move_theirs()
+                    def link(src, dst, *args, part=part, move_theirs=move_theirs, **kwargs):
+                        if os.path.basename(str(src)) == part.name:
+                            move_theirs()
                         return real_link(src, dst, *args, **kwargs)
                     stack.enter_context(mock.patch.object(self.fetch.os, "link", link))
                 else:
-                    def moving(real):
-                        def move(src, dst, *args, part=part, move_theirs=move_theirs, **kwargs):
-                            if os.path.basename(str(src)) == part.name:
-                                move_theirs()
-                            return real(src, dst, *args, **kwargs)
-                        return move
+                    def move(src, dst, *args, part=part, move_theirs=move_theirs, **kwargs):
+                        if os.path.basename(str(src)) == part.name:
+                            move_theirs()
+                        return real_move(src, dst, *args, **kwargs)
                     stack.enter_context(mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")))
-                    stack.enter_context(mock.patch.object(self.fetch.os, "replace", moving(real_replace)))
-                    stack.enter_context(mock.patch.object(self.fetch.os, "rename", moving(os.rename)))
+                    stack.enter_context(mock.patch.object(self.fetch, "_move_without_replacing", move))
                 with self.assertRaises(self.fetch.FetchError) as caught:
                     self.fetch_into(dest)
                 self.assertEqual(caught.exception.code, "changed", caught.exception.text)
@@ -1629,6 +1627,8 @@ class ModelFetchTests(unittest.TestCase):
 
                 def link_then_put(src, dst, *args, theirs=theirs, dest=dest, part=part, other=other, **kwargs):
                     real_link(src, dst, *args, **kwargs)
+                    if os.path.basename(str(src)) != part.name:
+                        return
                     if theirs == "link":
                         os.symlink(dest, other)
                     else:
@@ -1669,8 +1669,9 @@ class ModelFetchTests(unittest.TestCase):
         real_link = os.link
 
         def turn_then_link(src, dst, *args, **kwargs):
-            os.unlink(part)
-            os.symlink(elsewhere, part)
+            if os.path.basename(str(src)) == part.name:
+                os.unlink(part)
+                os.symlink(elsewhere, part)
             return real_link(src, dst, *args, **kwargs)
 
         with mock.patch.object(self.fetch.os, "link", turn_then_link), self.assertRaises(self.fetch.FetchError) as caught:
@@ -1807,28 +1808,203 @@ class ModelFetchTests(unittest.TestCase):
         self.assertEqual(part.read_bytes() if part.exists() else None, b"theirs")
         self.assertFalse(dest.exists())
 
-    @unittest.skipIf(os.name == "nt", "Windows moves the part with a rename that never replaces: no empty file of its own")
     def test_without_hard_links_a_file_moved_onto_the_final_name_stays_when_the_part_cannot_be_moved(self) -> None:
-        # The final name is claimed with an empty file of the download's own; the part cannot be moved onto it (another
-        # program holds it open), and meanwhile another writer moved a file of its own onto that name. Only the empty
-        # file of the download's own would be removed: that file stays, and so does the part.
+        # The part cannot be moved onto the final name (another program holds it open), and meanwhile another writer moved
+        # a file of its own onto that name. Nothing under the final name is removed: that file stays, and so does the part.
         dest = self.dir / "f.safetensors"
         part = self.fetch.part_path(dest)
         other = self.dir / "theirs.bin"
-        real_replace = os.replace
+        real_move = self.fetch._move_without_replacing
 
         def refused(src, dst, *args, **kwargs):
+            if os.path.basename(str(src)) != part.name:
+                return real_move(src, dst, *args, **kwargs)  # the check of the folder before the first byte
             other.write_bytes(b"theirs")
-            real_replace(other, dest)
+            os.replace(other, dest)
             raise PermissionError(13, "held open by another program")
 
         with mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")), \
-                mock.patch.object(self.fetch.os, "replace", refused), mock.patch.object(self.fetch, "LOCKED_PAUSE_S", 0):
+                mock.patch.object(self.fetch, "_move_without_replacing", refused), mock.patch.object(self.fetch, "LOCKED_PAUSE_S", 0):
             with self.assertRaises(self.fetch.FetchError) as caught:
                 self.fetch_into(dest)
         self.assertEqual((caught.exception.code, caught.exception.part_kept), ("locked", True), caught.exception.text)
         self.assertEqual(dest.read_bytes() if dest.exists() else None, b"theirs")
         self.assertEqual(part.stat().st_size, len(self.data))
+
+    def test_without_hard_links_a_file_put_under_the_final_name_after_the_check_keeps_every_byte(self) -> None:
+        # Without hard links the folder is checked before the first byte. Afterwards another writer puts a file of its own
+        # under the final name: while the part is written, or at the very moment the checked part is moved there. The move
+        # never replaces it: the download ends with "exists", that file keeps every byte, and the part stays.
+        theirs = made_up("theirs", 4096)
+        real_move, real_fsync = self.fetch._move_without_replacing, os.fsync
+        for when in ("while the part is written", "as the part is moved"):
+            with self.subTest(when=when), contextlib.ExitStack() as stack:
+                dest = self.dir / when.replace(" ", "-") / "f.safetensors"
+                part = self.fetch.part_path(dest)
+                moves: list = []
+
+                def put_theirs(dest=dest) -> None:
+                    other = self.dir / "theirs.bin"
+                    other.write_bytes(theirs)
+                    os.replace(other, dest)
+
+                def fsync(fd, when=when, put_theirs=put_theirs) -> None:
+                    real_fsync(fd)
+                    if when == "while the part is written":
+                        put_theirs()
+
+                def move(src, dst, *args, when=when, part=part, moves=moves, put_theirs=put_theirs, **kwargs):
+                    moves.append((os.path.basename(str(dst)), len(self.hub.requests)))
+                    if when == "as the part is moved" and os.path.basename(str(src)) == part.name:
+                        put_theirs()
+                    return real_move(src, dst, *args, **kwargs)
+
+                stack.enter_context(mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")))
+                stack.enter_context(mock.patch.object(self.fetch.os, "fsync", fsync))
+                stack.enter_context(mock.patch.object(self.fetch, "_move_without_replacing", move))
+                requests = len(self.hub.requests)
+                with self.assertRaises(self.fetch.FetchError) as caught:
+                    self.fetch_into(dest)
+                self.assertEqual((caught.exception.code, caught.exception.part_kept), ("exists", True), caught.exception.text)
+                self.assertEqual(dest.read_bytes(), theirs)
+                self.assertEqual(part.read_bytes(), self.data)
+                self.assertEqual(moves[-1], (dest.name, requests + 1))  # the part's move, after its one request
+                if os.name != "nt":  # the check, before that request; Windows needs none (a rename never replaces)
+                    self.assertEqual((moves[0][0].endswith(self.fetch.PROBE_SUFFIX), moves[0][1]), (True, requests), moves)
+
+    def c_move_failing(self, code: int):  # noqa: ANN201 - what _c_library_move gives
+        """A stand-in for the C library's move that never replaces: it fails with ``code`` the way the C call does."""
+        import ctypes
+
+        def call(source: bytes, target: bytes) -> int:
+            ctypes.set_errno(code)
+            return -1
+        return ctypes, call
+
+    @unittest.skipIf(os.name == "nt", "Windows moves with a rename, which never replaces, on every file system")
+    def test_a_folder_with_neither_hard_links_nor_a_move_that_never_replaces_is_found_before_any_byte(self) -> None:
+        # No hard links, and no move that never replaces: the C library has no such call, the system has none (ENOSYS),
+        # or the file system lacks the flag (EINVAL on Linux, ENOTSUP on macOS). That is found before the first request:
+        # nothing is loaded, a part from before stays as it is, no name of the check stays behind, and the fact says why.
+        cases = [("no such call", None, None), *((errno.errorcode[code], code, self.c_move_failing(code))
+                                                 for code in (errno.ENOSYS, errno.EINVAL, errno.ENOTSUP))]
+        for name, code, found in cases:
+            for kept in (b"", self.data[:65536]):
+                with self.subTest(name, part_from_before=bool(kept)):
+                    dest = self.dir / f"{name.replace(' ', '-')}-{len(kept)}" / "f.safetensors"
+                    part = self.fetch.part_path(dest)
+                    dest.parent.mkdir()
+                    if kept:
+                        part.write_bytes(kept)
+                    requests = len(self.hub.requests)
+                    with mock.patch.object(self.fetch.os, "link", side_effect=OSError(errno.EPERM, os.strerror(errno.EPERM))), \
+                            mock.patch.object(self.fetch, "_c_library_move", return_value=found):
+                        with self.assertRaises(self.fetch.FetchError) as caught:
+                            self.fetch_into(dest)
+                    self.assertEqual((caught.exception.code, caught.exception.part_kept), ("no_safe_move", bool(kept)),
+                                     caught.exception.text)
+                    self.assertIn(f"Neither a hard link nor a move that never replaces a file works in {dest.parent} (hard link: "
+                                  f"{os.strerror(errno.EPERM)}; move: {os.strerror(errno.ENOSYS if found is None else code)})",
+                                  caught.exception.text)
+                    self.assertEqual(len(self.hub.requests), requests)
+                    self.assertEqual(sorted(p.name for p in dest.parent.iterdir()), [part.name] if kept else [])
+                    if kept:
+                        self.assertEqual(part.read_bytes(), kept)
+
+    def test_a_folder_with_hard_links_but_no_move_that_never_replaces_still_gets_the_file(self) -> None:
+        # Some shares have hard links but no move that never replaces (EINVAL): the check passes with a hard link, and the
+        # file is put in place.
+        dest = self.dir / "f.safetensors"
+        with mock.patch.object(self.fetch, "_c_library_move", return_value=self.c_move_failing(errno.EINVAL)):
+            self.assertTrue(self.fetch_into(dest))
+        self.assertEqual(dest.read_bytes(), self.data)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["f.safetensors"])
+
+    @unittest.skipIf(os.name == "nt", "Windows needs no check of the folder: its rename never replaces")
+    def test_a_check_that_fails_in_another_way_proves_nothing_and_the_download_goes_on(self) -> None:
+        # The move of the check fails for another reason than missing support (an I/O error), or there is no such move and
+        # the hard link of the check fails for another reason (no space for a moment): neither says that the folder lacks
+        # a way, so the download goes on and the file gets its name with a hard link.
+        real_link = os.link
+
+        def link(src, dst, *args, **kwargs):
+            if str(dst).endswith(self.fetch.PROBE_SUFFIX):
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real_link(src, dst, *args, **kwargs)
+
+        for name, code, patch_link in (("the move fails with EIO", errno.EIO, False),
+                                       ("no move, the hard link fails with ENOSPC", errno.EINVAL, True)):
+            with self.subTest(name), contextlib.ExitStack() as stack:
+                dest = self.dir / name.replace(" ", "-").replace(",", "") / "f.safetensors"
+                stack.enter_context(mock.patch.object(self.fetch, "_c_library_move", return_value=self.c_move_failing(code)))
+                if patch_link:
+                    stack.enter_context(mock.patch.object(self.fetch.os, "link", link))
+                self.assertTrue(self.fetch_into(dest))
+                self.assertEqual(dest.read_bytes(), self.data)
+                self.assertEqual(sorted(p.name for p in dest.parent.iterdir()), ["f.safetensors"])
+
+    @unittest.skipIf(os.name == "nt", "Windows moves with a rename, which never replaces, on every file system")
+    def test_a_checked_part_that_can_get_its_name_neither_way_stays_and_the_fact_says_why(self) -> None:
+        # The check before the first byte passed with a hard link, but the checked part gets none, and there is no move that
+        # never replaces: the part stays as it is, nothing is under the final name, and the fact says why.
+        dest = self.dir / "f.safetensors"
+        part = self.fetch.part_path(dest)
+        real_link = os.link
+
+        def link(src, dst, *args, **kwargs):
+            if os.path.basename(str(src)) == part.name:
+                raise OSError(errno.EPERM, "no hard links here")
+            return real_link(src, dst, *args, **kwargs)
+
+        with mock.patch.object(self.fetch.os, "link", link), \
+                mock.patch.object(self.fetch, "_c_library_move", return_value=self.c_move_failing(errno.EINVAL)):
+            with self.assertRaises(self.fetch.FetchError) as caught:
+                self.fetch_into(dest)
+        self.assertEqual((caught.exception.code, caught.exception.part_kept), ("no_safe_move", True), caught.exception.text)
+        self.assertIn(f"the checked file stayed as {part.name}", caught.exception.text)
+        self.assertEqual(part.read_bytes(), self.data)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), [part.name])
+        self.assertEqual(len(self.hub.requests), 1)
+
+    @unittest.skipIf(os.name == "nt", "Windows needs no check of the folder: its rename never replaces")
+    def test_the_names_the_folder_is_checked_with_are_removed_only_while_they_hold_the_downloads_own_file(self) -> None:
+        # Right after the check used them (the move, or the hard link where there is no move that never replaces), another
+        # writer puts files of its own under the names the folder is checked with. Those files stay byte for byte, and the
+        # download goes on and puts its file in place.
+        real_move, real_link = self.fetch._move_without_replacing, os.link
+        for way in ("move", "hard link"):
+            with self.subTest(way=way), contextlib.ExitStack() as stack:
+                dest = self.dir / way.replace(" ", "-") / "f.safetensors"
+                taken: list = []
+
+                def take(*names, taken=taken) -> None:
+                    for name in map(Path, names):
+                        other = self.dir / "theirs.bin"
+                        other.write_bytes(b"theirs " + name.name.encode())
+                        os.replace(other, name)
+                        taken.append(name)
+
+                def move(src, dst, *args, take=take, **kwargs) -> None:
+                    real_move(src, dst, *args, **kwargs)
+                    if str(dst).endswith(self.fetch.PROBE_SUFFIX):
+                        take(dst)
+
+                def link(src, dst, *args, take=take, **kwargs) -> None:
+                    real_link(src, dst, *args, **kwargs)
+                    if str(dst).endswith(self.fetch.PROBE_SUFFIX):
+                        take(src, dst)
+
+                if way == "move":
+                    stack.enter_context(mock.patch.object(self.fetch, "_move_without_replacing", move))
+                else:
+                    stack.enter_context(mock.patch.object(self.fetch, "_c_library_move", return_value=self.c_move_failing(errno.EINVAL)))
+                    stack.enter_context(mock.patch.object(self.fetch.os, "link", link))
+                self.assertTrue(self.fetch_into(dest))
+                self.assertEqual(dest.read_bytes(), self.data)
+                self.assertEqual(len(taken), 1 if way == "move" else 2)
+                for name in taken:
+                    self.assertEqual(name.read_bytes(), b"theirs " + name.name.encode())
+                self.assertEqual(sorted(p.name for p in dest.parent.iterdir()), sorted([dest.name, *(name.name for name in taken)]))
 
     def test_an_interrupted_download_goes_on_from_its_part_on_both_ways_of_putting_it_in_place(self) -> None:
         # Stopped after its first block, then started again: only the rest is asked for, the whole file is checked and put
@@ -2088,7 +2264,7 @@ class ModelFetchTests(unittest.TestCase):
         self.assertIn("*.hf.co and *.huggingface.co", data["network_hosts"]["huggingface.co"])
         models = [line for line in data["state_locations"] if line.startswith("ComfyUI's models folder")]
         self.assertEqual(len(models), 1, data["state_locations"])
-        for name in (PART, self.fetch.LOCK_SUFFIX, "Download in the Image model picker"):
+        for name in (PART, self.fetch.LOCK_SUFFIX, self.fetch.PROBE_SUFFIX, "Download in the Image model picker"):
             self.assertIn(name, models[0])
 
     def test_only_a_pinned_hugging_face_address_is_fetched(self) -> None:

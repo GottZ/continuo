@@ -8,18 +8,22 @@ download at a time holds a destination, between threads and processes alike: an 
 ``<name>.continuo-lock`` for the whole download. Part and lock are opened only as plain files with one name, never
 written through a link, and the part is then read and written through that one handle only. The file is put in place
 only when its size and sha256, read once more from that handle, are the ones on record, without replacing a file that is
-already there, and the download is done only if the final name then holds that very file. A name is removed only when it
-was just seen to hold the download's own file. Stdlib only, so the module is loaded on its own and needs no package.
+already there (a hard link, or a move that never replaces; on Linux and macOS the folder is tried for one of the two
+before any byte is loaded), and the download is done only if the final name then holds that very file. A name is removed
+only when it was just seen to hold the download's own file. Stdlib only, so the module is loaded on its own and needs no
+package.
 """
 from __future__ import annotations
 
 import errno
+import functools
 import hashlib
 import http.client
 import os
 import re
 import shutil
 import stat
+import sys
 import threading
 import time
 import urllib.error
@@ -56,6 +60,14 @@ LOCKED_TRIES = 20  # Windows: a file a virus scanner or ComfyUI's folder scan ho
 LOCKED_PAUSE_S = 0.25
 NO_FOLLOW = getattr(os, "O_NOFOLLOW", 0)  # POSIX: open() refuses a link as the name itself; os.open on Windows has none
 BINARY = getattr(os, "O_BINARY", 0)  # Windows: os.open is in text mode without it (line ends and Ctrl+Z translated)
+PROBE_SUFFIX = ".continuo-probe"  # the names a folder is tried with, before the first byte, for a way to place a file
+NO_HARD_LINKS = frozenset({errno.EPERM, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP})  # a file system without them
+AT_FDCWD = -100  # Linux <fcntl.h>: a relative path is read from the working folder
+RENAME_NOREPLACE = 1  # Linux <stdio.h>, renameat2: fail with EEXIST instead of replacing the target
+RENAME_EXCL = 0x4  # macOS <stdio.h>, renamex_np: fail with EEXIST instead of replacing the target
+# How a system, its C library or a file system says it has no move that never replaces: ENOSYS (no such call), EINVAL
+# (Linux: a flag the file system does not support), ENOTSUP (macOS: the same) and EOPNOTSUPP (ENOTSUP's twin).
+UNSUPPORTED = frozenset({errno.ENOSYS, errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP})
 
 
 class FetchError(Exception):
@@ -351,6 +363,97 @@ def _drop(part: Path, fd: int) -> None:
             os.close(fd)
 
 
+@functools.lru_cache(maxsize=1)
+def _c_library_move():  # noqa: ANN202 - (ctypes, a call of two byte paths) or None
+    """The C library's move that never replaces, with its flag bound: renameat2 with RENAME_NOREPLACE on Linux (glibc 2.28
+    and later), renamex_np with RENAME_EXCL on macOS. None elsewhere, and where the C library has no such call."""
+    try:
+        import ctypes
+        import ctypes.util
+        if sys.platform == "darwin":
+            call = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True).renamex_np
+            call.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+            return ctypes, lambda source, target: call(source, target, RENAME_EXCL)
+        if sys.platform.startswith("linux"):
+            call = ctypes.CDLL(None, use_errno=True).renameat2
+            call.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+            return ctypes, lambda source, target: call(AT_FDCWD, source, AT_FDCWD, target, RENAME_NOREPLACE)
+    except (ImportError, OSError, AttributeError):  # no ctypes, no C library to load, or no such call in it
+        pass
+    return None
+
+
+def _c_move(source: bytes, target: bytes) -> int:
+    """Move ``source`` onto ``target`` with the C library's call that never replaces: 0, or the error number it failed with
+    (ENOSYS where there is no such call)."""
+    found = _c_library_move()
+    if found is None:
+        return errno.ENOSYS
+    ctypes, call = found
+    return 0 if call(source, target) == 0 else (ctypes.get_errno() or errno.EIO)
+
+
+def _move_without_replacing(source: Path, target: Path) -> None:
+    """Move ``source`` onto ``target`` only while nothing is under ``target``: FileExistsError when something is, also when
+    it arrives at that very moment (on a local file system the kernel looks and moves in one step). Windows: a rename,
+    which never replaces. Elsewhere the C library's move (_c_move); where the system, its C library or the file system has
+    none, an OSError whose errno is in UNSUPPORTED."""
+    if os.name == "nt":
+        os.rename(source, target)
+        return
+    code = _c_move(os.fsencode(source), os.fsencode(target))
+    if code:
+        raise OSError(code, os.strerror(code), str(source), None, str(target))
+
+
+def _no_safe_move(folder: Path, link: OSError, move: OSError, outcome: str, *, part_kept: bool) -> FetchError:
+    """Neither way gives a name without replacing: the refusals of the hard link and of the move, and what happened."""
+    link_text, move_text = (exc.strerror or errno.errorcode.get(exc.errno, "refused") for exc in (link, move))
+    return FetchError("no_safe_move", f"Neither a hard link nor a move that never replaces a file works in {shown(folder)} "
+                      f"(hard link: {link_text}; move: {move_text}), so a file could not get its name there without the "
+                      f"risk of replacing another file of that name; {outcome}", part_kept=part_kept)
+
+
+def _no_place(dest: Path) -> tuple[OSError, OSError] | None:
+    """Before any byte is loaded: whether the folder of ``dest`` can give a file its name without replacing one, tried with
+    an empty file of the download's own under short-lived names beside it: a move that never replaces, else a hard link.
+    The refusals of the hard link and of the move when the system said it has neither (NO_HARD_LINKS, UNSUPPORTED); None
+    otherwise, also when a try failed in another way, which proves nothing either way: the final name is still given
+    without replacing. A name is removed only while it still holds that file. None on Windows without a try: its rename
+    never replaces."""
+    if os.name == "nt":
+        return None
+    source, target = (dest.with_name(f".{os.urandom(6).hex()}{PROBE_SUFFIX}") for _name in range(2))
+    try:
+        fd = os.open(source, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except OSError:
+        return None  # nothing could be tried here; making the part says why, if it fails too
+    try:
+        own = os.fstat(fd)
+    finally:
+        os.close(fd)
+    try:
+        try:
+            _move_without_replacing(source, target)
+            return None
+        except OSError as exc:
+            moved = exc
+        if moved.errno not in UNSUPPORTED:
+            return None
+        try:
+            os.link(source, target, follow_symlinks=False)
+        except OSError as exc:
+            return (exc, moved) if exc.errno in NO_HARD_LINKS else None
+        return None
+    finally:
+        for name in (source, target):
+            try:
+                if _names(name, own):
+                    os.unlink(name)
+            except OSError:
+                pass
+
+
 def _placed(dest: Path, part: Path, own: os.stat_result) -> None:
     """The final name holds the checked file; else FetchError("changed"), and what is under the name stays: whose it is
     cannot be told."""
@@ -361,10 +464,10 @@ def _placed(dest: Path, part: Path, own: os.stat_result) -> None:
 
 def _publish(part: Path, dest: Path, fd: int) -> bool:
     """Give the checked part, held open as ``fd`` (closed here), its final name without replacing a file that is there,
-    then check that the name holds that very file. A hard link where the file system has them; without, Windows moves the
-    part with a rename that never replaces, and elsewhere an empty file of our own claims the name before the part is moved
-    onto it (a file another writer moves onto the name in that moment is replaced). False when the part's own name could
-    not be removed afterwards (a hard link: the file is in place, the part's name stays beside it)."""
+    then check that the name holds that very file. A hard link where the file system has them; without, a move that never
+    replaces (_move_without_replacing), also for a file another writer puts under the name at that very moment. Where there
+    is neither, FetchError("no_safe_move"), and the part stays. False when the part's own name could not be removed
+    afterwards (a hard link: the file is in place, the part's name stays beside it)."""
     taken = "Another file of this name arrived in the folder meanwhile; it was left as it is"
     held = "The checked file could not be put in place: another program holds it open"
     try:
@@ -379,31 +482,16 @@ def _publish(part: Path, dest: Path, fd: int) -> bool:
             os.link(part, dest, follow_symlinks=False)  # POSIX: a link under the part's name gives its target no new name
         except FileExistsError as exc:
             raise _exists(dest, part, taken) from exc
-        except OSError:
-            # A file system without hard links (FAT, exFAT, some shares).
-            if os.name == "nt":
-                try:
-                    _when_free(lambda: os.rename(part, dest))  # Windows: a rename never replaces a file that is there
-                except FileExistsError as exc:
-                    raise _exists(dest, part, taken) from exc
-                except OSError as exc:
-                    raise FetchError("locked", held, part_kept=True) from exc
-                _placed(dest, part, own)
-                return True
-            # Claim the name with an empty file of our own, then move the part onto it.
+        except OSError as refused:
+            # A file system without hard links (FAT, exFAT, some shares): a move that never replaces.
             try:
-                empty = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+                _when_free(lambda: _move_without_replacing(part, dest))
             except FileExistsError as exc:
                 raise _exists(dest, part, taken) from exc
-            try:
-                mine = os.fstat(empty)
-            finally:
-                os.close(empty)
-            try:
-                _when_free(lambda: os.replace(part, dest))  # win_io: exempt (a fresh model file of many GB: _when_free waits longer)
             except OSError as exc:
-                if _names(dest, mine):  # only that empty file of our own goes; one another writer moved there stays
-                    os.unlink(dest)
+                if os.name != "nt" and exc.errno in UNSUPPORTED:
+                    raise _no_safe_move(dest.parent, refused, exc, f"the checked file stayed as {part.name}",
+                                        part_kept=True) from exc
                 raise FetchError("locked", held, part_kept=True) from exc
             _placed(dest, part, own)
             return True
@@ -535,6 +623,9 @@ def _fetch_held(held: _Held, url: str, dest: Path, size: int, sha256: str, stop:
     if have > size:
         _drop(part, held.take())
         have = 0
+    refused = _no_place(dest)  # found out now, not after a transfer of many GB
+    if refused:
+        raise _no_safe_move(dest.parent, *refused, "nothing was loaded", part_kept=bool(have))
     free = shutil.disk_usage(dest.parent).free
     if free < size - have + SPARE_BYTES:
         raise FetchError("disk_space", f"The disk has {amount(free)} free; this file needs {amount(size - have)} more, and "
