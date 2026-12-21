@@ -411,6 +411,22 @@ async def poll(request: PollRequest) -> dict[str, Any]:
     return result
 
 
+def _audio_video_refusal(request: PollRequest | CancelRequest, row: Any) -> dict[str, Any] | None:
+    # These Contract-3 workers own the lifecycle, including publication. No provider_job_id is expected.
+    tool = {_VOICE_CONNECTION: "continuo_voice_takes", _MUSIC_GEN_CONNECTION: "continuo_music_gen_takes"}.get(
+        getattr(row, "connection_id", None)
+    )
+    if tool is None:
+        return None
+    # Contract 3 keeps the project in the frozen request, not the ledger's project_id column.
+    project_id = row.request.get("project_id")
+    if project_id is not None and "expected_project_id" not in request.model_fields_set:
+        return _v4_error("expected_project_id_missing")
+    if request.expected_project_id != project_id:
+        return _v4_error("project_scope_mismatch")
+    return _error(f"The video tools cannot poll or cancel an audio job. Use {tool} to read its status.")
+
+
 async def _poll_route(request: PollRequest) -> dict[str, Any]:
     studio_job_id = request.id.strip()
     if not studio_job_id:
@@ -436,8 +452,9 @@ async def _poll_route(request: PollRequest) -> dict[str, Any]:
     if getattr(looked_up, "row_contract", None) == 4:
         return await _v4_poll_route(request, looked_up)
     if getattr(looked_up, "row_contract", None) == 3:
-        # Contract-3 Studio rows are the original Comfy lifecycle contract;
-        # keep its poll/publication path byte-for-byte isolated from V4.
+        refusal = _audio_video_refusal(request, looked_up)
+        if refusal is not None:
+            return refusal
         if getattr(looked_up, "provider_id", None) == "comfyui-local":
             return await _comfy_poll_route(request)
         args: dict[str, Any] = {"id": studio_job_id}
@@ -466,6 +483,9 @@ async def _cancel_route(request: CancelRequest) -> dict[str, Any]:
     except BaseException as exc:
         return _v4_exception(exc, prefix="Generation cancellation failed")
     if getattr(looked_up, "row_contract", None) == 3:
+        refusal = _audio_video_refusal(request, looked_up)
+        if refusal is not None:
+            return refusal
         if not studio_job_id.startswith("studio:"):
             return _error("Generation request is invalid")
         try:

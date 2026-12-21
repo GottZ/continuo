@@ -10,6 +10,7 @@ import asyncio
 import importlib
 import json
 import subprocess
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -198,6 +199,79 @@ def test_speak_one_line_three_times_publishes_three_sound_takes_in_media(env):
     assert Path(record.published_path).suffix == ".flac" and Path(record.published_path).is_relative_to(env.tmp / "project" / "output" / "Voice")  # p5d-frm: a generated take lands in the project output folder (Project decision 2, write-sites line)
     read = env.call("continuo_recipe_read", path=record.published_path, approved_roots=[str(Path(record.published_path).parent)], project_ref=env.ref)["data"]
     assert read["recipe"]["job_id"] == takes[0]["studio_job_id"] and read["recipe"]["target_id"] == "drama3-clone-v1"
+
+
+def test_video_poll_does_not_fail_a_running_voice_worker(env):
+    line, _ = _cast(env)
+    downloading, release = threading.Event(), threading.Event()
+    view = env.engine.view
+
+    def delayed_view(ref):
+        downloading.set()
+        assert release.wait(20), "test did not release the audio result"
+        return view(ref)
+
+    env.engine.view = delayed_view
+    out = env.call("continuo_voice_generate", project_ref=env.ref, line_id=line["id"],
+                   target_id="omnivoice-clone-v1", values={"seed": 4711})
+    assert out["ok"], out
+    try:
+        assert downloading.wait(10), "voice worker did not reach its result"
+        [job] = env.jobs.list_recent(project_id=env.ref["project_id"])
+        assert job.state == "running" and job.provider_job_id is None
+        clock = SimpleNamespace(time=lambda: job.created_at + 39)
+        with mock.patch.object(env.api._comfy_provider_module, "time", clock):
+            for offset in (39, 78, 113):
+                clock.time = lambda offset=offset: job.created_at + offset
+                poll = env.call("continuo_video_poll", id=job.studio_job_id, expected_project_id=env.ref["project_id"])
+        after = env.jobs.get_job(job.studio_job_id)
+    finally:
+        release.set()
+        env.settle()
+
+    [take] = env.call("continuo_voice_takes", project_ref=env.ref, line_id=line["id"])["data"]["takes"]
+    assert after == job, (after.state, after.reason_code, take["error"])
+    assert not poll["ok"] and "continuo_voice_takes" in poll["data"]["error"], poll
+    ready = env.jobs.get_job(job.studio_job_id)
+    assert take["state"] == ready.state == "ready", take
+    assert ready.publication_state == "published" and ready.provider_job_id is None
+    assert json.loads(ready.provider_output_identity_json)["prompt_id"] == "prompt-1"
+    assert [kind for kind, _ in env.engine.calls].count("submit") == 1
+    media = Path(ready.published_path)
+    assert list(media.parent.glob("*.flac")) == [media]
+    assert list(media.parent.glob("*.flux3.json")) == [media.with_suffix(".flux3.json")]
+    recipe = env.call("continuo_recipe_read", path=str(media), approved_roots=[str(media.parent)], project_ref=env.ref)
+    assert recipe["data"]["recipe"]["job_id"] == job.studio_job_id
+
+
+@pytest.mark.parametrize("connection,provider,target,tool", [
+    ("local-music", "comfyui-local", "sa3-small-music-v1", "continuo_music_gen_takes"),
+    ("local-voice", "local-voice", "voice-recording-v1", "continuo_voice_takes"),
+])
+def test_video_tools_refuse_audio_only_after_checking_project(env, connection, provider, target, tool):
+    project_id = env.ref["project_id"]
+    request = env.api.generation.GenerationRequest(client_request_id="audio-owner-test", provider_id=provider,
+                                                    target_id=target, args={"prompt": "Private job"}, project_id=project_id)
+    job = env.jobs.create_or_get_job(request, connection_id=connection, frozen_destination=str(env.folder),
+                                     requested_basename="private.flac")
+    foreign_id = "prj_" + ("0" if project_id[4] != "0" else "1") + project_id[5:]
+    with (mock.patch.object(env.api._comfy_client_module, "ComfyUIClient", side_effect=AssertionError("no engine")) as client,
+          mock.patch.object(env.api.flux3_provider, "poll", side_effect=AssertionError("no managed poll")) as paid):
+        for action in ("continuo_video_poll", "continuo_video_cancel"):
+            own = env.call(action, id=job.studio_job_id, expected_project_id=project_id)
+            foreign = env.call(action, id=job.studio_job_id, expected_project_id=foreign_id)
+            scratch = env.call(action, id=job.studio_job_id, expected_project_id=None)
+            missing = env.call(action, id=job.studio_job_id)
+            assert not own["ok"] and tool in own["data"]["error"], own
+            assert not foreign["ok"] and foreign["data"]["reason_code"] == "project_scope_mismatch", foreign
+            assert scratch == foreign
+            assert not missing["ok"] and missing["data"]["reason_code"] == "expected_project_id_missing", missing
+            for result in (own, foreign, missing):
+                assert "Private job" not in json.dumps(result) and "private.flac" not in json.dumps(result)
+            assert tool not in json.dumps(foreign) and tool not in json.dumps(missing)
+    client.assert_not_called()
+    paid.assert_not_called()
+    assert env.jobs.get_job(job.studio_job_id) == job
 
 
 def test_omnivoice_graph_keeps_model_loaded_false_and_drops_cues_it_lacks_with_a_warning(env):
