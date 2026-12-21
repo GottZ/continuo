@@ -6,7 +6,7 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "17002b24e758c92cee323f32be92627f247d254122863f78a5e5c8381cf08693"
+      "sha256": "c3ada0c39b161b330da8ffba885f2a8c061ed740f4726d830d441d52e994d6b1"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
@@ -608,12 +608,12 @@
         "image_geometry_jobs.py": "4bba53271b31515a15ef0f308516c0755379ad4406b0a6b5b4caf315b69965eb",
         "image_import.py": "f5674d9ee4bdb138ff565c954e0321848291f8f2d4e51001eeabc7da2d5fc8e2",
         "image_ingest.py": "194c27c08a274916a99e4a77969353792179c426ab769ec48e63b1211047c1e9",
-        "image_job_store.py": "310e3c59adc8b221c699a5d66571ddeb993be6b42422fdddf5ffc34f3a3e63c7",
+        "image_job_store.py": "37dcd26e9abb68ac3ab8627cf44028c4a2881183452cf2bc45b83d8db4bd9702",
         "image_mask_jobs.py": "dff22a93fdaffdb0be96b3abdbb7a0ef5a1579b7a751913b7bf1aabe02114b89",
         "image_material_read.py": "cc1ec9a590a7d0dca1bae3c1dfbff4c9c548203de1099c47cf875bd5719cd00b",
         "image_readiness.py": "0a59b712554e9fe9eceab914411b9d6fdbcd02aa7f61940b133783d4d7ee82e0",
         "image_upscale.py": "bb80310b8a479cc77bf3aa8b70cc51a65ebdad866a972817908b628d2bf2e9cf",
-        "image_workflow_contract.py": "2a460cfd4378b293da2937f3344f7d7bad0d4c4be5cb835596b03a4d3457d64b",
+        "image_workflow_contract.py": "d104a4481bb3a9ffa3c97cb684d4d9c48813888b7f94bcf4c073bb779619291c",
         "image_workflow_run.py": "19fb8f4d57c74d2234c90da138c3356fcd20f611b9cbf219d810fb7b02b4cbae",
         "image_workflow_runtime.py": "17dc4b34094ba42d5e2537b62a4563bcb1bb052346e3f84c6f673d2c20b532a2",
         "job_store.py": "b31393afa3df9fe62549c7e29ffa4ae5151da4858791f23e670bde8fe921e458",
