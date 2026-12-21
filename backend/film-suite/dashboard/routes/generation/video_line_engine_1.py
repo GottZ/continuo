@@ -347,10 +347,11 @@ def _vq_ended_any() -> bool:
 
 
 def _vq_ended_pass() -> None:
-    """Each tombstone's engine is asked to stop its prompt; the tombstone ends with that engine's answer. An engine that
-    gives none is asked again at the next look, also for its other tombstones (one wait per engine and look). Each ask
-    is claimed first; a tombstone another process asks about now is left to it, and a claim is given back when the
-    tombstone stays (an ask that raises is no answer), unless another process took it meanwhile."""
+    """Each tombstone's engine is asked to stop its prompt; the tombstone ends with that engine's answer. When a
+    tombstone stays (no answer, a delete or interrupt that was not taken, or nothing asked), that engine's other
+    tombstones wait for the next look too (one wait per engine and look). Each ask is claimed first; a tombstone another
+    process asks about now is left to it, and a claim is given back when the tombstone stays (an ask that raises is no
+    answer), unless another process took it meanwhile."""
     silent: set[str] = set()
     for engine, prompt_id in _vq_ended_live():
         if engine in silent:

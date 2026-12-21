@@ -513,8 +513,9 @@ def _ask_engine(method: str, url: str, body: object, timeout: float) -> tuple[in
     """One request under the trust rule (no redirect, ``timeout``): the HTTP status and the JSON answer (None when the
     body is no JSON), or (None, None) without an answer read whole: none, a reply that is not HTTP, or a body longer
     than MAX_JSON_BYTES or shorter than its Content-Length (cut off; http.client counts down what the header named, and
-    ignores a header that is no number). A queue that cannot be read whole may still hold the prompt, so it is never
-    taken for an answer without one."""
+    ignores a header that is no number). A queue cut off that way may still hold the prompt, so it is never taken for
+    an answer without one. A body sent without a Content-Length (and not chunked) ends with the connection: a cut there
+    cannot be told from its end, and it is read as it came."""
     data = None if body is None else json.dumps(body).encode("utf-8")
     request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"} if data else {},
                                      method=method)
