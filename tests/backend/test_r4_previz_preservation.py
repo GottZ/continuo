@@ -37,8 +37,11 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 import re
 import shutil
+import stat
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -146,6 +149,30 @@ def snapshot(root: Path) -> dict[str, tuple[str, int] | None]:
 
 def changed(before: dict, after: dict) -> list[str]:
     return sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+
+
+def _new_state_tombstones(root: Path, added: set[str], discarded: tuple[bytes, ...]) -> set[str]:
+    if os.name != "posix":
+        return set()
+    # Each successful POSIX unlink quarantines the exact bytes and an empty placeholder in the same directory.
+    # Check only additions: even a pre-existing, exactly named tombstone remains part of the preservation check.
+    residues = {rel for rel in added if re.fullmatch(r"state/\.film-suite-tombstone-[0-9a-f]{32}\.bin", rel)}
+    assert len(residues) == 2 * len(discarded), sorted(residues)
+    assert all(stat.S_ISREG((root / rel).lstat().st_mode) for rel in residues), sorted(residues)
+    assert Counter((root / rel).read_bytes() for rel in residues) == Counter(discarded + (b"",) * len(discarded))
+    return residues
+
+
+def _assert_only_cut_saved(root: Path, before: dict) -> None:
+    timeline, revision = "state/timeline.json", "state/timeline.json.r2"
+    after = snapshot(root)
+    assert timeline in before and timeline in after and revision not in before and revision in after
+    payload = (root / revision).read_bytes()
+    assert (root / timeline).read_bytes() == payload
+    # The POSIX no-replace publication of r2 cleans up one staging name; replacing the live Cut does not.
+    residues = _new_state_tombstones(root, after.keys() - before.keys(), (payload,))
+    assert after.keys() == before.keys() | {revision} | residues
+    assert [rel for rel in changed(before, after) if rel not in residues] == [timeline, revision]
 
 
 @pytest.fixture(scope="module")
@@ -289,7 +316,7 @@ def test_an_unrelated_cut_edit_saves_only_the_cut_and_reloads_with_previz_intact
     before = snapshot(old.directory)
     saved = old.tool("continuo_timeline_apply", project_ref=old.ref, expected_revision=1, ops=[{"op": "append", "clip": take("t2")}])
     assert saved["revision"] == 2, saved
-    assert changed(before, snapshot(old.directory)) == ["state/timeline.json", "state/timeline.json.r2"]
+    _assert_only_cut_saved(old.directory, before)
     assert all((old.directory / rel).read_bytes() == fixture_bytes()[rel] for rel in PREVIZ_FILES)
     for p in old.patches:  # a restart: a new backend with a new profile home opens the saved copy
         p.stop()
@@ -315,7 +342,7 @@ def test_a_missing_blockout_clip_opens_reads_and_writes_nothing(old):
     assert changed(before, snapshot(old.directory)) == [], "a missing clip is never written back, re-made or dropped from the cut"
     saved = old.tool("continuo_timeline_apply", project_ref=old.ref, expected_revision=1, ops=[{"op": "append", "clip": take("t2")}])
     assert saved["revision"] == 2, saved
-    assert changed(before, snapshot(old.directory)) == ["state/timeline.json", "state/timeline.json.r2"]
+    _assert_only_cut_saved(old.directory, before)
 
 
 def test_a_cut_save_that_fails_leaves_every_file_as_it_was(old):
@@ -843,6 +870,21 @@ def file_bytes(root: Path) -> dict[str, bytes | None]:
     return {p.relative_to(root).as_posix(): (p.read_bytes() if p.is_file() else None) for p in sorted(root.rglob("*"))}
 
 
+def _planning_tombstone_payloads(root: Path, journal: str) -> tuple[bytes, ...]:
+    # A newly created document leaves one pair from staging cleanup and one from rollback of its published name.
+    elements = (root / "state/elements.json").read_bytes()
+    if journal == "absent":
+        pending = (root / "state/planning-commit.json").read_bytes()
+        return elements, elements, pending, pending
+    return elements, elements
+
+
+def _assert_rolled_back(root: Path, before: dict, discarded: tuple[bytes, ...]) -> None:
+    after = file_bytes(root)
+    residues = _new_state_tombstones(root, after.keys() - before.keys(), discarded)
+    assert {rel: data for rel, data in after.items() if rel not in residues} == before
+
+
 @pytest.mark.parametrize("journal", ["kept", "absent"])
 def test_a_failed_multi_file_commit_leaves_a_file_that_did_not_exist_absent(old, journal):
     """A planning commit over several files that fails part-way rolls back to exactly what was there: a document that
@@ -856,9 +898,12 @@ def test_a_failed_multi_file_commit_leaves_a_file_that_did_not_exist_absent(old,
     open_both_ways(old)
     project_store = old.store.project_store
     real = project_store._atomic_replace_file
+    discarded = ()
 
     def failing(directory, target, *args, **kwargs):
+        nonlocal discarded
         if Path(target).name == "previz.json":  # the last file of the commit: the others were published already
+            discarded = _planning_tombstone_payloads(old.directory, journal)
             raise old.api.studio_core.ProjectError("project_io_failed", "simulated disk failure")
         return real(directory, target, *args, **kwargs)
 
@@ -866,7 +911,8 @@ def test_a_failed_multi_file_commit_leaves_a_file_that_did_not_exist_absent(old,
     with mock.patch.object(project_store, "_atomic_replace_file", side_effect=failing):
         blocked = old.route("projects_previz_block", "PrevizBlockRequest", project_ref=old.ref, scene=SCENE)
     assert blocked["ok"] is False, blocked
-    assert file_bytes(old.directory) == before, "after the rollback the folder holds the same files with the same bytes"
+    assert discarded, "the failure reached the last publication"
+    _assert_rolled_back(old.directory, before, discarded)
     blocked = old.route("projects_previz_block", "PrevizBlockRequest", project_ref=old.ref, scene=SCENE)
     assert blocked["ok"] and (old.directory / "state" / "elements.json").exists(), "a later save still works"
 
@@ -1092,9 +1138,10 @@ def test_after_a_process_died_mid_commit_the_restart_restores_the_folder_exactly
         with pytest.raises(ProcessDied):
             old.route("projects_previz_block", "PrevizBlockRequest", project_ref=old.ref, scene=SCENE)
     assert json.loads((old.directory / "state" / "planning-commit.json").read_bytes())["state"] == "pending"
+    discarded = _planning_tombstone_payloads(old.directory, journal)
     again = restart(old, "home-after-crash")
     read_previz_both_ways(again)  # the first planning open recovers
-    assert file_bytes(again.directory) == before, "the folder as before the commit, the journal included"
+    _assert_rolled_back(again.directory, before, discarded)
     quiet = snapshot(again.directory)
     read_previz_both_ways(again)
     plan_both_ways(again)
