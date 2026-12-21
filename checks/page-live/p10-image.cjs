@@ -24,9 +24,9 @@ module.exports = PL => async () => {
     S.p10 = { calls: [], refused: [], records: {} }
     const hex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, '0')).join('')
     const disc = (rgb) => { const c = document.createElement('canvas'); c.width = 600; c.height = 400; const g = c.getContext('2d'); g.fillStyle = `rgb(${rgb})`; g.beginPath(); g.arc(300, 200, 60, 0, Math.PI * 2); g.fill(); return c.toDataURL('image/png').split(',')[1] }
-    const op = (strength) => ({ available: true, strength })
+    const op = (strength, negative_allowed = false) => ({ available: true, strength, negative_allowed })
     const caps = { schema: 'studio.image-edit-capabilities/1', families: [
-      { family: 'qwen-image-2.1', label: 'Qwen-Image 2.1 Edit', operations: { fill: op(true), replace: op(true), remove: op(true), restyle: op(true), relight: op(false), outpaint: op(false) } },
+      { family: 'qwen-image-2.1', label: 'Qwen-Image 2.1 Edit', operations: { fill: op(true, true), replace: op(true, true), remove: op(true, true), restyle: op(true, true), relight: op(false, true), outpaint: op(false, true) } },
       { family: 'flux2-klein', label: 'FLUX.2 Klein Edit', operations: { fill: op(false), replace: op(false), remove: op(false), restyle: op(false), relight: op(false), outpaint: op(false) } }] }
     const view = rec => ({ schema: 'studio.image-edit-operation/1', kind: 'image_edit_status', owner_scope: rec.scope, edit_id: rec.id, operation_id: rec.op_id, operation: rec.operation, state: 'done',
       variants: rec.jobs.map((id, i) => ({ variant_index: i, seed: rec.seed + i, image_producer_job_id: id, state: 'done', raw_state: 'published', result: 'available' })) })
@@ -159,5 +159,16 @@ module.exports = PL => async () => {
     && a4 && !a4.ok && /Relight has no Strength/.test(reason(a4)) && n1 === n0,
   'P10IMAGE Hermes refusals name the reason: FLUX.2 Klein has no Strength, 1.5 is outside 0..1, Relight has no Strength; no request was sent ' + JSON.stringify({ a2: reason(a2), a3: reason(a3), a4: reason(a4), sent: n1 - n0 }))
   await PL.shot('p10-image-strength')
+
+  await pickOp('Fill'); await pickModel('qwen-image-2.1')
+  const avoid = PL.page.getByTestId('fw-gen-avoid')
+  const shown = await avoid.isVisible()
+  if (shown) await avoid.fill('lettering and logos')
+  await PL.page.click(q('[data-testid="fw-gen-run"]'))
+  await wait(n => window.__fake.p10.calls.length === n, n1 + 1)
+  const firstAvoid = await PL.page.evaluate(() => window.__fake.p10.calls.at(-1))
+  PL.step(shown && firstAvoid?.model?.family === 'qwen-image-2.1' && firstAvoid.negative === 'lettering and logos',
+    'Avoid on the capable Edit model is sent in the request: ' + JSON.stringify({ shown, negative: firstAvoid?.negative }))
+
   PL.frame = null; PL.v2Mode = null
 }

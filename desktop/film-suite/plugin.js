@@ -79054,8 +79054,13 @@ var skyMatch = (pct4) => {
   const k = Math.max(0, Math.min(100, Math.round(pct4))) / SKY_MATCH_DEFAULT;
   return { lighting: Math.min(100, Math.round(50 * k)), color: Math.min(100, Math.round(50 * k)), reflect: Math.min(100, Math.round(70 * k)) };
 };
+var editOperation = (fam, op) => (EDIT_MODELS.all || []).find((f2) => f2.family === fam)?.operations?.[op];
+var editTakesAvoid = (fam, op) => {
+  const cap3 = editOperation(fam, op);
+  return cap3?.available === true && cap3.negative_allowed === true;
+};
 var strengthFor = (fam, o) => {
-  const f2 = (EDIT_MODELS.all || []).find((x) => x.family === fam), c = f2 && f2.operations ? f2.operations[o] : null;
+  const f2 = (EDIT_MODELS.all || []).find((x) => x.family === fam), c = f2?.operations?.[o];
   const label2 = f2 && typeof f2.label === "string" && f2.label ? f2.label : fam || "This model";
   const takes = Boolean(c && c.available && c.strength === true);
   return { takes, why: takes ? "" : `${label2} always replaces the area` };
@@ -79090,6 +79095,7 @@ function useImageGenerative({ doc: doc2, dev, commit, gestureRef, endBefore, mod
   const [op, setOp] = useState(() => draftAt && LAYER_OPS.includes(draftAt.op) ? draftAt.op : "fill");
   const [prompt, setPrompt] = useState(() => draftAt ? draftAt.prompt : "");
   const [target, setTarget] = useState(() => draftAt ? draftAt.target : "");
+  const [avoidByModel, setAvoidByModel] = useState({});
   const [lightMore, setLightMore] = useState("");
   const [variants, setVariants] = useState(1);
   const [models, setModels] = useState(EDIT_MODELS.list || []);
@@ -79286,6 +79292,7 @@ function useImageGenerative({ doc: doc2, dev, commit, gestureRef, endBefore, mod
     const sd = Number.isInteger(req.seed) ? req.seed : seed;
     const fam = typeof req.model === "string" && req.model ? req.model : o === op ? model : (familiesFor(EDIT_MODELS.all || [], [o])[0] || {}).id || model;
     if (fam && editModelWhy(fam, o)) return { ok: false, reason: editModelWhy(fam, o) };
+    const negative = editTakesAvoid(fam, o) ? (avoidByModel[fam] || "").trim() : "";
     const st = strengthFor(fam, o);
     const pct4 = typeof req.strength === "number" ? Math.round(req.strength * 100) : strengthPct(o);
     if (Number.isInteger(pct4) && pct4 < 100 && !st.takes && typeof req.strength === "number") return { ok: false, reason: st.why };
@@ -79318,6 +79325,7 @@ function useImageGenerative({ doc: doc2, dev, commit, gestureRef, endBefore, mod
         mask: { png_b64: b64(png), sha256: msha },
         operation: o,
         prompt: text2 || null,
+        ...negative ? { negative } : {},
         variants: n,
         seed: sd,
         ...strength !== null ? { strength: strength / 100 } : {},
@@ -79562,6 +79570,7 @@ function useImageGenerative({ doc: doc2, dev, commit, gestureRef, endBefore, mod
     op === "relight" ? light.rows : null,
     op === "relight" ? field("Also", lightMore, setLightMore, "fw-gen-light-more", "hard shadows") : null,
     needPrompt ? field(op === "replace" ? "With" : op === "restyle" ? "Style" : "Prompt", prompt, setPrompt, "fw-gen-prompt", op === "replace" ? "a glass of red wine" : op === "restyle" ? "a loose watercolour painting" : "green grass") : null,
+    editTakesAvoid(model, op) ? field("Avoid", avoidByModel[model] || "", (value) => setAvoidByModel((old) => ({ ...old, [model]: value })), "fw-gen-avoid", "") : null,
     strengthRow,
     matchRow,
     op !== "relight" ? jsxs43("div", { className: "fw-prow", "data-testid": "fw-gen-enhance-row", children: [jsx50("span", { className: "fw-lbl", children: "Enhance" }, "l"), jsx50("div", { className: "fw-pctl", children: jsxs43("label", { className: "fw-check", title: "Enhance prompt: a local model rewrites your prompt before the run (slower)", children: [jsx50("input", { type: "checkbox", checked: enhance, "data-testid": "fw-gen-enhance", onChange: (e) => setEnhance(e.target.checked) }, "i"), jsx50("span", { children: "Enhance prompt" }, "t")] }) }, "c")] }, "enh") : null,
