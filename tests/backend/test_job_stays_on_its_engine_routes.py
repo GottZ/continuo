@@ -410,7 +410,7 @@ class EngineGoneTests(_line.LineRouteFixture):
         self.assertEqual(cancelled["reason_text"], self._cause())
         self.assertEqual((self.ledger(first).state, self.ledger(first).reason_code), ("cancelled", "unreachable"))
         self.assertEqual([call.args[-1] for call in released.call_args_list], ["cancelled"])  # its delivery is released
-        self.assertEqual(self.asked, [("history", self.a.origin), ("cancel_prompt", self.a.origin)])
+        self.assertEqual(self.asked, [("queue", self.a.origin), ("cancel_prompt", self.a.origin)])
         self.assertEqual(self.b.requests, [])
 
     def _cause(self) -> str:
