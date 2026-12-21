@@ -10,8 +10,8 @@ FILES = ("qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.system_prompt.txt",
 
 def test_the_reference_names_both_states_the_files_and_the_fact():
     raw = REF.read_bytes()
-    assert raw.count(b"\n") == raw.count(b"\r\n")  # the file keeps CRLF
-    text = raw.decode("utf-8").replace("\r\n", "\n")
+    assert b"\r" not in raw  # its line ends are fixed: the package hash covers these bytes on every system
+    text = raw.decode("utf-8")
     assert "| | Continuo, texts present | Continuo, texts absent | Qwen's contract |" in text
     assert "| thinking | on | off |" in text and "8192 tokens + presence 0" in text
     assert all(f"`{name}`" in text for name in FILES) and "`text_encoders`" in text
