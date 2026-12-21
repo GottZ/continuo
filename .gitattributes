@@ -242,3 +242,5 @@ workflows/model-sources.json text eol=lf
 backend/film-suite/dashboard/samples/**/*.jpg binary
 backend/film-suite/dashboard/samples/**/*.mp3 binary
 backend/film-suite/dashboard/samples/**/*.mp4 binary
+# Its test pins the raw bytes.
+tests/fixtures/image-contract/examples/bindings-v1.json text eol=lf

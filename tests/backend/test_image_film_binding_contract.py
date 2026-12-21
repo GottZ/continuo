@@ -154,7 +154,7 @@ class ImageFilmBindingContractTests(unittest.TestCase):
         original = self.v1_path.read_bytes()
         self.assertEqual(
             hashlib.sha256(original).hexdigest(),
-            "c9e8897cd3e15ce1ae72f793ca29b8b5ec8ab1cb3cc8ec2a6e8b76e8129efdb1",
+            "6ddccd0a694b6e79f413987f7c9a72234e3ce4a656939b75e0d7613db61d08e4",
         )
         value = self.v1()
         projected = self.require_contract().project_v1_to_v2(value, self.expected_project_id)
