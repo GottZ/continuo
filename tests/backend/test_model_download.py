@@ -2065,6 +2065,55 @@ class ModelFetchTests(unittest.TestCase):
                 self.assertEqual(self.hub.requests[-1]["range"], None)
                 self.assertEqual(changed.read_bytes(), self.data)
 
+    def test_each_block_is_counted_just_before_it_is_written_and_a_restart_from_zero_counts_again(self) -> None:
+        # wrote() gets the length of each block before the block reaches the part: a part from before that is read back
+        # counts nothing, the rest after a Range counts once, a part started over from zero after a 200 to a Range counts
+        # whole, and a block whose writing fails still counts.
+        for name, kept, ignore_range, counted_bytes in (("from zero", 0, False, 200_000), ("resumed", 65536, False, 200_000 - 65536),
+                                                        ("started over", 150_000, True, 200_000)):
+            with self.subTest(name):
+                dest = self.dir / name.replace(" ", "-") / "f.safetensors"
+                dest.parent.mkdir()
+                part = self.fetch.part_path(dest)
+                if kept:
+                    part.write_bytes(self.data[:kept])
+                self.hub.ignore_range = ignore_range
+                counted: list = []
+                before: list = []
+
+                def wrote(count: int, part=part, counted=counted, before=before) -> None:
+                    before.append(part.stat().st_size)
+                    counted.append(count)
+
+                self.assertTrue(self.fetch_into(dest, wrote=wrote))
+                self.assertEqual(sum(counted), counted_bytes)
+                self.assertTrue(all(0 < count <= self.fetch.CHUNK_BYTES for count in counted), counted)
+                start = 0 if ignore_range else kept
+                self.assertEqual(before, [start + sum(counted[:i]) for i in range(len(counted))])  # not written yet
+                self.assertEqual(dest.read_bytes(), self.data)
+        self.hub.ignore_range = False
+        dest = self.dir / "full" / "f.safetensors"
+        real_open = open
+        writes: list = []
+
+        class Full(io.FileIO):
+            def write(self, block) -> int:  # the second block fails as it is written
+                writes.append(len(block))
+                if len(writes) == 2:
+                    raise OSError(errno.ENOSPC, "No space left on device")
+                return super().write(block)
+
+        def opened(file, mode="r", *args, **kwargs):
+            if isinstance(file, int) and mode == "wb":
+                return Full(file, "wb", closefd=False)
+            return real_open(file, mode, *args, **kwargs)
+
+        counted = []
+        with mock.patch.object(self.fetch, "open", opened, create=True), self.assertRaises(self.fetch.FetchError) as caught:
+            self.fetch_into(dest, wrote=counted.append)
+        self.assertEqual(caught.exception.code, "disk_full", caught.exception.text)
+        self.assertEqual(counted, writes)
+
     def test_without_hard_links_a_second_download_of_one_file_is_refused_and_then_finds_it_in_place(self) -> None:
         # Two downloads of one file at once on a file system without hard links: the second is refused while the first
         # holds the file; once the first is done, the second finds the file under its name and leaves it.
