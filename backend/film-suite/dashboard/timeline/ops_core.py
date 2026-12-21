@@ -898,6 +898,38 @@ def op_place_music(state, args, ctx):
     return {"op": "place_music", "track": track["id"], "created": [ident], "removed": sorted(old)}
 
 
+def _music_source_target(state, args):
+    timeline = _timeline(state, args)
+    track, _, item = _clip(timeline, args["clip"])
+    if track["kind"] != "audio" or track["role"] != "music":
+        fail("invalid_op", "Not a music clip")
+    _unlocked(track)
+    _not_linked(item)
+    return timeline, item
+
+
+def op_swap_music_source(state, args, ctx):
+    _args(args, ("clip", "ref", "media_info"))
+    timeline, item = _music_source_target(state, args)
+    ref, info = args["ref"], args["media_info"]
+    if not isinstance(ref, str) or not _FILE_RE.fullmatch(ref):
+        fail("no_sound", "Not a sound file")
+    if not isinstance(info, dict):
+        _bad("media_info must be an object")
+    frames = _int(info.get("frames"), "media_info.frames", 0)
+    needed = item["source_in_frame"] + used_source_frames(item["duration_frames"], item["source_rate"], timeline["rate"])
+    if frames < max(1, needed):
+        fail("out_of_range", f"File has {frames} frames; clip needs {max(1, needed)} frames")
+    if any(key["source_frame"] > frames for key in item.get("volume_keys", ())):
+        last_key = item["volume_keys"][-1]["source_frame"]
+        fail("out_of_range", f"File has {frames} frames; last volume key is at frame {last_key}")
+    if item["source"] != {"kind": "media", "ref": ref}:
+        item["source"] = {"kind": "media", "ref": ref}
+        item.pop("map_id", None)  # The map describes the previous recording, not its replacement.
+    item["media_info"] = info
+    return {"op": "swap_music_source", "clip": item["id"], "ref": ref}
+
+
 def op_remove_music(state, args, ctx):
     _args(args, ())
     timeline = _timeline(state, args)
@@ -1093,6 +1125,7 @@ CORE_OPS: dict[str, Callable[[dict[str, Any], dict[str, Any], dict[str, Any]], d
     "swap_take": op_swap_take, "set_audio": op_set_audio, "set_enabled": op_set_enabled,
     "set_label": op_set_label, "add_marker": op_add_marker, "move_marker": op_move_marker,
     "remove_marker": op_remove_marker, "place_music": op_place_music, "remove_music": op_remove_music,
+    "swap_music_source": op_swap_music_source,
     "fit_to_beats": op_fit_to_beats, "put_slot": op_put_slot, "add_timeline": op_add_timeline,
     "set_active": op_set_active, "rename_timeline": op_rename_timeline,
 }

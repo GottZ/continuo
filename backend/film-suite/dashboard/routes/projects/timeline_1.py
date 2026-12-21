@@ -434,6 +434,27 @@ def _timeline_enrich(ops: list[dict[str, Any]], project_id: str, state: dict[str
             current = at()
             out.append(_timeline_duck_speech(op, index, project_id, current))
             continue
+        if op.get("op") == "swap_music_source":
+            core = _timeline_module("ops_core")
+            current = at()
+            try:
+                core._args(op, ("clip", "ref"))
+                _, item = core._music_source_target(current, op)
+            except core.TimelineError as exc:
+                exc.op_index = index
+                raise
+            ref = op["ref"]
+            if not isinstance(ref, str) or not core._FILE_RE.fullmatch(ref):
+                raise _timeline_place_refusal("no_sound", index, "Not a sound file")
+            # Replacement files must be registered in this project, not taken from the shared analysis cache.
+            fact = resolver.resolve_ref(ref, **{**lookups, "footage": _timeline_footage_lookup(project_id)})
+            if fact["status"] != "online":
+                raise _timeline_place_refusal("source_offline", index, "Sound file is offline")
+            if not fact.get("audio"):
+                raise _timeline_place_refusal("no_sound", index, "Not a sound file")
+            op["media_info"], _ = _timeline_sound_info(fact, item["source_rate"], index)
+            out.append(op)
+            continue
         sound = op.get("clip") if op.get("op") == "place_audio" else None
         if isinstance(sound, dict) and "media_info" not in sound:
             ref = (sound.get("source") or {}).get("ref")
@@ -568,14 +589,17 @@ async def projects_timeline_apply(request: TimelineApplyRequest) -> dict[str, An
         revision, before = await asyncio.to_thread(_timeline_current, store, directory, project_id)
         if request.expected_revision != revision:
             raise studio_core.ProjectError("timeline_conflict", f"the timeline is at revision {revision}")
-        before = await asyncio.to_thread(_timeline_shot_link, before, store, directory, project_id)
+        source_only = all(isinstance(op, dict) and op.get("op") == "swap_music_source" for op in request.ops)
+        if not source_only:
+            before = await asyncio.to_thread(_timeline_shot_link, before, store, directory, project_id)
         reserved = (await asyncio.to_thread(_timeline_reserved_places, store, directory, project_id, before)
                     if any(isinstance(op, dict) and op.get("op") in _TIMELINE_PLACE_MAKERS for op in request.ops) else frozenset())
         ops = await asyncio.to_thread(_timeline_enrich, request.ops, project_id, before, reserved)
         after, results = _timeline_module("ops").apply_ops(before, ops, reserved_places=reserved)
-        after = await asyncio.to_thread(_timeline_shot_link, after, store, directory, project_id)
-        # Lane p12-cutb (CUT-043): the music ducks under the edited dialogue in this same revision (one Undo).
-        ducking = await asyncio.to_thread(_timeline_reduck, before, after, ops, project_id)
+        if not source_only:
+            after = await asyncio.to_thread(_timeline_shot_link, after, store, directory, project_id)
+        # Ducking follows changed dialogue timing, not a music clip's new sound file.
+        ducking = None if source_only else await asyncio.to_thread(_timeline_reduck, before, after, ops, project_id)
         summary = _timeline_module("document").summarize(before, after)
         by = _caller_by(request.by)  # lane w34-sec (finding 18): a Hermes call is Hermes' revision, labelled so
         # Lane w39-words: a label the caller passes is kept as written; without one, the editor's phrases of the ops

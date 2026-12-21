@@ -40,6 +40,7 @@ OP_PHRASES: dict[str, str] = {
     "overwrite": "Place on track",
     "place_audio": "Place sound",
     "place_music": "Place song",
+    "swap_music_source": "Replace sound file",
     "place_with_parent": "Place continuation",
     "put_slot": "Update shot takes",
     "remove_audio_track": "Remove sound track",
