@@ -179,6 +179,33 @@ module.exports = PL => async () => {
   PL.step(shown && firstAvoid?.model?.family === 'qwen-image-2.1' && firstAvoid.negative === 'lettering and logos',
     'Avoid on the capable Edit model is sent in the request: ' + JSON.stringify({ shown, negative: firstAvoid?.negative }))
 
+  const idleAfter = (calls, layers) => PL.page.waitForFunction(([calls, layers]) => {
+    const g = window.__fake.bridge.state.develop?.generative
+    return window.__fake.p10.calls.length === calls && g && !g.job && g.layers.length === layers && g.layers.every(l => l.ready)
+  }, [calls, layers])
+  await idleAfter(n1 + 1, 5)
+  const newLayer = (await gen()).layers.at(-1).id
+  await PL.shot('knobs-image-avoid-on')
+  await pickModel('flux2-klein')
+  const hidden = !await avoid.isVisible()
+  await PL.page.click(q('[data-testid="fw-gen-run"]'))
+  await idleAfter(n1 + 2, 6)
+  const offBody = await PL.page.evaluate(() => window.__fake.p10.calls.at(-1))
+  await PL.shot('knobs-image-avoid-off')
+  await pickModel('qwen-image-2.1')
+  PL.step(hidden && offBody?.model?.family === 'flux2-klein' && !Object.hasOwn(offBody, 'negative') && await avoid.inputValue() === 'lettering and logos',
+    'Switching away hides and omits Avoid; returning restores the draft')
+  await avoid.fill('draft must not leak into a replay')
+  const oldReplay = await agent('regenerate_layer', { layer: 1 })
+  await idleAfter(n1 + 3, 6)
+  const oldBody = await PL.page.evaluate(() => window.__fake.p10.calls.at(-1))
+  const newReplay = await agent('regenerate_layer', { layer: newLayer })
+  await idleAfter(n1 + 4, 6)
+  const newBody = await PL.page.evaluate(() => window.__fake.p10.calls.at(-1))
+  PL.step(oldReplay?.ok && oldBody?.operation === 'replace' && oldBody?.prompt === hand?.prompt && oldBody?.seed === hand?.seed && !Object.hasOwn(oldBody, 'negative')
+    && newReplay?.ok && newBody?.operation === 'fill' && newBody?.negative === 'lettering and logos',
+    'Regenerate keeps the recorded Avoid value, including its absence on an older layer: ' + JSON.stringify({ newLayer, oldOp: oldBody?.operation, oldNegative: oldBody?.negative, newOp: newBody?.operation, newNegative: newBody?.negative }))
+
   await PL.page.click(q('[data-testid="fw-emode-crop"]'))
   await PL.page.waitForSelector(q('[data-testid="fw-op-model"] select'))
   await PL.page.selectOption(q('[data-testid="fw-op-model"] select'), 'qwen-image-2.1')
@@ -187,7 +214,7 @@ module.exports = PL => async () => {
   if (outShown) await outAvoid.fill('no lettering in the margin')
   await PL.page.fill(q('[data-testid="fw-op-left"] input'), '32'); await PL.page.keyboard.press('Tab')
   await PL.page.click(q('[data-testid="fw-op-run"]'))
-  await wait(n => window.__fake.p10.calls.length === n, n1 + 2)
+  await wait(n => window.__fake.p10.calls.length === n, n1 + 5)
   const outBody = await PL.page.evaluate(() => window.__fake.p10.calls.at(-1))
   PL.step(outShown && outBody?.operation === 'outpaint' && outBody.negative === 'no lettering in the margin',
     'Avoid on the capable Outpaint model is sent in the request: ' + JSON.stringify({ outShown, negative: outBody?.negative }))

@@ -1166,6 +1166,21 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(caps["schema"], "studio.image-edit-capabilities/1")
         self.assertEqual(caps["wired_operations"], ["fill", "replace", "remove", "restyle", "outpaint", "relight", "box"])  # + Image Box (w2-imgbox)
 
+    async def test_edit_capability_and_submit_agree_on_avoid(self) -> None:
+        caps = (await self.http.get("/image/edit/capabilities")).json()
+        allowed = {op["target_id"] for family in caps["families"] for op in family["operations"].values()
+                   if op.get("negative_allowed") is True}
+        self.assertEqual(allowed, {"qwen-image-2.1-edit-pe-v3"})
+        qwen = next(f for f in caps["families"] if f["family"] == "qwen-image-2.1")
+        self.assertEqual({name for name, op in qwen["operations"].items() if op.get("negative_allowed")},
+                         {"fill", "remove", "replace", "restyle", "relight", "outpaint"})
+        sent = await self.http.post("/image/edit", json=self.body(negative="lettering and logos", variants=1,
+                                                                  model={"family": "qwen-image-2.1"}))
+        self.assertEqual(sent.status_code, 200, sent.text)
+        graph = self.engine.submits[0]["graph"]
+        self.assertEqual(graph["490"]["inputs"]["negative_prompt"], "lettering and logos")
+        self.assertEqual(graph["487"]["inputs"]["negative"], ["490", 1])
+
     async def test_edit_job_keep_is_refused_honestly_and_create_still_works(self) -> None:
         ans = (await self.http.post("/image/edit", json=self.body(variants=1))).json()
         await self.http.get("/image/edit/status", params={"edit": ans["edit_id"], "scope": SCOPE})

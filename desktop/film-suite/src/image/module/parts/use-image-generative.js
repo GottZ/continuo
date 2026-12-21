@@ -238,7 +238,7 @@ export function useImageGenerative({ doc, dev, commit, gestureRef, endBefore, mo
   const [op, setOp] = useState(() => (draftAt && LAYER_OPS.includes(draftAt.op) ? draftAt.op : 'fill'))
   const [prompt, setPrompt] = useState(() => (draftAt ? draftAt.prompt : ''))
   const [target, setTarget] = useState(() => (draftAt ? draftAt.target : ''))
-  const [avoidByModel, setAvoidByModel] = useState({})
+  const [avoidByModel, setAvoidByModel] = useState(() => draftAt?.avoidByModel || {})
   const [lightMore, setLightMore] = useState('')
   const [variants, setVariants] = useState(1)
   const [models, setModels] = useState(EDIT_MODELS.list || [])
@@ -271,18 +271,19 @@ export function useImageGenerative({ doc, dev, commit, gestureRef, endBefore, mo
     if (draftScopeRef.current !== scope) { // another project: its own draft comes back
       draftScopeRef.current = scope
       const d = editDraftRead(storageGet(IMAGE_EDIT_DRAFT_KEY, null), scope)
-      setOp(d && LAYER_OPS.includes(d.op) ? d.op : 'fill'); setPrompt(d ? d.prompt : ''); setTarget(d ? d.target : ''); setModel(d ? d.model : ''); setStrengthBy(d ? d.strengthBy : {})
+      setOp(d && LAYER_OPS.includes(d.op) ? d.op : 'fill'); setPrompt(d ? d.prompt : ''); setTarget(d ? d.target : ''); setModel(d ? d.model : ''); setStrengthBy(d ? d.strengthBy : {}); setAvoidByModel(d?.avoidByModel || {})
       return
     }
     if (!scope) return
     const stored = storageGet(IMAGE_EDIT_DRAFT_KEY, null)
     const all = { ...(stored && typeof stored === 'object' ? stored : {}) }
-    if (op === 'fill' && !prompt && !target && !modelPick && !Object.keys(strengthBy).length) { // the defaults: no draft
+    const avoids = Object.keys(avoidByModel).length
+    if (op === 'fill' && !prompt && !target && !modelPick && !Object.keys(strengthBy).length && !avoids) { // the defaults: no draft
       if (!(scope in all)) return
       delete all[scope]
-    } else all[scope] = { op, prompt: prompt.slice(0, 8000), target: target.slice(0, 400), model: modelPick, strengthBy }
+    } else all[scope] = { op, prompt: prompt.slice(0, 8000), target: target.slice(0, 400), model: modelPick, strengthBy, ...(avoids ? { avoidByModel } : {}) }
     storageSet(IMAGE_EDIT_DRAFT_KEY, all)
-  }, [scope, op, prompt, target, modelPick, strengthBy])
+  }, [scope, op, prompt, target, modelPick, strengthBy, avoidByModel])
   const strengthPct = o => (Number.isInteger(strengthBy[o]) ? strengthBy[o] : STRENGTH_DEFAULT[o])
   const [job, setJob] = useState(null) // { state, text, edit?, at } | { state: 'failed', text }
   const [got, setGot] = useState(0)
@@ -387,7 +388,8 @@ export function useImageGenerative({ doc, dev, commit, gestureRef, endBefore, mo
     const sd = Number.isInteger(req.seed) ? req.seed : seed
     const fam = typeof req.model === 'string' && req.model ? req.model : o === op ? model : (familiesFor(EDIT_MODELS.all || [], [o])[0] || {}).id || model
     if (fam && editModelWhy(fam, o)) return { ok: false, reason: editModelWhy(fam, o) }
-    const negative = editTakesAvoid(fam, o) ? (avoidByModel[fam] || '').trim() : ''
+    const avoid = req.regen ? req.recordedAvoid : avoidByModel[fam]
+    const negative = editTakesAvoid(fam, o) ? (avoid || '').trim() : ''
     const st = strengthFor(fam, o)
     const pct = typeof req.strength === 'number' ? Math.round(req.strength * 100) : strengthPct(o)
     if (Number.isInteger(pct) && pct < 100 && !st.takes && typeof req.strength === 'number') return { ok: false, reason: st.why }
@@ -439,7 +441,7 @@ export function useImageGenerative({ doc, dev, commit, gestureRef, endBefore, mo
       }
       if (!doc || doc.key !== docKey) { setJob(null); return { ok: false, reason: 'The picture changed' } }
       const usable = s.variants.filter(v => v.raw_state === 'published').map(v => v.variant_index)
-      const extra = { src, seed: sd, sel: msha, ...(strength !== null && strength < 100 ? { strength } : {}), ...(skyOpts.sky ? { sky: skyOpts.sky } : {}) }
+      const extra = { src, seed: sd, sel: msha, ...(negative ? { negative } : {}), ...(strength !== null && strength < 100 ? { strength } : {}), ...(skyOpts.sky ? { sky: skyOpts.sky } : {}) }
       if (regen) {
         const now = developLayers(devRef.current), cur = now.find(x => x.id === regen.id)
         if (!cur) { setJob(null); return { ok: false, reason: 'The layer was deleted' } }
@@ -577,7 +579,7 @@ export function useImageGenerative({ doc, dev, commit, gestureRef, endBefore, mo
       const f = new Float32Array(w * h), plane = new Uint8Array(w * h)
       segSample(l.sel, w, h, f)
       for (let i = 0; i < f.length; i++) plane[i] = Math.round(f[i] * 255)
-      const done = await run({ regen: l.id, bridgeActionId, operation: l.op, prompt: l.prompt, target: l.target || '', variants: l.variants, seed: l.seed, model: l.model || '', ...(Number.isInteger(l.strength) ? { strength: l.strength / 100 } : {}), ...(layerRegenSky(l, masks) ? { sky: layerRegenSky(l, masks) } : {}), plane, area: l.area || '', live: false })
+      const done = await run({ regen: l.id, bridgeActionId, operation: l.op, prompt: l.prompt, recordedAvoid: l.negative, target: l.target || '', variants: l.variants, seed: l.seed, model: l.model || '', ...(Number.isInteger(l.strength) ? { strength: l.strength / 100 } : {}), ...(layerRegenSky(l, masks) ? { sky: layerRegenSky(l, masks) } : {}), plane, area: l.area || '', live: false })
       if (!done.ok && done.reason && done.reason !== 'Stopped') setJob(j => j || { state: 'failed', text: done.reason })
     })()
     return { ok: true }
@@ -587,7 +589,7 @@ export function useImageGenerative({ doc, dev, commit, gestureRef, endBefore, mo
   const opRows = useOpRows()
   const opSeg = jsx(FwSeg, { label: 'Operation', testid: 'fw-gen-op', fill: true, className: opRows.two ? 'is-rows2' : null, value: op, onChange: setOp, options: LAYER_OPS.map(id => ({ id, label: LAYER_OP_LABEL[id], title: id === 'fill' ? 'Fill the selection with what you describe' : id === 'replace' ? 'Replace the object in the selection' : id === 'remove' ? 'Remove what is in the selection' : id === 'relight' ? 'Light the picture or the area anew' : 'Redraw the picture or the area in a style' })) }, 'op')
   const opBox = jsx('div', { className: 'fw-gen-opwrap', ref: opRows.ref, children: opSeg }, 'opbox')
-  const field = (label, value, set, testid, ph) => jsxs('label', { className: 'fw-gen-field', children: [jsx('span', { className: 'fw-lbl', children: label }, 'l'), jsx('textarea', { className: 'fw-gen-text', rows: 2, value, placeholder: ph, 'data-testid': testid, onChange: e => set(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && canRun) { e.preventDefault(); run() } e.stopPropagation() } }, 't')] }, testid)
+  const field = (label, value, set, testid, ph, maxLength) => jsxs('label', { className: 'fw-gen-field', children: [jsx('span', { className: 'fw-lbl', children: label }, 'l'), jsx('textarea', { className: 'fw-gen-text', rows: 2, value, placeholder: ph, maxLength, 'data-testid': testid, onChange: e => set(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && canRun) { e.preventDefault(); run() } e.stopPropagation() } }, 't')] }, testid)
   const status = job ? jsxs('div', { className: 'fw-gen-job', 'data-testid': 'fw-gen-job', 'data-state': job.state, role: job.state === 'failed' ? 'alert' : 'status', children: [
     job.state === 'failed' ? null : jsx(GlyphSpinner, {}, 's'),
     jsx('span', { 'data-testid': 'fw-gen-job-text', children: job.text }, 't'),
@@ -622,7 +624,7 @@ export function useImageGenerative({ doc, dev, commit, gestureRef, endBefore, mo
     op === 'relight' ? light.rows : null,
     op === 'relight' ? field('Also', lightMore, setLightMore, 'fw-gen-light-more', 'hard shadows') : null,
     needPrompt ? field(op === 'replace' ? 'With' : op === 'restyle' ? 'Style' : 'Prompt', prompt, setPrompt, 'fw-gen-prompt', op === 'replace' ? 'a glass of red wine' : op === 'restyle' ? 'a loose watercolour painting' : 'green grass') : null,
-    editTakesAvoid(model, op) ? field('Avoid', avoidByModel[model] || '', value => setAvoidByModel(old => ({ ...old, [model]: value })), 'fw-gen-avoid', '') : null,
+    editTakesAvoid(model, op) ? field('Avoid', avoidByModel[model] || '', value => setAvoidByModel(old => { const next = { ...old }; if (value) next[model] = value; else delete next[model]; return next }), 'fw-gen-avoid', '', 2000) : null,
     strengthRow,
     matchRow,
     op !== 'relight' ? jsxs('div', { className: 'fw-prow', 'data-testid': 'fw-gen-enhance-row', children: [jsx('span', { className: 'fw-lbl', children: 'Enhance' }, 'l'), jsx('div', { className: 'fw-pctl', children: jsxs('label', { className: 'fw-check', title: 'Enhance prompt: a local model rewrites your prompt before the run (slower)', children: [jsx('input', { type: 'checkbox', checked: enhance, 'data-testid': 'fw-gen-enhance', onChange: e => setEnhance(e.target.checked) }, 'i'), jsx('span', { children: 'Enhance prompt' }, 't')] }) }, 'c')] }, 'enh') : null,

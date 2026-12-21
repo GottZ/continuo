@@ -62,7 +62,8 @@ const unb64 = s => { const bin = atob(s), out = new Uint8Array(bin.length); for 
 export function useImageOutpaint({ doc, dev = null, crop = null, shown = null, original = null, mode, scope, pictureJob, publish }) {
   const [margins, setMargins] = useState(ZERO)
   const [prompt, setPrompt] = useState('')
-  const [avoidByModel, setAvoidByModel] = useState({})
+  const [avoidByScope, setAvoidByScope] = useState({})
+  const avoidByModel = avoidByScope[scope] || {}
   const [variants, setVariants] = useState(1)
   const [seed, setSeed] = useState(0)
   const [models, setModels] = useState([])
@@ -249,7 +250,7 @@ export function useImageOutpaint({ doc, dev = null, crop = null, shown = null, o
     ...SIDES.map(num),
     jsxs('div', { className: 'fw-prow', children: [jsx('span', { className: 'fw-lbl', children: 'Canvas' }, 'l'), jsx('span', { className: 'fw-num-t', 'data-testid': 'fw-op-size', children: `${W + margins.left + margins.right} × ${H + margins.top + margins.bottom} px` }, 'v')] }, 'size'),
     jsxs('label', { className: 'fw-gen-field', children: [jsx('span', { className: 'fw-lbl', children: 'Prompt' }, 'l'), jsx('textarea', { className: 'fw-gen-text', rows: 2, value: prompt, placeholder: 'optional', 'data-testid': 'fw-op-prompt', onChange: e => setPrompt(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !why) { e.preventDefault(); run() } e.stopPropagation() } }, 't')] }, 'p'),
-    editTakesAvoid(model, 'outpaint') ? jsxs('label', { className: 'fw-gen-field', children: [jsx('span', { className: 'fw-lbl', children: 'Avoid' }, 'l'), jsx('textarea', { className: 'fw-gen-text', rows: 2, value: avoidByModel[model] || '', 'data-testid': 'fw-op-avoid', onChange: e => { const value = e.target.value; setAvoidByModel(old => ({ ...old, [model]: value })) }, onKeyDown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !why) { e.preventDefault(); run() } e.stopPropagation() } }, 't')] }, 'avoid') : null,
+    editTakesAvoid(model, 'outpaint') ? jsxs('label', { className: 'fw-gen-field', children: [jsx('span', { className: 'fw-lbl', children: 'Avoid' }, 'l'), jsx('textarea', { className: 'fw-gen-text', rows: 2, value: avoidByModel[model] || '', maxLength: 2000, 'data-testid': 'fw-op-avoid', onChange: e => { const value = e.target.value; setAvoidByScope(old => ({ ...old, [scope]: { ...old[scope], [model]: value } })) }, onKeyDown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !why) { e.preventDefault(); run() } e.stopPropagation() } }, 't')] }, 'avoid') : null,
     jsxs('div', { className: 'fw-prow', children: [jsx('span', { className: 'fw-lbl', children: 'Variants' }, 'l'), jsx('div', { className: 'fw-pctl', children: jsx(FwNumber, { label: 'Variants', testid: 'fw-op-variants', value: variants, min: 1, max: VARIANTS_MAX, integer: true, onCommit: v => setVariants(Math.max(1, Math.min(VARIANTS_MAX, Math.round(v)))) }) }, 'c')] }, 'n'),
     jsxs('div', { className: 'fw-prow', children: [jsx('span', { className: 'fw-lbl', children: 'Seed' }, 'l'), jsx('div', { className: 'fw-pctl', children: jsx(FwNumber, { label: 'Seed', testid: 'fw-op-seed', value: seed, min: 0, max: 2 ** 31 - 1, integer: true, onCommit: v => setSeed(Math.max(0, Math.round(v))) }) }, 'c')] }, 'sd'),
     jsxs('div', { className: 'fw-btnrow fw-btnrow2', children: [
