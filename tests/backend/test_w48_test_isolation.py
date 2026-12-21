@@ -106,7 +106,7 @@ def test_hosted_hermes_matrix_is_a_complete_file_partition() -> None:
     run = next(step['run'] for step in jobs['hermes']['steps'] if step.get('name') == 'hermes tier')
     assert '${{ strategy.job-total }}' in run
     assert jobs['ci']['name'] == 'ci'
-    assert set(jobs['ci']['needs']) == {'linux', 'hermes', 'windows', 'macos'}
+    assert set(jobs['ci']['needs']) == {'linux', 'hermes', 'renderer', 'windows', 'macos'}
 
     planned_count, weights = root_conftest.hermes_shard_weights()
     assert count == planned_count

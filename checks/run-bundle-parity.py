@@ -80,8 +80,9 @@ def plan(args, checks, listed):
     return buckets[index - 1]
 
 
-def check_env(node):
+def check_env(node, names):
     env = os.environ.copy()
+    overlay = env.get("CONTINUO_PRIVATE_OVERLAY") if "image-pane-live" in names else None
     scratch = env.get("HERMES_SCRATCH_DIR") or env.get("TMPDIR")
     if not scratch or not Path(scratch).is_absolute():
         raise ValueError("set HERMES_SCRATCH_DIR or TMPDIR to a native absolute scratch path")
@@ -92,13 +93,15 @@ def check_env(node):
         [node, "tools/node-packages.cjs", "--checks"], cwd=ROOT, env=env, text=True, timeout=30,
     ).strip()
     for key in list(env):
-        if key.startswith(("CONTINUO_PRIVATE_", "FILM_SUITE_", "PYTHONPATH", "PYTHONHOME")):
+        if key.startswith(("CONTINUO_PRIVATE_", "FILM_SUITE_", "XDG_")) or key in {"PYTHONPATH", "PYTHONHOME"}:
             del env[key]
+    if overlay:
+        env["CONTINUO_PRIVATE_OVERLAY"] = overlay
     session = Path(tempfile.mkdtemp(prefix="renderer-", dir=scratch)).resolve()
     for key, leaf in {
         "HOME": "home", "USERPROFILE": "home", "APPDATA": "appdata", "LOCALAPPDATA": "localappdata",
         "HERMES_HOME": "hermes", "HERMES_SCRATCH_DIR": "tmp", "TMPDIR": "tmp", "TEMP": "tmp", "TMP": "tmp",
-        "SHOTS": "shots",
+        "SHOTS": "shots", "XDG_CONFIG_HOME": "config", "XDG_CACHE_HOME": "cache", "XDG_DATA_HOME": "data",
     }.items():
         directory = session / leaf
         directory.mkdir(exist_ok=True)
@@ -180,8 +183,9 @@ def main():
         if not (ROOT / BUNDLE).is_file():
             raise ValueError(f"repository bundle missing: {BUNDLE}")
         node = os.environ.get("NODE_EXE") or "node"
-        env, logs = check_env(node)
-        return execute(node, [name for name, _ in selected], args.timeout, env, logs)
+        names = [name for name, _ in selected]
+        env, logs = check_env(node, names)
+        return execute(node, names, args.timeout, env, logs)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"renderer runner: {exc}", file=sys.stderr)
         return 2

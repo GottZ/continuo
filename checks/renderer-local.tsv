@@ -1,2 +1,3 @@
 # Check name (without .cjs), tab, reason. Listed checks are only run by explicit name.
 film-suite-page-live	Full mounted page suite; its sections need a separate CI split.
+image-pane-live	Requires the private Image Builder preset catalog; the public checkout ships without it.

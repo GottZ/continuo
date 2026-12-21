@@ -6,6 +6,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = Path("checks/run-bundle-parity.py")
@@ -36,6 +38,25 @@ def test_shards_partition_every_check_and_only_declared_exclusions():
         assert selected
         counts.update(selected)
     assert counts == Counter(expected - exclusions.keys())
+
+
+def test_hosted_matrix_runs_the_full_partition_and_feeds_the_ci_gate():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    assert "renderer" in jobs["ci"]["needs"]
+    renderer = jobs["renderer"]
+    shards = renderer["strategy"]["matrix"]["shard"]
+    assert shards == list(range(1, len(shards) + 1))
+    run_step = next(step for step in renderer["steps"] if step.get("name") == "renderer checks")
+    assert run_step["run"].strip() == "bash checks/run-bundle-parity.sh --shard=${{ matrix.shard }}/${{ strategy.job-total }}"
+    all_checks = run(ROOT, "--list")
+    assert all_checks.returncode == 0, all_checks.stderr
+    expected = Counter(line for line in all_checks.stdout.splitlines() if line.startswith("RUN\t"))
+    planned = Counter()
+    for i in shards:
+        result = run(ROOT, "--list", f"--shard={i}/{len(shards)}")
+        assert result.returncode == 0, result.stderr
+        planned.update(line for line in result.stdout.splitlines() if line.startswith("RUN\t"))
+    assert expected and planned == expected
 
 
 def fixture_repo(tmp_path):
