@@ -604,7 +604,7 @@
         "model_catalog.v1.json": "98353e2e36396a5ef3bdddeec8e3e45291eacce344aa920883f17164f8d578f9",
         "model_choice.py": "95d87d3bc01a9cc1c1ad311c1c6899a4d058b2210f831f21b2ca819b4cc581a0",
         "model_evidence.v1.json": "9014c602b2aa1b307ed03575f0da3c2e5f84cb66d6eb366f772e39a14e0bb799",
-        "model_fetch.py": "35b36ac8e88d71ccf982510f746edb9796f6cc56765c3c0c56f944ec67e7d037",
+        "model_fetch.py": "5b6cb8830e0b10f75cace1fe33443f44841dc551a121f4be15d7e42e70207f48",
         "node_packages.py": "d1d34aca976498fc525dab92a7f6622d41e66e445b77fe7bf7e6ef6d95c67d9b",
         "p_h3_image_edit_adapter.py": "1833c2e7436ae72a467e969d9f86ee911180c01d3941201bb731a49ef8236bac",
         "p_h3_image_workflow_adapter.py": "a725ca0c9ed793effa12dcc892933c766b32b080ed15dbb7709cdc3f79ca4a58",

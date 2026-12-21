@@ -1616,28 +1616,44 @@ class ModelFetchTests(unittest.TestCase):
                 self.assertEqual(dest.read_bytes(), theirs)
 
     def test_a_file_moved_onto_the_part_name_while_it_is_checked_gets_no_final_name(self) -> None:
-        # While the part is read for the last time, another writer moves a file of its own onto the part's name. That
-        # file gets no final name at all: nothing is put in place, and it stays where it is.
-        dest = self.dir / "f.safetensors"
-        part = self.fetch.part_path(dest)
-        other = self.dir / "theirs.bin"
-        refused: list = []
+        # While the part is read for the last time, another writer moves a file of its own onto the part's name. Where
+        # that move is made, that file gets no final name at all: nothing is put in place, and it stays where it is.
+        # Windows refuses the move (CPython opens files without FILE_SHARE_DELETE, so the name of an open file is not
+        # replaced): the other writer's file stays where it was, and the checked file is put in place. The second case
+        # refuses the move as Windows does, so both outcomes are checked on every system.
+        for refuse in (False, True):
+            with self.subTest("the move refused as on Windows" if refuse else "the move as this system makes it"):
+                dest = self.dir / ("refused" if refuse else "moved") / "f.safetensors"
+                part = self.fetch.part_path(dest)
+                other = self.dir / f"theirs-{'refused' if refuse else 'moved'}.bin"
+                refused: list = []
 
-        def move_at_the_end(count: int) -> None:
-            if count == len(self.data) and not refused and not other.exists() and part.exists():
-                other.write_bytes(b"theirs")
+                def move_at_the_end(count: int, refuse=refuse, part=part, other=other, refused=refused) -> None:
+                    if count == len(self.data) and not refused and not other.exists() and part.exists():
+                        other.write_bytes(b"theirs")
+                        try:
+                            if refuse:
+                                raise PermissionError(errno.EACCES, "Access is denied")
+                            os.replace(other, part)
+                        except PermissionError:
+                            refused.append(count)
+
                 try:
-                    os.replace(other, part)
-                except PermissionError:
-                    refused.append(count)
-
-        with self.assertRaises(self.fetch.FetchError) as caught:
-            self.fetch_into(dest, checking=move_at_the_end)
-        if refused:
-            self.skipTest("the name of a file that is open does not change here (Windows)")
-        self.assertEqual(caught.exception.code, "changed", caught.exception.text)
-        self.assertFalse(os.path.lexists(dest))
-        self.assertEqual(part.read_bytes(), b"theirs")
+                    outcome = self.fetch_into(dest, checking=move_at_the_end)
+                except self.fetch.FetchError as exc:
+                    outcome = exc
+                if refuse or os.name == "nt":
+                    self.assertEqual(refused, [len(self.data)])
+                if refused:
+                    self.assertIs(outcome, True, getattr(outcome, "text", outcome))
+                    self.assertEqual(dest.read_bytes(), self.data)
+                    self.assertFalse(os.path.lexists(part))
+                    self.assertEqual(other.read_bytes(), b"theirs")
+                else:
+                    self.assertIsInstance(outcome, self.fetch.FetchError)
+                    self.assertEqual(outcome.code, "changed", outcome.text)
+                    self.assertFalse(os.path.lexists(dest))
+                    self.assertEqual(part.read_bytes(), b"theirs")
 
     def test_a_part_started_over_from_zero_keeps_only_the_new_bytes(self) -> None:
         # A part from before, and a server that sends the whole file instead of the rest: the part is written anew from
@@ -1928,12 +1944,13 @@ class ModelFetchTests(unittest.TestCase):
     def test_a_folder_with_neither_hard_links_nor_a_move_that_never_replaces_is_found_before_any_byte(self) -> None:
         # No hard links, and no move that never replaces: the C library has no such call, the system has none (ENOSYS),
         # or the file system lacks the flag (EINVAL on Linux, ENOTSUP on macOS). That is found before the first request:
-        # nothing is loaded, a part from before stays as it is, no name of the check stays behind, and the fact says why.
+        # nothing is loaded, a part from before stays as it is (also one larger than the file on record, which a download
+        # that goes on removes), no name of the check stays behind, and the fact says why.
         cases = [("no such call", None, None), *((errno.errorcode[code], code, self.c_move_failing(code))
                                                  for code in (errno.ENOSYS, errno.EINVAL, errno.ENOTSUP))]
         for name, code, found in cases:
-            for kept in (b"", self.data[:65536]):
-                with self.subTest(name, part_from_before=bool(kept)):
+            for kept in (b"", self.data[:65536], self.data + b"x" * 10):
+                with self.subTest(name, part_from_before=len(kept)):
                     dest = self.dir / f"{name.replace(' ', '-')}-{len(kept)}" / "f.safetensors"
                     part = self.fetch.part_path(dest)
                     dest.parent.mkdir()

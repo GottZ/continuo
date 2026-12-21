@@ -624,12 +624,13 @@ def _fetch_held(held: _Held, url: str, dest: Path, size: int, sha256: str, stop:
     except OSError as exc:
         raise FetchError("no_write", f"The file could not be written ({exc.strerror or 'refused'})", part_kept=True) from exc
     have = os.fstat(held.fd).st_size if held.fd is not None else 0
+    # Found out first: not after a transfer of many GB, and not after a part from before was removed for its size.
+    refused = _no_place(dest)
+    if refused:
+        raise _no_safe_move(dest.parent, *refused, "nothing was loaded", part_kept=bool(have))
     if have > size:
         _drop(part, held.take())
         have = 0
-    refused = _no_place(dest)  # found out now, not after a transfer of many GB
-    if refused:
-        raise _no_safe_move(dest.parent, *refused, "nothing was loaded", part_kept=bool(have))
     free = shutil.disk_usage(dest.parent).free
     if free < size - have + SPARE_BYTES:
         raise FetchError("disk_space", f"The disk has {amount(free)} free; this file needs {amount(size - have)} more, and "
