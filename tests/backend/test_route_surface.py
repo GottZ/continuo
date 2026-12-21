@@ -261,13 +261,16 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Its route bodies bind video polls, fetches and cancellation, and image edit facts, to the job engine.
     # PR #61 adds 25 declarations for the Contract-4 take watcher and wrappers in video_line_engine_1.py.
     # It starts in _vq_on_startup; _v4_poll_route and _v4_recover_lost_submit preserve undecided watched takes.
-    assert len(declarations) == 2414
+    # The stop of a prompt whose job ended here (follow-up of #56) adds _VQ_ENDED_TABLE, _VQ_ENDED_CLAIM_SECONDS,
+    # _vq_ended_keep, _vq_ended_live, _vq_ended_any and _vq_ended_pass in generation/video_line_engine_1.py; the cancel
+    # routes of takes and image jobs write its tombstone, and the tombstone watcher looks at it.
+    assert len(declarations) == 2420
     # The sha256 of the same declarations in canonical form: every AST node with its field names and values, so a
     # changed body, signature, default, constant, decorator or docstring changes it, a comment does not. The value pins
     # the route code itself, not only its size. After an intended change take the new value from this test's failure
     # and name the declarations whose bodies changed in the commit message; the history of earlier values is in git.
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '69cd4e9d75569dd9dafec689e4711716cb6cd1c7d5f52242674312966d095fa0'
+        '2b365f1c094f8759e8ba82e494ecad85c21229cb0ef4c35964f35ca40c14f1a8'
     )
 
 

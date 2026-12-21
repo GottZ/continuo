@@ -18,6 +18,9 @@ from __future__ import annotations
 #   read error decides nothing: the tombstone stays live, no engine call, no note; the next pass looks again.
 # - H15: while live tombstones exist, one low-rate watcher per process (_vq_tomb_watch) runs a pass every 15 s and
 #   ends when none is live; an engine that does not answer is looked at again after the same interval.
+# - #56 follow-up: a job a cancel ended here because its engine was gone (comfy_endpoint.engine_gone) leaves a tombstone
+#   of its own kind (engine_tombstones: that engine, that prompt id); the same watcher has that engine stop exactly that
+#   prompt once it answers again (_vq_ended_pass).
 
 _VQ_TOMB_KEEP_SECONDS = 24 * 3600.0  # how long a given-up take's late copy is looked for
 _VQ_TOMB_LOOK_SECONDS = 15.0  # at most one engine look per process within this time (a timer decides when to look only)
@@ -113,9 +116,10 @@ def _vq_tomb_any() -> bool:
 
 def _vq_tomb_maybe() -> bool:
     """w47-v1 (cr61 H14/H15): may live tombstones exist? An unreadable store answers yes (Hermes' start then opens
-    the ledger and starts the watcher, which looks again at its low rate); only a readable empty store answers no."""
+    the ledger and starts the watcher, which looks again at its low rate); only a readable empty store answers no.
+    The tombstones of jobs ended here count too (_vq_ended_live)."""
     try:
-        return bool(_vq_tombs_live())
+        return bool(_vq_tombs_live()) or bool(_vq_ended_live())
     except Exception:  # noqa: BLE001
         return True
 
@@ -270,6 +274,106 @@ def _video_jobs_for_scope(project_id: str | None, limit: int) -> list[dict[str, 
     return _video_jobs_for_scope_before_engine(project_id, limit)
 
 
+# --- #56 follow-up: a job a cancel ended here (its engine gone) has its prompt stopped there once that engine answers
+# A cancel ends a video take (Contract 3 or 4) or an image job here when the engine it was posted to is not the address
+# in use and does not answer (comfy_endpoint.engine_gone); its prompt may still wait or run there. After the job ended,
+# the cancel keeps a tombstone (that engine, that prompt id, the time) in engine_tombstones, beside take_tombstones. The
+# watcher below asks that engine, and no other address, to stop exactly that prompt at each of its looks
+# (comfy_endpoint.stop_prompt). A tombstone ends with that engine's first answer (stopped; or it no longer has the
+# prompt waiting or running: finished, or started anew without it; or what answers has no queue that could hold it) or
+# after _VQ_TOMB_KEEP_SECONDS, as a given-up take's.
+# Best effort, as for late copies: what ran before the engine answered again has run. A retry or the next take is
+# another prompt and is never touched. The look runs on the watcher only, never inside a request: the engine was gone
+# when the tombstone was written, and asking it can take the whole timeout. With the address unchanged no job is ended
+# here, so nothing is written and nothing more is asked.
+# Two processes on one Hermes home may look at once: each ask is claimed in the store first (claimed_at), so only one
+# of them asks. On a ComfyUI whose /interrupt ignores the prompt id a second interrupt would stop the prompt that
+# started after the first. A look of one tombstone takes seconds; a claim older than _VQ_ENDED_CLAIM_SECONDS was left
+# by a process that ended during its look, and one dated as far ahead was made before the clock was set back: the next
+# look takes either, so no claim keeps a tombstone from being looked at.
+_VQ_ENDED_TABLE = ("CREATE TABLE IF NOT EXISTS engine_tombstones (engine TEXT NOT NULL, prompt_id TEXT NOT NULL,"
+                   " ended_at REAL NOT NULL, claimed_at REAL, PRIMARY KEY (engine, prompt_id))")
+_VQ_ENDED_CLAIM_SECONDS = 60.0
+
+
+def _vq_ended_keep(engine: Any, prompt_id: Any) -> None:
+    """The tombstone of a job a cancel ended here because its engine was gone; the watcher of this process looks for it.
+    Never raises: the job is ended either way, and without a tombstone its prompt is left on that engine, as before."""
+    try:
+        _comfy_store()  # the watcher runs while the ledger is open (an image job's cancel may come first)
+        with _VQ_DB_LOCK:
+            connection = _vq_tomb_connect()
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                try:
+                    connection.execute(_VQ_ENDED_TABLE)
+                    connection.execute("INSERT OR IGNORE INTO engine_tombstones (engine, prompt_id, ended_at)"
+                                       " VALUES (?, ?, ?)", (engine, prompt_id, time.time()))
+                    connection.execute("COMMIT")
+                except BaseException:
+                    if connection.in_transaction:
+                        connection.execute("ROLLBACK")
+                    raise
+            finally:
+                connection.close()
+        _vq_tomb_watch_start()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _vq_ended_live() -> list[tuple[str, str]]:
+    """The tombstones of jobs ended here still looked for, oldest first; expired ones are dropped here. Reading
+    creates nothing: no store file and no table when no job was ever ended here."""
+    if not _vq_path().is_file():
+        return []
+    with _VQ_DB_LOCK:
+        connection = _vq_connect()
+        try:
+            if not connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'engine_tombstones'").fetchone():
+                return []
+            expired = time.time() - _VQ_TOMB_KEEP_SECONDS
+            connection.execute("DELETE FROM engine_tombstones WHERE ended_at < ?", (expired,))
+            rows = connection.execute("SELECT engine, prompt_id FROM engine_tombstones ORDER BY ended_at").fetchall()
+            return [(row[0], row[1]) for row in rows]
+        finally:
+            connection.close()
+
+
+def _vq_ended_any() -> bool:
+    try:
+        return bool(_vq_ended_live())
+    except Exception:  # noqa: BLE001 - unreadable: the next start or write looks again
+        return False
+
+
+def _vq_ended_pass() -> None:
+    """Each tombstone's engine is asked to stop its prompt; the tombstone ends with that engine's answer. When a
+    tombstone stays (no answer, a delete or interrupt that was not taken, or nothing asked), that engine's other
+    tombstones wait for the next look too (one wait per engine and look). Each ask is claimed first; a tombstone another
+    process asks about now is left to it, and a claim is given back when the tombstone stays (an ask that raises is no
+    answer), unless another process took it meanwhile."""
+    silent: set[str] = set()
+    for engine, prompt_id in _vq_ended_live():
+        if engine in silent:
+            continue
+        now, claim = time.time(), float(_VQ_ENDED_CLAIM_SECONDS)
+        claimed = _vq_tomb_exec("UPDATE engine_tombstones SET claimed_at = ? WHERE engine = ? AND prompt_id = ? AND"
+                                " (claimed_at IS NULL OR claimed_at < ? OR claimed_at > ?)",
+                                (now, engine, prompt_id, now - claim, now + claim))
+        if claimed != 1:
+            continue  # claimed by a look under way (or ended meanwhile)
+        try:
+            answered = _comfy_endpoint_module.stop_prompt(engine, prompt_id)
+        except Exception:  # noqa: BLE001 - taken for no answer, so the claim is given back below
+            answered = False
+        if answered:
+            _vq_tomb_exec("DELETE FROM engine_tombstones WHERE engine = ? AND prompt_id = ?", (engine, prompt_id))
+        else:
+            _vq_tomb_exec("UPDATE engine_tombstones SET claimed_at = NULL WHERE engine = ? AND prompt_id = ?"
+                          " AND claimed_at = ?", (engine, prompt_id, now))
+            silent.add(engine)
+
+
 # --- w47-v1 item 2 (cr61 H15): look while there is something to look for ---------------------------------------------
 # The starter ends when no line work remains, even with live tombstones; a sender killed right after its POST with no
 # later request would leave its copy unlooked-for. One watcher thread per process (process-wide state, like
@@ -317,14 +421,14 @@ def _vq_tomb_watch(store: Any) -> None:
     try:
         while mine():
             try:
-                live = bool(_vq_tombs_live())
+                live = bool(_vq_tombs_live()) or bool(_vq_ended_live())
             except Exception:  # noqa: BLE001 - unreadable: look again after the interval
                 live = True
             if not live:
                 with state["lock"]:
                     if state["thread"] is me:
                         state["thread"] = None
-                if _vq_tomb_any():  # written while this watcher was leaving: a new one looks for it
+                if _vq_tomb_any() or _vq_ended_any():  # written while this watcher was leaving: a new one looks for it
                     _vq_tomb_watch_start()
                 return
             due = max(last, float(_VQ_TOMB_STATE.get("looked") or 0.0)) + float(_VQ_TOMB_WATCH_SECONDS)
@@ -336,6 +440,10 @@ def _vq_tomb_watch(store: Any) -> None:
             try:
                 asyncio.run(asyncio.wait_for(_vq_tomb_pass(), float(_VQ_STEP_SECONDS)))
             except Exception:  # noqa: BLE001 - the engine did not answer: the next interval looks again
+                pass
+            try:
+                _vq_ended_pass()  # here only, never inside a request: an engine that was gone can take the full timeout
+            except Exception:  # noqa: BLE001 - an unreadable store: the next interval looks again
                 pass
     finally:
         with state["lock"]:

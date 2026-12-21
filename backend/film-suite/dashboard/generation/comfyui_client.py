@@ -32,6 +32,7 @@ from typing import Any, Mapping
 from .bounded_download import DownloadError, ExclusiveSink
 
 from .comfy_endpoint import DEFAULT_ORIGIN, comfy_origin, engine_answered, engine_graph, job_origin, names_model_folders  # noqa: F401 - DEFAULT_ORIGIN stays exported
+from .comfy_endpoint import MAX_JSON_BYTES  # the most of a JSON answer read, here and by comfy_endpoint.stop_prompt
 import importlib.util as _idle_util
 import pathlib as _idle_path
 
@@ -43,7 +44,6 @@ _idle_spec.loader.exec_module(_idle)
 note_engine_use = _idle.note_engine_use
 CONNECT_TIMEOUT_SECONDS = 2.0
 READ_TIMEOUT_SECONDS = 15.0
-MAX_JSON_BYTES = 16 * 1024 * 1024
 VIEW_MAX_BYTES = 2 * 1024 * 1024 * 1024
 VIEW_MIN_BYTES = 65536
 STREAM_MAX_BYTES = 1 << 30

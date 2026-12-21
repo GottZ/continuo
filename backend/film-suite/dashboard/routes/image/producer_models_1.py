@@ -231,7 +231,7 @@ async def _image_run_members_cancel(job: dict[str, Any], jobs: Any, handoff: Any
             async with _IMAGE_FILM_ROOT_LOCK_ASYNC:
                 coordinator = handoff.producer_coordinator()
             before = member.get("state")
-            stopped = await coordinator.cancel(member["image_producer_job_id"])
+            stopped = await coordinator.cancel(member["image_producer_job_id"], ended_here=_vq_ended_keep)
             after = stopped.get("state") if isinstance(stopped, dict) else before
             _announce_image_jobs([(member["image_producer_job_id"], before, after)], owner_scope)
         index += 1
