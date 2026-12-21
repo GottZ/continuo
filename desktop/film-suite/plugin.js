@@ -89555,9 +89555,9 @@ function useImageState(ctx) {
   const savedJobs = listedUnreadable === void 0 ? image?.unreadable_jobs?.jobs : listedUnreadable?.jobs;
   let savedJobsNotice = "";
   if (image?.state !== "unavailable" && Array.isArray(savedJobs) && savedJobs.length) {
-    savedJobsNotice = "Saved picture jobs set aside";
-    if (savedJobs.every((job2) => job2?.reason_code === "workflow-pin-unknown")) savedJobsNotice += " · Unknown setup";
-    else if (savedJobs.every((job2) => job2?.reason_code === "job-schema")) savedJobsNotice += " · Newer Continuo version";
+    savedJobsNotice = "Some pictures cannot be shown";
+    if (savedJobs.every((job2) => job2?.reason_code === "workflow-pin-unknown")) savedJobsNotice += " · Unknown workflow";
+    else if (savedJobs.every((job2) => job2?.reason_code === "job-schema")) savedJobsNotice = "Some pictures need a newer Continuo";
   }
   const reloadContexts = useCallback(async () => {
     if (!ownerScope) {

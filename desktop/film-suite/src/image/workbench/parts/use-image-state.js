@@ -297,9 +297,9 @@ export function useImageState(ctx) {
   let savedJobsNotice = ''
   if (image?.state !== 'unavailable' && Array.isArray(savedJobs) && savedJobs.length) {
     // The backend can cap the list before filtering it to this project, so no exact total is known.
-    savedJobsNotice = 'Saved picture jobs set aside'
-    if (savedJobs.every(job => job?.reason_code === 'workflow-pin-unknown')) savedJobsNotice += ' · Unknown setup'
-    else if (savedJobs.every(job => job?.reason_code === 'job-schema')) savedJobsNotice += ' · Newer Continuo version'
+    savedJobsNotice = 'Some pictures cannot be shown'
+    if (savedJobs.every(job => job?.reason_code === 'workflow-pin-unknown')) savedJobsNotice += ' · Unknown workflow'
+    else if (savedJobs.every(job => job?.reason_code === 'job-schema')) savedJobsNotice = 'Some pictures need a newer Continuo'
   }
 
   // Read the project's saved revisions so the pane can offer to continue from

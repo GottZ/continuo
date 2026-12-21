@@ -5,7 +5,7 @@ module.exports = PL => async () => {
   const second = 'prj_' + '2'.repeat(32)
   const notice = '[data-testid="fim-saved-jobs-notice"]'
   const generate = '[data-testid="fim-generate"]'
-  const text = 'Saved picture jobs set aside · Unknown setup'
+  const text = 'Some pictures cannot be shown · Unknown workflow'
   PL.frame = null; PL.shootLive = false; PL.modelMode = 'ready'; PL.v2Mode = 'v2'; PL.liveMode = null; PL.pushEvents = false
   await page.setViewportSize({ width: 1600, height: 900 })
   await page.evaluate(() => { window.__storage = { 'filmSuite.page.module': 'image' } })
