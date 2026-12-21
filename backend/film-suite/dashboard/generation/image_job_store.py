@@ -77,13 +77,16 @@ _LATER_JOB_SCHEMA_RE = re.compile(r"^studio\.image-producer-job/([1-9][0-9]{0,5}
 
 
 def _pin_knowledge() -> Any:
-    """The pin history the contract judges a snapshot by (image_workflow_contract.pin_history(), loaded once per
-    process): the identity a remembered set-aside classification is valid for. None when it cannot be read."""
+    """The catalog and history identities a remembered set-aside classification is valid for."""
     try:
-        from . import image_workflow_contract
-        return image_workflow_contract.pin_history()
+        from . import image_workflow_contract, model_catalog
+        return model_catalog.catalog_view(), image_workflow_contract.pin_history()
     except Exception:  # noqa: BLE001 - nothing is remembered then
         return None
+
+
+def _same_pin_knowledge(previous: Any, current: Any) -> bool:
+    return current is not None and previous[0] is current[0] and previous[1] is current[1]
 
 
 def unreadable_reason(code: str) -> str:
@@ -675,7 +678,7 @@ class ImageProducerJobStore:
 
         Returns (pin knowledge, the set-aside jobs in row order, at most UNREADABLE_LIST_MAX) and keeps them for the
         write that runs this check (it stores them with the marker read before its commit). A row already set aside with these exact bytes under this pin
-        history is not run through the contract again (_aside_known)."""
+        knowledge is not run through the contract again (_aside_known)."""
         try:
             job_rows = connection.execute("SELECT * FROM image_producer_jobs ORDER BY rowid ASC").fetchall()
             quarantine_rows = connection.execute(
@@ -733,9 +736,9 @@ class ImageProducerJobStore:
         return hashlib.sha256(repr(tuple(row)).encode("utf-8")).digest()
 
     def _aside_known(self, row: sqlite3.Row, knowledge: Any) -> str | None:
-        """The code of a row this store already set aside with exactly these bytes under this pin history, else None."""
+        """The code of a row this store already set aside with exactly these bytes under this pin knowledge, else None."""
         entry = self._aside_memo.get(row["image_producer_job_id"])
-        if entry is None or knowledge is None or entry[1] is not knowledge or entry[0] != self._row_digest(row):
+        if entry is None or not _same_pin_knowledge(entry[1], knowledge) or entry[0] != self._row_digest(row):
             return None
         return entry[2]
 
@@ -834,8 +837,8 @@ class ImageProducerJobStore:
     def unreadable_jobs(self) -> list[dict[str, Any]]:
         """Issue #44, read only: the set-aside jobs, oldest first, at most UNREADABLE_LIST_MAX: id, the contract's code,
         the reason as a fact, when it was made (created_at, None when unknown) and the context its snapshot names (for
-        the caller's ownership check only). Answered from the view while the ledger's change marker and the pin
-        history are unchanged (one read of the marker, no job row); otherwise the ledger is read once and the view replaced. A caller on
+        the caller's ownership check only). Answered from the view while the ledger's change marker and the known
+        pins are unchanged (one read of the marker, no job row); otherwise the ledger is read once and the view replaced. A caller on
         an event loop runs this in a worker thread (the recomputation reads every row)."""
         knowledge = _pin_knowledge()
         connection = self._connect()
@@ -844,7 +847,7 @@ class ImageProducerJobStore:
             marker = self._ledger_marker(connection)
             with self._aside_lock:
                 view = self._aside_view
-            if view is not None and marker is not None and view[0] == marker and view[1] is knowledge:
+            if view is not None and marker is not None and view[0] == marker and _same_pin_knowledge(view[1], knowledge):
                 connection.execute("COMMIT")
                 return [dict(item) for item in view[2][:UNREADABLE_LIST_MAX]]
             rows = connection.execute("SELECT * FROM image_producer_jobs ORDER BY rowid ASC").fetchall()

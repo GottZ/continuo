@@ -124,6 +124,34 @@ def test_one_unreadable_job_is_set_aside_named_and_everything_else_works(ledger)
         store.close()
 
 
+def test_a_current_pin_returns_without_changing_the_row_or_reopening_the_store(ledger):
+    old = ledger.old["request_snapshot"]
+    request = {**old["effective_input"]["workflow"], "controls": {}}
+    snapshot = ledger.workflow.build_snapshot(request, [], old["context_basis"], old["attach_policy"])
+    target = snapshot["target_id"]
+    pin = (snapshot["capability_manifest_sha256"], snapshot["api_graph_sha256"])
+    history = ledger.workflow.pin_history()
+    assert pin not in history[target]
+    catalog = copy.deepcopy(ledger.workflow.model_catalog.catalog_view())
+    entry = next(v["workflow"] for f in catalog["families"] for v in f["variants"]
+                 if v.get("workflow", {}).get("descriptor", {}).get("target_id") == target)
+    entry["manifest_sha256"] = "0" * 64
+    store = ledger.module.ImageProducerJobStore(ledger.db)
+    try:
+        job, _ = store.accept("operation-current", snapshot, "operation-current")
+        job_id = job["image_producer_job_id"]
+        before = ledger.rows()
+        with mock.patch.object(ledger.workflow.model_catalog, "catalog_view", return_value=catalog):
+            assert [row["image_producer_job_id"] for row in store.unreadable_jobs()] == [job_id]
+            with pytest.raises(ledger.module.ImageJobUnreadableError):
+                store.get_job(job_id)
+        assert store.unreadable_jobs() == []
+        assert store.get_job(job_id) == job
+        assert ledger.rows() == before
+    finally:
+        store.close()
+
+
 @pytest.mark.parametrize("pin", ["current", "historical", "unknown"])
 def test_a_contradictory_workflow_snapshot_is_not_set_aside(ledger, pin):
     old = ledger.old["request_snapshot"]
