@@ -489,6 +489,9 @@ def _publish(part: Path, dest: Path, fd: int) -> bool:
             except FileExistsError as exc:
                 raise _exists(dest, part, taken) from exc
             except OSError as exc:
+                if exc.errno == errno.ENOSPC:
+                    raise FetchError("disk_full", "The disk is full; the checked file could not be put in place",
+                                     part_kept=True) from exc
                 if os.name != "nt" and exc.errno in UNSUPPORTED:
                     raise _no_safe_move(dest.parent, refused, exc, f"the checked file stayed as {part.name}",
                                         part_kept=True) from exc

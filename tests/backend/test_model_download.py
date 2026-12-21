@@ -1316,7 +1316,11 @@ class ModelFetchTests(unittest.TestCase):
                  ("a checked part another program holds open, no hard links", "locked", self.data,
                   [mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")),
                    mock.patch.object(self.fetch, "_move_without_replacing",
-                                     side_effect=PermissionError(13, "held open by another program"))])]
+                                     side_effect=PermissionError(13, "held open by another program"))]),
+                 ("the disk fills during placement", "disk_full", self.data,
+                  [mock.patch.object(self.fetch.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "no hard links here")),
+                   mock.patch.object(self.fetch, "_move_without_replacing",
+                                     side_effect=OSError(errno.ENOSPC, "No space left on device"))])]
         for name, code, served, patches in cases:
             with self.subTest(name):
                 for path in (part, dest):
@@ -1328,7 +1332,7 @@ class ModelFetchTests(unittest.TestCase):
                     with self.assertRaises(self.fetch.FetchError) as caught:
                         self.run_fetch(dest)
                 self.assertEqual((caught.exception.code, caught.exception.part_kept), (code, True), caught.exception.text)
-                self.assertEqual(part.stat().st_size, len(self.data))
+                self.assertEqual(part.read_bytes(), served)
                 self.assertFalse(dest.exists())
 
     def test_an_oversized_part_that_cannot_be_removed_is_reported_as_kept(self) -> None:
