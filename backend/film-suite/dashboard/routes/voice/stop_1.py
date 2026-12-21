@@ -24,7 +24,7 @@ def _voice_stop(reference: ProjectReference, take_id: str) -> dict[str, Any]:
         if row is None or row.request.get("project_id") != project_id or row.connection_id != _VOICE_CONNECTION:
             raise _voice_store_module.VoiceStoreError("take_unknown", "That take is not in this project")
         if not row.is_terminal:
-            return {"state": "not_stopped", "message": "This process does not own the take"}
+            return {"state": "not_stopped", "message": "The take runs in another Hermes on this computer. Stop it there"}
         return _audio_stop_receipt(row.state, row.reason_code)
 
     with _VOICE_QUEUE_LOCK:

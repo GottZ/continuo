@@ -473,7 +473,7 @@ def _music_gen_stop(reference: ProjectReference, take_id: str) -> dict[str, Any]
         if take is None:
             raise _MusicGenError("take_unknown", "That take is not in this project")
         if take["state"] in ("waiting", "running"):
-            return {"state": "not_stopped", "message": "This process does not own the take"}
+            return {"state": "not_stopped", "message": "The take runs in another Hermes on this computer. Stop it there"}
         return _audio_stop_receipt(take["state"], take.get("stop_reason"))
 
     with _MUSIC_GEN_QUEUE_LOCK:
