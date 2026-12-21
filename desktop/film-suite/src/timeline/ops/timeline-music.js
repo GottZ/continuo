@@ -4,11 +4,11 @@
 // clip's out edge lands on the nearest event frame and keeps an anchor with the event's
 // sub-frame residual, so "lands 0.43 f after downbeat 9" stays measurable.
 
-import { GAIN_MAX_DB, GAIN_MIN_DB, MAX_AUDIO_TRACKS, fail, gainTenths, gainValue, newAudioTrack, newTimeline } from './timeline-schema.js'
+import { GAIN_MAX_DB, GAIN_MIN_DB, MAX_AUDIO_TRACKS, fail, gainTenths, gainValue, newAudioTrack, newTimeline, usedSourceFrames } from './timeline-schema.js'
 import { decimal, secondsToFrame } from './timeline-time.js'
 import {
   INF, allIds, audioTracks, bad, checkArgs, clipOf, has, idList, int, isObj, moving, newId, starts, storyline,
-  tail, timelineOf, unlocked, pictureOf, sortOverlay,
+  tail, timelineOf, unlocked, pictureOf, sortOverlay, notLinked,
 } from './timeline-lookup.js'
 
 const sortMarkers = timeline => timeline.markers.sort((a, b) => a.frame - b.frame)
@@ -133,6 +133,31 @@ function addMusicTrack(timeline) {
   const track = newAudioTrack('A' + n, 'music')
   timeline.tracks.push(track)
   return track
+}
+
+export function opSwapMusicSource(state, args) {
+  checkArgs(args, ['clip', 'ref', 'media_info'])
+  const timeline = timelineOf(state, args)
+  const [track, , item] = clipOf(timeline, args.clip)
+  if (track.kind !== 'audio' || track.role !== 'music') fail('invalid_op', 'Not a music clip')
+  unlocked(track)
+  notLinked(item)
+  const { ref, media_info: info } = args
+  if (typeof ref !== 'string' || FILE_RE.exec(ref)?.[0] !== ref) fail('no_sound', 'Not a sound file')
+  if (!isObj(info)) bad('media_info must be an object')
+  const frames = int(info.frames, 'media_info.frames', 0)
+  const needed = Math.max(1, item.source_in_frame + usedSourceFrames(item.duration_frames, item.source_rate, timeline.rate))
+  if (frames < needed) fail('out_of_range', `File has ${frames} frames; clip needs ${needed} frames`)
+  const keys = item.volume_keys || []
+  if (keys.some(key => key.source_frame > frames)) {
+    fail('out_of_range', `File has ${frames} frames; last volume key is at frame ${keys[keys.length - 1].source_frame}`)
+  }
+  if (item.source.kind !== 'media' || item.source.ref !== ref) {
+    item.source = { kind: 'media', ref }
+    delete item.map_id // The old recording's analysis does not describe the replacement.
+  }
+  item.media_info = info
+  return { op: 'swap_music_source', clip: item.id, ref }
 }
 
 export function opRemoveMusic(state, args) {

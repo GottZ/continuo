@@ -108636,6 +108636,7 @@ var OP_WORDS = Object.freeze({
   "overwrite": "Place on track",
   "place_audio": "Place sound",
   "place_music": "Place song",
+  "swap_music_source": "Replace sound file",
   "place_with_parent": "Place continuation",
   "put_slot": "Update shot takes",
   "remove_audio_track": "Remove sound track",
@@ -113393,6 +113394,30 @@ function addMusicTrack(timeline) {
   timeline.tracks.push(track);
   return track;
 }
+function opSwapMusicSource(state, args) {
+  checkArgs2(args, ["clip", "ref", "media_info"]);
+  const timeline = timelineOf2(state, args);
+  const [track, , item] = clipOf(timeline, args.clip);
+  if (track.kind !== "audio" || track.role !== "music") fail("invalid_op", "Not a music clip");
+  unlocked(track);
+  notLinked(item);
+  const { ref, media_info: info } = args;
+  if (typeof ref !== "string" || FILE_RE2.exec(ref)?.[0] !== ref) fail("no_sound", "Not a sound file");
+  if (!isObj8(info)) bad("media_info must be an object");
+  const frames = int2(info.frames, "media_info.frames", 0);
+  const needed = Math.max(1, item.source_in_frame + usedSourceFrames(item.duration_frames, item.source_rate, timeline.rate));
+  if (frames < needed) fail("out_of_range", `File has ${frames} frames; clip needs ${needed} frames`);
+  const keys = item.volume_keys || [];
+  if (keys.some((key) => key.source_frame > frames)) {
+    fail("out_of_range", `File has ${frames} frames; last volume key is at frame ${keys[keys.length - 1].source_frame}`);
+  }
+  if (item.source.kind !== "media" || item.source.ref !== ref) {
+    item.source = { kind: "media", ref };
+    delete item.map_id;
+  }
+  item.media_info = info;
+  return { op: "swap_music_source", clip: item.id, ref };
+}
 function opRemoveMusic(state, args) {
   checkArgs2(args, []);
   const timeline = timelineOf2(state, args);
@@ -114683,6 +114708,7 @@ var OPS = Object.freeze({
   remove_marker: opRemoveMarker,
   place_music: opPlaceMusic,
   remove_music: opRemoveMusic,
+  swap_music_source: opSwapMusicSource,
   fit_to_beats: opFitToBeats,
   put_slot: opPutSlot,
   add_timeline: opAddTimeline,
@@ -114780,7 +114806,7 @@ function applyOp(state, op, options = {}) {
   const heads = curveHeads(target);
   const result = handler(work2, args, ctx);
   checkOriginals(state, work2);
-  if (target) {
+  if (target && op.op !== "swap_music_source") {
     postPass(target, before, ctx.pendingAnchors);
     curveGuard(heads, target, op.op);
     fixParts(target);
