@@ -1,4 +1,4 @@
-# Backend test tiers on Linux, Windows and macOS (tiers: tests/conftest.py; known failures: tests/known-failures.txt).
+# Backend test tiers on Linux, Windows and macOS, and renderer checks on Linux.
 # Least privilege: read-only token, no secrets, no cache, actions pinned by full commit sha.
 name: ci
 
@@ -107,6 +107,65 @@ jobs:
           --shard=${{ matrix.shard }}/${{ strategy.job-total }}
           --durations=0 --durations-min=0
 
+  renderer:
+    name: linux (renderer ${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # desktop-baseline compares the bundle with the plugin interface Hermes Desktop exports.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: NousResearch/hermes-agent
+          ref: ${{ env.HERMES_AGENT_COMMIT }}
+          path: .hermes-agent
+          sparse-checkout: apps/desktop/src
+          persist-credentials: false
+      - name: Python packages
+        run: python -m pip install --require-hashes --no-deps -r ci/requirements.txt
+      - name: Node packages
+        run: |
+          target="$RUNNER_TEMP/renderer-deps"
+          mkdir -p "$target"
+          bash ci/node-packages.sh "$target"
+          echo "HERMES_NODE_MODULES=$target/node_modules" >> "$GITHUB_ENV"
+      - name: Chromium from the pinned Playwright package
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/renderer-browser
+        run: |
+          node "$HERMES_NODE_MODULES/playwright/cli.js" install --with-deps --no-shell chromium
+          chrome=$(node -p 'require(process.env.HERMES_NODE_MODULES + "/playwright").chromium.executablePath()')
+          test -x "$chrome"
+          "$chrome" --version
+          echo "CHROME_EXE=$chrome" >> "$GITHUB_ENV"
+      - name: ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | sed -n '1p'
+      - name: FCPXML DTD
+        run: |
+          dtd=$(python ci/fetch-fcpxml-dtd.py "$RUNNER_TEMP/fcpxml-dtd")
+          echo "FCPXML_DTD=$dtd" >> "$GITHUB_ENV"
+      - name: renderer checks
+        env:
+          HERMES_SCRATCH_DIR: ${{ runner.temp }}/continuo-renderer
+          HERMES_AGENT_ROOT: ${{ github.workspace }}/.hermes-agent
+        run: bash checks/run-bundle-parity.sh --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
   windows:
     name: windows (core)
     runs-on: windows-2025
@@ -162,7 +221,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [linux, hermes, windows, macos]
+    needs: [linux, hermes, renderer, windows, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

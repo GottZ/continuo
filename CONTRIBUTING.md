@@ -46,7 +46,9 @@ The [pull request template](.github/pull_request_template.md) repeats this list.
       `python -m pip install --require-hashes --no-deps -r ci/requirements.txt` once, then
       `CI_SCRATCH=<an empty folder> bash ci/run-tier.sh "core"` (and `"core or media"` if you touched media code and
       have ffmpeg). Tiers are explained in the [README](README.md#tests).
-- [ ] Renderer changes: the area's fast check from AGENTS.md, and `bash checks/run-bundle-parity.sh --fast`.
+- [ ] Renderer changes: the area's fast check from AGENTS.md, `node tools/build.cjs --check`, and
+  `bash checks/run-bundle-parity.sh`. The runner checks the committed bundle once. Pass check names for a targeted
+  run or `--list` to see the CI inventory and exclusions. See AGENTS.md for setup.
 - [ ] `python checks/privacy-guard.py` reports 0 findings. It catches personal folder paths, secrets, work-package
       file names and metadata in PNG and JPEG files, and in comments, shipped JSON notes and skill references a date,
       a role next to a date, a remark quoted from a person, German quoted wording and a pointer to private notes.
