@@ -242,14 +242,14 @@ class TakeTombstoneTests(_TakeFixture):
         self.assertEqual(a.asked(), [("POST", f"/api/jobs/{prompt_id}/cancel"), ("GET", "/queue"), ("POST", "/queue")])
         self.assertEqual((a.waiting, a.running, self.tombs()), ([], ["other-1"], []))
 
-    def test_an_engine_without_the_jobs_endpoint_has_the_running_prompt_interrupted_by_its_id(self) -> None:
+    def test_an_engine_without_the_jobs_endpoint_never_gets_a_running_interrupt(self) -> None:
         first, _second = self.sent()
         self.a_gone()
         prompt_id = self.ended_here(first)
         a = self.a_back(running=[prompt_id], waiting=["other-1"], jobs_api=405)
         self.look()
-        self.assertEqual(a.asked(), [("POST", f"/api/jobs/{prompt_id}/cancel"), ("GET", "/queue"), ("POST", "/interrupt")])
-        self.assertEqual((a.running, a.waiting, self.tombs()), ([], ["other-1"], []))
+        self.assertEqual(a.asked(), [("POST", f"/api/jobs/{prompt_id}/cancel"), ("GET", "/queue")])
+        self.assertEqual((a.running, a.waiting, self.tombs()), ([prompt_id], ["other-1"], []))
 
     def test_a_tombstone_ends_after_a_day_without_asking_its_engine(self) -> None:
         first, _second = self.sent()
@@ -271,10 +271,9 @@ class TakeTombstoneTests(_TakeFixture):
         self.assertEqual(a.asked(), [("POST", f"/api/jobs/{prompt_id}/cancel")])
         self.assertEqual((a.waiting, a.running, self.tombs()), ([], ["other-1"], []))
 
-    def test_two_processes_on_an_engine_whose_interrupt_ignores_the_id_stop_only_the_ended_prompt(self) -> None:
-        # A ComfyUI before v0.3.60 without the jobs endpoint: /interrupt stops whatever runs, and the next waiting
-        # prompt starts. Both looks read the tombstone at once, and the engine holds a queue read until a second one
-        # comes (for a moment): two looks that both asked would both read the prompt as running and both interrupt.
+    def test_two_processes_send_one_queue_read_and_no_global_interrupt(self) -> None:
+        # Both looks read the tombstone at once. The engine briefly waits for a second queue read, which must not come.
+        # A legacy interrupt would stop whichever prompt is running, so neither look may send one.
         first, _second = self.sent()
         self.a_gone()
         prompt_id = self.ended_here_unwatched(first)
@@ -294,8 +293,9 @@ class TakeTombstoneTests(_TakeFixture):
             handler._send(200, b"")
         a.on_request, a.interrupt_reply = hold_a_queue_read, interrupt_whatever_runs
         self.assertEqual(self.two_looks_at_once(), [])
-        self.assertEqual(stopped, [prompt_id], a.asked())
-        self.assertEqual((a.running, a.waiting, self.tombs()), (["other-1"], [], []))
+        self.assertEqual(a.asked(), [("POST", f"/api/jobs/{prompt_id}/cancel"), ("GET", "/queue")])
+        self.assertEqual(stopped, [])
+        self.assertEqual((a.running, a.waiting, self.tombs()), ([prompt_id], ["other-1"], []))
 
     def test_a_claim_under_way_is_left_and_one_left_behind_is_taken(self) -> None:
         # A tombstone another process claimed for its look is left to that look. A claim older than

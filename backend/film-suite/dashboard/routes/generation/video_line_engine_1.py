@@ -279,16 +279,15 @@ def _video_jobs_for_scope(project_id: str | None, limit: int) -> list[dict[str, 
 # in use and does not answer (comfy_endpoint.engine_gone); its prompt may still wait or run there. After the job ended,
 # the cancel keeps a tombstone (that engine, that prompt id, the time) in engine_tombstones, beside take_tombstones. The
 # watcher below asks that engine, and no other address, to stop exactly that prompt at each of its looks
-# (comfy_endpoint.stop_prompt). A tombstone ends with that engine's first answer (stopped; or it no longer has the
-# prompt waiting or running: finished, or started anew without it; or what answers has no queue that could hold it) or
-# after _VQ_TOMB_KEEP_SECONDS, as a given-up take's.
+# (comfy_endpoint.stop_prompt). A tombstone ends once the engine stops the prompt, no longer has it, or cannot stop it
+# safely (a legacy queue can delete a pending prompt by ID but cannot safely interrupt a running prompt). A tombstone
+# also ends after _VQ_TOMB_KEEP_SECONDS, as a given-up take's.
 # Best effort, as for late copies: what ran before the engine answered again has run. A retry or the next take is
 # another prompt and is never touched. The look runs on the watcher only, never inside a request: the engine was gone
 # when the tombstone was written, and asking it can take the whole timeout. With the address unchanged no job is ended
 # here, so nothing is written and nothing more is asked.
 # Two processes on one Hermes home may look at once: each ask is claimed in the store first (claimed_at), so only one
-# of them asks. On a ComfyUI whose /interrupt ignores the prompt id a second interrupt would stop the prompt that
-# started after the first. A look of one tombstone takes seconds; a claim older than _VQ_ENDED_CLAIM_SECONDS was left
+# of them asks. A look of one tombstone takes seconds; a claim older than _VQ_ENDED_CLAIM_SECONDS was left
 # by a process that ended during its look, and one dated as far ahead was made before the clock was set back: the next
 # look takes either, so no claim keeps a tombstone from being looked at.
 _VQ_ENDED_TABLE = ("CREATE TABLE IF NOT EXISTS engine_tombstones (engine TEXT NOT NULL, prompt_id TEXT NOT NULL,"
@@ -348,7 +347,7 @@ def _vq_ended_any() -> bool:
 
 def _vq_ended_pass() -> None:
     """Each tombstone's engine is asked to stop its prompt; the tombstone ends with that engine's answer. When a
-    tombstone stays (no answer, a delete or interrupt that was not taken, or nothing asked), that engine's other
+    tombstone stays (no answer, a delete that was not taken, or nothing asked), that engine's other
     tombstones wait for the next look too (one wait per engine and look). Each ask is claimed first; a tombstone another
     process asks about now is left to it, and a claim is given back when the tombstone stays (an ask that raises is no
     answer), unless another process took it meanwhile."""

@@ -468,16 +468,16 @@ def stop_prompt(origin: object, prompt_id: object, timeout: float = TEST_TIMEOUT
     """Ask the engine at ``origin``, and no other address, to stop the prompt ``prompt_id`` of a job a cancel ended here
     because that engine was gone (engine_gone); the address in use is not read. ``POST /api/jobs/<id>/cancel`` takes the
     prompt out of the queue while it waits and interrupts it only while it is the one running. A ComfyUI without that
-    endpoint (HTTP 404 or 405) is asked for its queue: a waiting prompt is deleted from it by its id, a running one gets
-    ``/interrupt`` with its id (as ComfyUIClient.interrupt_prompt sends it), sent only because the queue just listed it
-    as the one running, and a prompt it lists neither way is left alone.
+    endpoint (HTTP 404 or 405) is asked for its queue: a waiting prompt is deleted by id. Leave a running prompt alone
+    and retire its tombstone: a queue snapshot cannot authorize a later ``/interrupt``, which older engines may apply
+    to whichever prompt is running by then.
 
     True when the tombstone can end: the engine answered (the prompt is stopped, or it no longer waits or runs there:
     it finished, or the engine started anew without it), or what answers there has no queue that could hold it (any
     other HTTP answer, but a server error, 408 or 429). False when nothing was asked (no valid address or id, an address
     this process never asks), when no answer came (none, a reply that is not HTTP, one not read whole, a server error,
-    408 or 429), or when the queue listed the prompt and its delete or interrupt was not taken (anything but 2xx): ask
-    again later."""
+    408 or 429), or when the queue listed a waiting prompt and its delete was not taken (anything but 2xx): ask again
+    later."""
     try:
         kept = normalize(origin) if isinstance(origin, str) and origin else None
     except ValueError:
@@ -499,11 +499,10 @@ def stop_prompt(origin: object, prompt_id: object, timeout: float = TEST_TIMEOUT
         items = queue.get(key)
         return isinstance(items, list) and any(isinstance(item, list) and len(item) > 1 and item[1] == prompt_id
                                                for item in items)
-    if listed("queue_running"):
-        status, _answer = _ask_engine("POST", kept + "/interrupt", {"prompt_id": prompt_id}, timeout)
-    elif listed("queue_pending"):
-        status, _answer = _ask_engine("POST", kept + "/queue", {"delete": [prompt_id]}, timeout)
-    return status is not None and 200 <= status < 300  # listed there: only a taken delete or interrupt ends it
+    if listed("queue_running") or not listed("queue_pending"):
+        return True
+    status, _answer = _ask_engine("POST", kept + "/queue", {"delete": [prompt_id]}, timeout)
+    return status is not None and 200 <= status < 300
 
 
 MAX_JSON_BYTES = 16 * 1024 * 1024  # the most of an engine's JSON answer that is read (ComfyUIClient reads as much)

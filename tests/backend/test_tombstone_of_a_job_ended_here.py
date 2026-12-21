@@ -191,8 +191,7 @@ def test_an_engine_that_started_anew_without_the_prompt_answers_once_and_that_en
 @pytest.mark.parametrize("status", [404, 405])
 @pytest.mark.parametrize("where", ["waiting", "running", "nowhere"])
 def test_an_engine_without_the_jobs_endpoint_is_asked_for_its_queue_and_stops_only_that_prompt(comfies, where, status):
-    """A waiting prompt is deleted from the queue by its id; a running one gets /interrupt with its id, sent only
-    because the queue just listed it as the one running; a prompt listed neither way is left alone."""
+    """Only a waiting prompt is deleted by id; a running prompt is not safe to interrupt via the fallback."""
     b = comfies("b")
     a = comfies("a", jobs_api=status)
     a.running, a.waiting = {"waiting": (["other-1"], ["a-1"]), "running": (["a-1"], ["other-2"]),
@@ -203,11 +202,35 @@ def test_an_engine_without_the_jobs_endpoint_is_asked_for_its_queue_and_stops_on
         assert a.asked() == asked + [("POST", "/queue")] and json.loads(a.requests[2][2]) == {"delete": ["a-1"]}
         assert (a.waiting, a.running) == ([], ["other-1"])
     elif where == "running":
-        assert a.asked() == asked + [("POST", "/interrupt")] and json.loads(a.requests[2][2]) == {"prompt_id": "a-1"}
-        assert (a.waiting, a.running) == (["other-2"], [])
+        assert a.asked() == asked
+        assert (a.waiting, a.running) == (["other-2"], ["a-1"])
     else:
         assert a.asked() == asked and (a.waiting, a.running) == (["other-2"], ["other-1"])
     assert b.requests == []
+
+
+def test_legacy_queue_snapshot_does_not_authorize_interrupting_the_next_prompt(comfies):
+    other = comfies("other-engine")
+    original = comfies("original-engine", jobs_api=404)
+    original.running = ["old-prompt"]
+    other.running = ["old-prompt"]  # identical ID on a different origin
+
+    def last_snapshot(handler):
+        snapshot = original.queue_answer()
+        original.running = ["next-prompt"]  # the old prompt finished after this snapshot
+        handler._send(200, snapshot)
+
+    def global_interrupt(handler):
+        original.running.clear()  # older ComfyUI ignores the prompt_id in the POST
+        handler._send(200, b"")
+
+    original.queue_reply = last_snapshot
+    original.interrupt_reply = global_interrupt
+    result = _stop(original.origin, "old-prompt")
+    assert original.running == ["next-prompt"]
+    assert original.asked() == [("POST", "/api/jobs/old-prompt/cancel"), ("GET", "/queue")]
+    assert other.requests == [] and other.running == ["old-prompt"]
+    assert result is True  # unsupported: do not retry an unsafe stop
 
 
 def _not_http(handler) -> None:
@@ -216,14 +239,14 @@ def _not_http(handler) -> None:
 
 
 @pytest.mark.parametrize("reply", ["closed", "hangs", "not http", 500, 503, 408, 429, "queue 500", "queue 429",
-                                   "queue hangs", "delete 500", "delete 403", "interrupt 500", "interrupt 403"])
+                                   "queue hangs", "delete 500", "delete 403", "delete 408", "delete 429"])
 def test_without_an_answer_the_engine_is_asked_again_later(comfies, reply):
     """No answer, a reply that is not HTTP, a server error or 'try later' (408, 429); or the queue listed the prompt and
-    its delete or interrupt was not taken (a proxy may let reads through and refuse writes): the tombstone stays for the
+    its delete was not taken (a proxy may let reads through and refuse writes): the tombstone stays for the
     next look."""
     comfies("b")
-    a = comfies("a", jobs_api=404 if isinstance(reply, str) and reply.split()[0] in ("queue", "delete", "interrupt") else True)
-    a.running, a.waiting = (["a-1"], []) if str(reply).startswith("interrupt") else ([], ["a-1"])
+    a = comfies("a", jobs_api=404 if isinstance(reply, str) and reply.split()[0] in ("queue", "delete") else True)
+    a.waiting = ["a-1"]
     hang = threading.Event()
     if reply == "closed":
         a.close()
@@ -235,11 +258,9 @@ def test_without_an_answer_the_engine_is_asked_again_later(comfies, reply):
         a.reply = reply
     elif reply.startswith("queue"):
         a.queue_reply = int(reply.split()[1])
-    elif reply.startswith("delete"):
+    else:
         refused = int(reply.split()[1])
         a.on_request = lambda method, path: setattr(a, "queue_reply", refused) if (method, path) == ("POST", "/queue") else None
-    else:
-        a.interrupt_reply = int(reply.split()[1])
     try:
         assert _module("comfy_endpoint").stop_prompt(a.origin, "a-1", timeout=0.5) is False
     finally:
