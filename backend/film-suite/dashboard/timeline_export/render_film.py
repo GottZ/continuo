@@ -40,11 +40,14 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
+from tempfile import TemporaryFile
 # Lane w47-q3: the one Windows file-sharing retry rule for replaced state files (studio_core/win_io.py, stdlib, by path).
 import importlib.util as _win_io_import
 _win_io_spec = _win_io_import.spec_from_file_location("film_suite_render_film_win_io", Path(__file__).resolve().parents[1] / "studio_core" / "win_io.py")
@@ -53,7 +56,7 @@ _win_io_spec.loader.exec_module(_win_io)
 from typing import Any, Callable
 
 from .errors import ExportError
-from .ffmpeg_run import CancelFn, child_env, run_ffmpeg
+from .ffmpeg_run import CancelFn, _stop, child_env, run_ffmpeg
 from .model import Plan, PlanClip
 from .resolver import count_frames, probe_output
 from .timebase import ffmpeg_rate, ffmpeg_seconds, seconds
@@ -297,6 +300,23 @@ def _steps(positions: list[Fraction]) -> list[Fraction]:
     return out + [out[-1]]
 
 
+def _mapped_encoder_error(stderr, clip_id: str, codec: str) -> ExportError:
+    # Read only a bounded tail, and publish known diagnostics rather than FFmpeg's paths or arbitrary text.
+    size = stderr.seek(0, os.SEEK_END)
+    stderr.seek(max(0, size - 4096))
+    diagnostic = stderr.read(4096).decode("utf-8", errors="replace").lower()
+    if "unknown encoder" in diagnostic or "encoder not found" in diagnostic:
+        name = f" {codec}" if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}", codec) else ""
+        return ExportError("render_failed", f"Segment {clip_id}: FFmpeg encoder{name} is not available.",
+                           {"stderr": ["Encoder not found"]})
+    known = ("No space left on device", "Permission denied", "Error while opening encoder", "Invalid argument")
+    reasons = [reason for reason in known if reason.lower() in diagnostic][:3]
+    message = f"Segment {clip_id} could not be written"
+    if reasons:
+        message += f": {reasons[0].lower()}"
+    return ExportError("render_failed", message + ".", {"stderr": reasons})
+
+
 def run_mapped(command: list[str], plan: Plan, *, on_frame=None, should_cancel=None, comfy=None) -> None:
     """Render one mapped piece (see MULT above). Source frames are exact wherever a record frame sits
     on a whole source position or the clip runs at 100 % or faster; only slow parts take in-betweens."""
@@ -348,39 +368,56 @@ def run_mapped(command: list[str], plan: Plan, *, on_frame=None, should_cancel=N
                 run_ffmpeg([ffmpeg, "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{pw}x{ph}", "-framerate", "24",
                             "-i", str(src), "-vf", f"{make},format=yuv420p", "-fps_mode", "passthrough", "-f", "rawvideo", str(dense)],
                            should_cancel=should_cancel, what=f"Segment {clip.id} in-betweens")
-        encoder = subprocess.Popen([ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{pw}x{ph}",
-                                    "-framerate", ffmpeg_rate(rate), "-i", "-", "-vf", f"{post}setsar=1,{plan.color.setparams()}", "-frames:v", str(count),
-                                    *_SEGMENT_CODEC, "-an", str(out)],
-                                   stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, **quiet, env=child_env())
-        try:
-            with src.open("rb") as fs, (dense.open("rb") if dense is not None else open(src, "rb")) as fd:
-                def read(handle, index: int, total: int) -> bytes:
-                    index = max(0, min(total - 1, index))
-                    handle.seek(index * size)
-                    return handle.read(size)
-                n_dense = (dense.stat().st_size // size) if dense is not None else n_src
-                for written, (p, st) in enumerate(zip(positions, steps), 1):
-                    rel = p - origin
-                    whole = rel.numerator // rel.denominator
-                    scaled = rel * mult
-                    tick = (2 * scaled.numerator + scaled.denominator) // (2 * scaled.denominator)  # nearest in-between
-                    if dense is None or st >= 1 or rel.denominator == 1:
-                        frame = read(fs, whole, n_src)
-                    else:
-                        frame = read(fd, tick, n_dense)
-                    encoder.stdin.write(frame)
-                    if on_frame is not None:
-                        on_frame(written)
-                    if should_cancel is not None and should_cancel():
-                        raise ExportError("cancelled", "The export was cancelled.")
-        finally:
+        args = [ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{pw}x{ph}",
+                "-framerate", ffmpeg_rate(rate), "-i", "-", "-vf", f"{post}setsar=1,{plan.color.setparams()}", "-frames:v", str(count),
+                *_SEGMENT_CODEC, "-an", str(out)]
+        # A file keeps FFmpeg's error output from blocking while this thread writes frames.
+        with TemporaryFile(dir=work) as stderr:
             try:
-                encoder.stdin.close()
-            except OSError:
-                pass
-            encoder.wait(timeout=600)
-        if encoder.returncode != 0:
-            raise ExportError("render_failed", f"Segment {clip.id} could not be written.")
+                encoder = subprocess.Popen(args, stdin=subprocess.PIPE, stderr=stderr, **quiet, env=child_env())
+            except OSError as exc:
+                reason = (": FFmpeg was not found" if isinstance(exc, FileNotFoundError) else
+                          ": permission denied" if isinstance(exc, PermissionError) else "")
+                raise ExportError("render_failed", f"Segment {clip.id}: encoder could not start{reason}.") from None
+            pipe_failed = False
+            try:
+                with src.open("rb") as fs, (dense.open("rb") if dense is not None else open(src, "rb")) as fd:
+                    def read(handle, index: int, total: int) -> bytes:
+                        index = max(0, min(total - 1, index))
+                        handle.seek(index * size)
+                        return handle.read(size)
+                    n_dense = (dense.stat().st_size // size) if dense is not None else n_src
+                    for written, (p, st) in enumerate(zip(positions, steps), 1):
+                        rel = p - origin
+                        whole = rel.numerator // rel.denominator
+                        scaled = rel * mult
+                        tick = (2 * scaled.numerator + scaled.denominator) // (2 * scaled.denominator)  # nearest in-between
+                        if dense is None or st >= 1 or rel.denominator == 1:
+                            frame = read(fs, whole, n_src)
+                        else:
+                            frame = read(fd, tick, n_dense)
+                        try:
+                            encoder.stdin.write(frame)
+                        except OSError:
+                            pipe_failed = True
+                            break
+                        if on_frame is not None:
+                            on_frame(written)
+                        if should_cancel is not None and should_cancel():
+                            raise ExportError("cancelled", "The export was cancelled.")
+                try:
+                    encoder.stdin.close()
+                except OSError:
+                    pipe_failed = True
+                encoder.wait(timeout=600)
+                if pipe_failed or encoder.returncode != 0:
+                    raise _mapped_encoder_error(stderr, clip.id, args[args.index("-c:v") + 1])
+            except subprocess.TimeoutExpired:
+                raise ExportError("render_failed", f"Segment {clip.id}: encoder timed out.") from None
+            finally:
+                _stop(encoder)
+                with suppress(OSError):
+                    encoder.stdin.close()
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
