@@ -136,7 +136,7 @@ class VideoTakeTests(unittest.TestCase):
         self.assertEqual(polled["details"]["status"], "running", polled)
         cancelled = run_async(self.api.cancel(self.api.CancelRequest(id=studio_id)))
         self.assertEqual(cancelled["details"]["status"], "cancelled", cancelled)
-        self.assertEqual(self.fake_client.asked, [("history", A), ("queue", A), ("cancel_prompt", A)])
+        self.assertEqual(self.fake_client.asked, [("queue", A), ("history", A), ("cancel_prompt", A)])
 
     def test_a_finished_take_is_downloaded_from_the_engine_that_made_it(self) -> None:
         studio_id = self._submitted("engine-keep-6")
@@ -188,7 +188,7 @@ class VideoTakeTests(unittest.TestCase):
         self.api._comfy_store().keep_engine(studio_id, None)
         _move_to(self.api, B)
         run_async(self.api.poll(self.api.PollRequest(id=studio_id)))
-        self.assertEqual(self.fake_client.asked, [("history", B), ("queue", B)])
+        self.assertEqual(self.fake_client.asked, [("queue", B), ("history", B)])
 
     def test_a_lost_answer_is_looked_up_on_the_engine_it_was_posted_to(self) -> None:
         self.fake_client.submit_error = ConnectionResetError("connection reset by peer")

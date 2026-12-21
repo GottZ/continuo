@@ -863,8 +863,10 @@ async def comfy_poll_v4(
         return ComfyPollOutcome("malformed", "missing", reason_code="invalid_request")
     prompt_id = provider_job_id
     try:
-        history = await client.history(prompt_id)
+        # ComfyUI moves a finished prompt from the queue to history under one lock.
+        # Read in that order so it can't fall between the snapshots; terminal history wins over an older queue entry.
         queue = await client.queue()
+        history = await client.history(prompt_id)
     except Exception:
         return ComfyPollOutcome("transport_error", "missing", reason_code="unreachable")
     status_str, completed = _history_status(history, prompt_id)

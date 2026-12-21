@@ -13,9 +13,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import subprocess
 import threading
 import time
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -164,15 +166,29 @@ class LoneTakeTests(_Watch):
                 self.assertTrue(self.wait_for(lambda: self.state(job)[0] not in ("queued", "running")), status)
                 self.assertEqual(self.state(job), expected)
                 self.assertTrue(self.wait_for(lambda: len(self.announced(job)) > 1), "an open page is not told")
+                self.assertNotIn("published", self.announced(job))
+        self.assertEqual(self.views, [])
 
     def test_a_running_take_stays_running_while_the_engine_renders_it_and_ends_when_it_does(self) -> None:
-        job, prompt = self.lone_take("lt-run")
+        api = self.api
+        with mock.patch.object(api, "_vt_watch_start"):
+            job, prompt = self.lone_take("lt-run")
+            self.age(job, 600)
+            self.queue_result["queue_pending"] = [[1, prompt, {}, {}, []]]
+            answer = asyncio.run(api.poll(api.PollRequest(id=job, expected_project_id=None)))
+            self.assertEqual(answer["details"]["status"], "queued")
+            self.assertEqual(self.state(job), ("queued", None))
+        self.assertNotIn("published", self.announced(job))
+        self.queue_result["queue_pending"] = []
         self.queue_result["queue_running"] = [[1, prompt, {}, {}, []]]
+        self.restart()
         self.assertTrue(self.wait_for(lambda: self.state(job)[0] == "running"))
         before = self.history_reads(prompt)
         time.sleep(FAST * 8)
         self.assertEqual(self.state(job), ("running", None))
         self.assertGreaterEqual(self.history_reads(prompt) - before, 2, "the watcher stopped looking at a running take")
+        self.assertNotIn("published", self.announced(job))
+        self.assertEqual(self.views, [])
         self.queue_result["queue_running"] = []
         self.engine_says(prompt, "success")
         self.assertTrue(self.wait_for(lambda: self.state(job)[0] == "ready"))
@@ -287,14 +303,38 @@ class EngineChangeTests(_Watch):
 
     def test_a_take_whose_ledger_names_its_engine_ends_on_its_engines_empty_answer_as_before(self) -> None:
         """With #56 the take's polls go to the engine its ledger row names; an empty answer is that engine's own."""
-        job, prompt = self.lone_take("lt-known")
+        job, _ = self.lone_take("lt-known")
         self.forget()
         self.age(job, 600)
-        with mock.patch.object(self.api._comfy_store(), "engine_of", create=True,
-                               new=lambda studio_job_id: "http://127.0.0.1:8188"):
-            self.restart()
-            self.assertTrue(self.wait_for(lambda: self.state(job)[0] != "queued"), "the watcher no longer decides at all")
+        origin = self.api._comfy_endpoint_module.job_origin()
+        self.assertEqual(self.api._comfy_store().engine_of(job), origin)
+        # Another ID in either successful snapshot does not confirm the requested take.
+        self.queue_result["queue_running"] = [[1, "unrelated", {}, {}, []]]
+        self.engine_says("unrelated", "success")
+        self.restart()
+        self.assertTrue(self.wait_for(lambda: self.state(job)[0] != "queued"), "the watcher no longer decides at all")
         self.assertEqual(self.state(job), ("failed", "job_lost"))
+        self.assertTrue(self.wait_for(lambda: self.watcher() is None))
+        self.assertNotIn("published", self.announced(job))
+        self.assertEqual(self.views, [])
+        self.assertEqual(self.prompts(), 1)
+
+    def test_a_failed_engine_read_is_not_a_lost_take_after_grace(self) -> None:
+        api = self.api
+        with mock.patch.object(api, "_vt_watch_start"):
+            job, _ = self.lone_take("lt-transport")
+            self.age(job, 600)
+            self.assertEqual(api._comfy_store().engine_of(job), api._comfy_endpoint_module.job_origin())
+            for endpoint in ("queue", "history"):
+                with self.subTest(endpoint=endpoint), mock.patch.object(
+                        self.fake_client, endpoint, new=mock.AsyncMock(side_effect=ConnectionResetError("offline"))) as read:
+                    answer = asyncio.run(api.poll(api.PollRequest(id=job, expected_project_id=None)))
+                    read.assert_awaited_once()
+                    self.assertEqual(answer["details"]["status"], "queued")
+                    self.assertEqual(self.state(job), ("queued", None))
+        self.assertNotIn("published", self.announced(job))
+        self.assertEqual(self.views, [])
+        self.assertEqual(self.prompts(), 1)
 
     def test_a_poll_from_the_page_ends_a_take_the_engine_in_use_does_not_list_as_on_dev(self) -> None:
         job, prompt = self.lone_take("lt-page-lost")
@@ -359,6 +399,86 @@ class EngineChangeTests(_Watch):
 
 
 class RestartTests(_Watch):
+    def test_completion_between_engine_snapshots_is_published_once_on_the_original_engine(self) -> None:
+        from tests.backend.test_job_stays_on_its_engine_routes import A, B, _move_to
+
+        api = self.api
+        self.addCleanup(api._comfy_endpoint_module.forget)
+        with mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": A}):
+            _move_to(api, A)
+            previous = api._comfy_job_store
+            previous.close()
+            home = Path(self.temp_dir.name) / "bound-ledger"
+            home.mkdir()
+            path = home / "generation-jobs.sqlite3"
+            previous = api._comfy_job_store = api._comfy_job_store_module.JobStore(path)
+            with mock.patch.object(api, "_vt_watch_start"):
+                job, prompt = self.lone_take("lt-between-snapshots")
+            self.assertEqual(previous.engine_of(job), A)
+            self.forget()
+            self.age(job, 3600)
+            self.queue_result["queue_running"] = [[1, prompt, {}, {}, []]]
+
+            fake = self.fake_client
+            history, queue, view = fake.history, fake.queue, fake.stream_view_to_sink
+            contacts = []
+
+            def observed(endpoint, origin, snapshot):
+                contacts.append((endpoint, origin))
+                if len(contacts) == 1:
+                    # Completion is atomic, after the first real snapshot and before the next request.
+                    # Never let the later history write mutate an earlier response.
+                    self.queue_result["queue_running"] = []
+                    self.engine_says(prompt, "success")
+                return snapshot
+
+            async def snapshot_history(prompt_id):
+                origin = api._comfy_endpoint_module.job_origin()
+                snapshot = deepcopy(await history(prompt_id)) if origin == A else {}
+                return observed("history", origin, snapshot)
+
+            async def snapshot_queue():
+                origin = api._comfy_endpoint_module.job_origin()
+                snapshot = deepcopy(await queue()) if origin == A else {"queue_running": [], "queue_pending": []}
+                return observed("queue", origin, snapshot)
+
+            async def noted_view(ref, **kwargs):
+                origin = api._comfy_endpoint_module.job_origin()
+                contacts.append(("download", origin))
+                self.assertEqual(origin, A)
+                return await view(ref, **kwargs)
+
+            fake.history, fake.queue, fake.stream_view_to_sink = snapshot_history, snapshot_queue, noted_view
+            _move_to(api, B)
+            self.assertEqual(api._comfy_endpoint_module.job_origin(), B)
+            previous.close()
+            api._comfy_job_store = None
+            with mock.patch.object(api._comfy_job_store_module, "state_root", return_value=home), \
+                    mock.patch.object(api, "_h3_measure_take", new=mock.AsyncMock()):
+                for handler in list(api.router.on_startup):
+                    handler()
+                opened = api._comfy_job_store
+                self.assertIsNotNone(opened)
+                self.assertIsNot(opened, previous)
+                self.addCleanup(opened.close)
+                self.assertEqual(Path(opened.path), path)
+                self.assertTrue(self.wait_for(lambda: self.state(job)[0] not in {"queued", "running"}))
+                self.assertEqual(self.state(job), ("ready", None), contacts)
+                self.assertTrue(self.wait_for(lambda: self.watcher() is None))
+                self.assertEqual(self.announced(job).count("published"), 1)
+
+                for _ in range(2):
+                    answer = asyncio.run(api.poll(api.PollRequest(id=job, expected_project_id=None)))
+                    self.assertEqual(answer["details"]["status"], "ready")
+                published = Path(answer["details"]["saved_path"])
+                self.assertEqual(published.read_bytes(), CLIP)
+                self.assertEqual(list(published.parent.glob("*.mp4")), [published])
+                self.assertCountEqual(contacts, [("queue", A), ("history", A), ("download", A)])
+                self.assertEqual(self.views, [f"{prompt}.mp4"])
+                self.assertEqual(self.announced(job).count("published"), 1)
+                self.assertEqual(self.prompts(), 1)
+                self.assertEqual(opened.engine_of(job), A)
+
     def test_after_a_restart_an_open_take_is_followed_with_no_request_at_all(self) -> None:
         job, prompt = self.lone_take("lt-restart")
         self.restart()
