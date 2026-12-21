@@ -52,7 +52,7 @@ function isShotLine(line) {
   return lone(s) === "shot" && SHOT_RE.test(s);
 }
 function read(text2) {
-  const out = [];
+  const out2 = [];
   const blocks = [];
   let current2 = [];
   for (const line of normalize(text2).split("\n")) {
@@ -65,26 +65,26 @@ function read(text2) {
   if (current2.length) blocks.push(current2);
   for (let block of blocks) {
     let first = block[0].trim();
-    if (isHeading(first) && !out.length) {
-      out.push({ type: "heading", text: first.startsWith(".") ? first.slice(1) : first });
+    if (isHeading(first) && !out2.length) {
+      out2.push({ type: "heading", text: first.startsWith(".") ? first.slice(1) : first });
       block = block.slice(1);
       if (!block.length) continue;
       first = block[0].trim();
     }
     if (block.length === 1 && first === "===") {
-      out.push({ type: "page_break", text: "===" });
+      out2.push({ type: "page_break", text: "===" });
       continue;
     }
     if (block.length === 1 && first.startsWith(">") && first.endsWith("<")) {
-      out.push({ type: "centered", text: first.slice(1, -1).trim() });
+      out2.push({ type: "centered", text: first.slice(1, -1).trim() });
       continue;
     }
     if (block.length === 1 && (first.startsWith(">") || TRANSITION_RE.test(first) && !first.startsWith("!"))) {
-      out.push({ type: "transition", text: first.startsWith(">") ? first.slice(1).trim() : first });
+      out2.push({ type: "transition", text: first.startsWith(">") ? first.slice(1).trim() : first });
       continue;
     }
     if (block.every((line) => line.trim().startsWith("~"))) {
-      out.push({ type: "lyric", text: block.map((line) => line.trim().slice(1).trim()).join("\n") });
+      out2.push({ type: "lyric", text: block.map((line) => line.trim().slice(1).trim()).join("\n") });
       continue;
     }
     if (block.length >= 2 && isCue(block[0])) {
@@ -92,18 +92,18 @@ function read(text2) {
       const dual = cue.endsWith("^");
       if (dual) {
         cue = cue.slice(0, -1).trimEnd();
-        for (let k = out.length - 1; k >= 0; k--) {
-          const previous = out[k];
+        for (let k = out2.length - 1; k >= 0; k--) {
+          const previous = out2[k];
           if (!["dialogue", "parenthetical", "character"].includes(previous.type)) break;
           previous.dual = true;
           if (previous.type === "character") break;
         }
       }
-      out.push({ type: "character", text: cue, ...dual ? { dual: true } : {} });
+      out2.push({ type: "character", text: cue, ...dual ? { dual: true } : {} });
       let speech = [];
       const flush = () => {
         if (speech.length) {
-          out.push({ type: "dialogue", text: speech.join("\n"), ...dual ? { dual: true } : {} });
+          out2.push({ type: "dialogue", text: speech.join("\n"), ...dual ? { dual: true } : {} });
           speech = [];
         }
       };
@@ -111,7 +111,7 @@ function read(text2) {
         const s = line.trim();
         if (s.startsWith("(") && s.endsWith(")")) {
           flush();
-          out.push({ type: "parenthetical", text: s, ...dual ? { dual: true } : {} });
+          out2.push({ type: "parenthetical", text: s, ...dual ? { dual: true } : {} });
         } else speech.push(s);
       }
       flush();
@@ -120,9 +120,9 @@ function read(text2) {
     const forced = block[0].startsWith("!");
     const body2 = block.map((line, i2) => i2 === 0 && line.startsWith("!") ? line.slice(1) : line).join("\n");
     const kind = !forced && block.length === 1 ? lone(first) : null;
-    out.push({ type: kind || "action", text: kind ? first : body2, ...forced ? { forced: true } : {} });
+    out2.push({ type: kind || "action", text: kind ? first : body2, ...forced ? { forced: true } : {} });
   }
-  return out;
+  return out2;
 }
 function actionNeedsForce(text2) {
   const first = text2.split("\n")[0];
@@ -280,7 +280,7 @@ function work(text2) {
 }
 function walk(text2) {
   const depth2 = { bold: 0, italic: 0, underline: 0 };
-  const out = [];
+  const out2 = [];
   const w = work(text2);
   for (let i2 = 0; i2 < w.length; i2++) {
     const c = w[i2];
@@ -289,33 +289,33 @@ function walk(text2) {
       continue;
     }
     if (c === ESC || c === PAD3) continue;
-    out.push({ ch: text2[i2], bold: depth2.bold > 0, italic: depth2.italic > 0, underline: depth2.underline > 0, i: i2 });
+    out2.push({ ch: text2[i2], bold: depth2.bold > 0, italic: depth2.italic > 0, underline: depth2.underline > 0, i: i2 });
   }
-  return out;
+  return out2;
 }
 function runs(line) {
-  const out = [];
+  const out2 = [];
   for (const c of walk(String(line))) {
-    const last2 = out[out.length - 1];
+    const last2 = out2[out2.length - 1];
     if (last2 && last2.to === c.i && last2.bold === c.bold && last2.italic === c.italic && last2.underline === c.underline) last2.to = c.i + 1;
-    else out.push({ from: c.i, to: c.i + 1, bold: c.bold, italic: c.italic, underline: c.underline });
+    else out2.push({ from: c.i, to: c.i + 1, bold: c.bold, italic: c.italic, underline: c.underline });
   }
-  return out;
+  return out2;
 }
 function hidden(line) {
   const s = String(line);
   const notes = [];
   for (const m of s.matchAll(NOTE_RE)) notes.push([m.index, m.index + m[0].length]);
   const shown = new Set(walk(s).map((c) => c.i));
-  const out = [];
+  const out2 = [];
   for (let i2 = 0; i2 < s.length; i2++) {
     const inNote = notes.some(([a, b]) => i2 >= a && i2 < b);
     if (shown.has(i2) && !inNote) continue;
-    const last2 = out[out.length - 1];
+    const last2 = out2[out2.length - 1];
     if (last2 && last2[1] === i2) last2[1] = i2 + 1;
-    else out.push([i2, i2 + 1]);
+    else out2.push([i2, i2 + 1]);
   }
-  return out;
+  return out2;
 }
 var ESC, MASK, PAD3, OPEN, CLOSE, STYLE, PASSES, NOTE_RE, printed;
 var init_emphasis = __esm({
@@ -30790,7 +30790,7 @@ function kitPiece(box, rig, t2 = 0, { lit = false } = {}) {
   const kind = kitOf(box.name);
   if (!kind) return null;
   const [w, h, d] = box.size, seed = box.id || box.name;
-  const make = {
+  const make2 = {
     water,
     pier,
     ferry: (a, b, c) => ferry(a, b, c, rig, seed, lit),
@@ -30813,7 +30813,7 @@ function kitPiece(box, rig, t2 = 0, { lit = false } = {}) {
     table,
     chair
   }[kind];
-  const g = make(w, h, d, rig, seed);
+  const g = make2(w, h, d, rig, seed);
   g.position.set(...box.pos);
   g.rotation.y = (box.yaw || 0) * Math.PI / 180;
   g.userData.kit = kind;
@@ -31171,9 +31171,9 @@ function lights(S, rig, ext, centre = [0, 0]) {
 }
 function build(frame, parts = null) {
   const kits = frame.boxes.map((b) => kitOf(b.name)), has4 = (k) => kits.includes(k);
-  const big3 = has4("water") || has4("lighthouse") || has4("shore"), lampBox = frame.boxes.find((b) => kitOf(b.name) === "lamp");
+  const big4 = has4("water") || has4("lighthouse") || has4("shore"), lampBox = frame.boxes.find((b) => kitOf(b.name) === "lamp");
   let rig = frame.light;
-  if (big3) rig = { ...rig, fog: [Math.max(rig.fog[0], 28), Math.max(rig.fog[1], 150)], wide: true, hemi: [rig.hemi[0], rig.hemi[1], rig.hemi[2] * (rig.time === "night" ? 2.2 : 1.2)] };
+  if (big4) rig = { ...rig, fog: [Math.max(rig.fog[0], 28), Math.max(rig.fog[1], 150)], wide: true, hemi: [rig.hemi[0], rig.hemi[1], rig.hemi[2] * (rig.time === "night" ? 2.2 : 1.2)] };
   if (lampBox && rig.key.point) rig = {
     ...rig,
     key: { ...rig.key, point: [lampBox.pos[0], lampBox.pos[1] - 0.14, lampBox.pos[2]], intensity: rig.key.intensity * 0.3, distance: 5, decay: 2, bulb: false },
@@ -31183,7 +31183,7 @@ function build(frame, parts = null) {
   };
   const room2 = frame.boxes.find((b) => kitOf(b.name) === "cabin"), cp = frame.camera && frame.camera.pos;
   const inside = Boolean(room2 && cp && Math.abs(cp[0] - room2.pos[0]) < room2.size[0] / 2 && Math.abs(cp[2] - room2.pos[2]) < room2.size[2] / 2 && cp[1] < room2.pos[1] + room2.size[1] / 2);
-  if (big3 && rig.key.point && rig.time === "night" && !inside) rig = { ...rig, moon: true };
+  if (big4 && rig.key.point && rig.time === "night" && !inside) rig = { ...rig, moon: true };
   if (inside) rig = {
     ...rig,
     fog: [30, 60],
@@ -31221,7 +31221,7 @@ function build(frame, parts = null) {
     gr.receiveShadow = true;
     S.add(gr);
   }
-  const floor = new Mesh(new PlaneGeometry(fw, fd), bounce(ext ? rig.ground : rig.floor, rig));
+  const floor2 = new Mesh(new PlaneGeometry(fw, fd), bounce(ext ? rig.ground : rig.floor, rig));
   const lines = new LineBasicMaterial({ color: PAL.line, transparent: true, opacity: 0.55 });
   if (!ext && !open) for (let x = -fw / 2 + 0.4; x < fw / 2; x += 0.4) S.add(new Line(new BufferGeometry().setFromPoints([new Vector3(x, 2e-3, -fd / 2), new Vector3(x, 2e-3, fd / 2)]), lines));
   const hullBox = frame.boxes.find((b) => kitOf(b.name) === "hull");
@@ -32521,11 +32521,11 @@ var init_dist = __esm({
           /* Tree.BranchShift */
         ), maxChunk = chunk << 1, minChunk = chunk >> 1;
         let chunked = [], currentLines = 0, currentLen = -1, currentChunk = [];
-        function add(child) {
+        function add2(child) {
           let last2;
           if (child.lines > maxChunk && child instanceof _TextNode) {
             for (let node of child.children)
-              add(node);
+              add2(node);
           } else if (child.lines > minChunk && (currentLines > minChunk || !currentLines)) {
             flush();
             chunked.push(child);
@@ -32549,7 +32549,7 @@ var init_dist = __esm({
           currentLines = currentChunk.length = 0;
         }
         for (let child of children)
-          add(child);
+          add2(child);
         flush();
         return chunked.length == 1 ? chunked[0] : new _TextNode(chunked, length);
       }
@@ -33045,8 +33045,8 @@ var init_dist = __esm({
         }
         function process(spec) {
           if (Array.isArray(spec)) {
-            for (let sub of spec)
-              process(sub);
+            for (let sub2 of spec)
+              process(sub2);
           } else if (spec instanceof _ChangeSet) {
             if (spec.length != length)
               throw new RangeError(`Mismatched change set length (got ${spec.length}, expected ${length})`);
@@ -34440,22 +34440,22 @@ var init_dist = __esm({
       `Y`.)
       */
       update(updateSpec) {
-        let { add = [], sort = false, filterFrom = 0, filterTo = this.length } = updateSpec;
+        let { add: add2 = [], sort = false, filterFrom = 0, filterTo = this.length } = updateSpec;
         let filter = updateSpec.filter;
-        if (add.length == 0 && !filter)
+        if (add2.length == 0 && !filter)
           return this;
         if (sort)
-          add = add.slice().sort(cmpRange);
+          add2 = add2.slice().sort(cmpRange);
         if (this.isEmpty)
-          return add.length ? _RangeSet.of(add) : this;
+          return add2.length ? _RangeSet.of(add2) : this;
         let cur = new LayerCursor(this, null, -1).goto(0), i2 = 0, spill = [];
         let builder = new RangeSetBuilder();
-        while (cur.value || i2 < add.length) {
-          if (i2 < add.length && (cur.from - add[i2].from || cur.startSide - add[i2].value.startSide) >= 0) {
-            let range = add[i2++];
+        while (cur.value || i2 < add2.length) {
+          if (i2 < add2.length && (cur.from - add2[i2].from || cur.startSide - add2[i2].value.startSide) >= 0) {
+            let range = add2[i2++];
             if (!builder.addInner(range.from, range.to, range.value, false))
               spill.push(range);
-          } else if (cur.rangeIndex == 1 && cur.chunkIndex < this.chunk.length && (i2 == add.length || this.chunkEnd(cur.chunkIndex) < add[i2].from) && (!filter || filterFrom > this.chunkEnd(cur.chunkIndex) || filterTo < this.chunkPos[cur.chunkIndex]) && builder.addChunk(this.chunkPos[cur.chunkIndex], this.chunk[cur.chunkIndex])) {
+          } else if (cur.rangeIndex == 1 && cur.chunkIndex < this.chunk.length && (i2 == add2.length || this.chunkEnd(cur.chunkIndex) < add2[i2].from) && (!filter || filterFrom > this.chunkEnd(cur.chunkIndex) || filterTo < this.chunkPos[cur.chunkIndex]) && builder.addChunk(this.chunkPos[cur.chunkIndex], this.chunk[cur.chunkIndex])) {
             cur.nextChunk();
           } else {
             if (!filter || filterFrom > cur.to || filterTo < cur.from || filter(cur.from, cur.to, cur.value)) {
@@ -36009,9 +36009,9 @@ function getIsolatedRanges(view, line) {
           update.to = to;
           level = update.inner;
         } else {
-          let add = { from, to, direction, inner: [] };
-          level.push(add);
-          level = add.inner;
+          let add2 = { from, to, direction, inner: [] };
+          level.push(add2);
+          level = add2.inner;
         }
       }
     }
@@ -37157,7 +37157,7 @@ function buildKeymap(bindings, platform = currentPlatform) {
     else if (current2 != is)
       throw new Error("Key binding " + name2 + " is used both as a regular binding and as a multi-stroke prefix");
   };
-  let add = (scope, key, command2, preventDefault, stopPropagation) => {
+  let add2 = (scope, key, command2, preventDefault, stopPropagation) => {
     var _a2, _b;
     let scopeObj = bound[scope] || (bound[scope] = /* @__PURE__ */ Object.create(null));
     let parts = key.split(/ (?!$)/).map((k) => normalizeKeyName(k, platform));
@@ -37178,9 +37178,9 @@ function buildKeymap(bindings, platform = currentPlatform) {
           }]
         };
     }
-    let full = parts.join(" ");
-    checkPrefix(full, false);
-    let binding = scopeObj[full] || (scopeObj[full] = {
+    let full2 = parts.join(" ");
+    checkPrefix(full2, false);
+    let binding = scopeObj[full2] || (scopeObj[full2] = {
       preventDefault: false,
       stopPropagation: false,
       run: ((_b = (_a2 = scopeObj._any) === null || _a2 === void 0 ? void 0 : _a2.run) === null || _b === void 0 ? void 0 : _b.slice()) || []
@@ -37207,9 +37207,9 @@ function buildKeymap(bindings, platform = currentPlatform) {
     if (!name2)
       continue;
     for (let scope of scopes) {
-      add(scope, name2, b.run, b.preventDefault, b.stopPropagation);
+      add2(scope, name2, b.run, b.preventDefault, b.stopPropagation);
       if (b.shift)
-        add(scope, "Shift-" + name2, b.shift, b.preventDefault, b.stopPropagation);
+        add2(scope, "Shift-" + name2, b.shift, b.preventDefault, b.stopPropagation);
     }
   }
   return bound;
@@ -43197,8 +43197,8 @@ var init_dist2 = __esm({
                 }, 200);
                 first = false;
               }
-              let div = this.announceDOM.appendChild(document.createElement("div"));
-              div.textContent = effect.value;
+              let div2 = this.announceDOM.appendChild(document.createElement("div"));
+              div2.textContent = effect.value;
             }
       }
       mountStyles() {
@@ -44302,8 +44302,8 @@ function buildTree(data) {
       localChildren.reverse();
       localPositions.reverse();
       if (localInRepeat > -1 && lastGroup > 0) {
-        let make = makeBalanced(type, contextAtStart);
-        node = balanceRange(type, localChildren, localPositions, 0, localChildren.length, 0, end2 - start, make, make);
+        let make2 = makeBalanced(type, contextAtStart);
+        node = balanceRange(type, localChildren, localPositions, 0, localChildren.length, 0, end2 - start, make2, make2);
       } else {
         node = makeTree(type, localChildren, localPositions, end2 - start, lookAheadAtStart - end2, contextAtStart);
       }
@@ -45792,8 +45792,8 @@ function tagHighlighter(tags2, options) {
     style: (tags3) => {
       let cls = all;
       for (let tag of tags3) {
-        for (let sub of tag.set) {
-          let tagClass = map[sub.id];
+        for (let sub2 of tag.set) {
+          let tagClass = map[sub2.id];
           if (tagClass) {
             cls = cls ? cls + " " + tagClass : tagClass;
             break;
@@ -46405,11 +46405,11 @@ function syntaxIndentation(cx, ast, pos2) {
   let stack = ast.resolveStack(pos2);
   let inner = ast.resolveInner(pos2, -1).resolve(pos2, 0).enterUnfinishedNodesBefore(pos2);
   if (inner != stack.node) {
-    let add = [];
+    let add2 = [];
     for (let cur = inner; cur && !(cur.from < stack.node.from || cur.to > stack.node.to || cur.from == stack.node.from && cur.type == stack.node.type); cur = cur.parent)
-      add.push(cur);
-    for (let i2 = add.length - 1; i2 >= 0; i2--)
-      stack = { node: add[i2], next: stack };
+      add2.push(cur);
+    for (let i2 = add2.length - 1; i2 >= 0; i2--)
+      stack = { node: add2[i2], next: stack };
   }
   return indentFor(stack, cx, pos2);
 }
@@ -46633,10 +46633,10 @@ var init_dist5 = __esm({
             let top2 = topNodeAt(state, pos2, side), data2 = top2.type.prop(languageDataProp);
             if (!data2)
               return [];
-            let base2 = state.facet(data2), sub = top2.type.prop(sublanguageProp);
-            if (sub) {
+            let base2 = state.facet(data2), sub2 = top2.type.prop(sublanguageProp);
+            if (sub2) {
               let innerNode = top2.resolve(pos2 - top2.from, side);
-              for (let sublang of sub)
+              for (let sublang of sub2)
                 if (sublang.test(innerNode, state)) {
                   let data3 = state.facet(sublang.facet);
                   return sublang.type == "replace" ? data3 : data3.concat(base2);
@@ -48520,8 +48520,8 @@ function mapLines(old, tr) {
   if (toA < 0) return old;
   const a1 = a.lineAt(fromA).number, a2 = a.lineAt(toA).number;
   const b1 = b.lineAt(fromB).number, b2 = b.lineAt(toB).number;
-  const out = old.slice(0, a1 - 1);
-  if (a2 - a1 === b2 - b1) return out.concat(old.slice(a1 - 1));
+  const out2 = old.slice(0, a1 - 1);
+  if (a2 - a1 === b2 - b1) return out2.concat(old.slice(a1 - 1));
   const middle = new Array(b2 - b1 + 1).fill(null);
   middle[0] = old[a1 - 1];
   for (let j = a1 + 1; j <= a2; j++) {
@@ -48533,10 +48533,10 @@ function mapLines(old, tr) {
   }
   for (let k = 0; k < middle.length; k++) {
     if (middle[k] !== null) continue;
-    const above = k > 0 ? middle[k - 1] : out[out.length - 1];
+    const above = k > 0 ? middle[k - 1] : out2[out2.length - 1];
     middle[k] = above ? { ...BLANK, t: above.t, d: above.d } : BLANK;
   }
-  return out.concat(middle, old.slice(a2));
+  return out2.concat(middle, old.slice(a2));
 }
 function elementStart(state, n) {
   const metas = state.field(metaField);
@@ -48616,19 +48616,19 @@ var init_model = __esm({
     metaField = StateField.define({
       create: (state) => Array.from({ length: state.doc.lines }, () => BLANK),
       update(value, tr) {
-        let out = tr.docChanged ? mapLines(value, tr) : value;
+        let out2 = tr.docChanged ? mapLines(value, tr) : value;
         for (const effect of tr.effects) {
-          if (effect.is(loadMetas)) out = effect.value.slice(0, tr.newDoc.lines);
+          if (effect.is(loadMetas)) out2 = effect.value.slice(0, tr.newDoc.lines);
           else if (effect.is(setMetas)) {
             const start = tr.newDoc.lineAt(Math.min(effect.value.pos, tr.newDoc.length)).number;
-            if (out === value) out = value.slice();
+            if (out2 === value) out2 = value.slice();
             effect.value.metas.forEach((m, k) => {
-              if (start + k <= out.length) out[start + k - 1] = m;
+              if (start + k <= out2.length) out2[start + k - 1] = m;
             });
           }
         }
-        while (out.length < tr.newDoc.lines) out = out.concat([BLANK]);
-        return out;
+        while (out2.length < tr.newDoc.lines) out2 = out2.concat([BLANK]);
+        return out2;
       }
     });
     invertMetas = invertedEffects.of((tr) => {
@@ -48996,9 +48996,9 @@ var init_complete = __esm({
 
 // desktop/film-suite/src/script/editor/pages.js
 function metrics(override = {}) {
-  const out = { lines: LINES_PER_PAGE, cpl: { ...CPL }, dual_cpl: { ...DUAL_CPL }, space_before: { ...SPACE_BEFORE } };
-  for (const [key, value] of Object.entries(override)) out[key] = value && typeof value === "object" && typeof out[key] === "object" ? { ...out[key], ...value } : value;
-  return out;
+  const out2 = { lines: LINES_PER_PAGE, cpl: { ...CPL }, dual_cpl: { ...DUAL_CPL }, space_before: { ...SPACE_BEFORE } };
+  for (const [key, value] of Object.entries(override)) out2[key] = value && typeof value === "object" && typeof out2[key] === "object" ? { ...out2[key], ...value } : value;
+  return out2;
 }
 function breaksBefore(word, i2) {
   const before = word[i2 - 1], here = word[i2];
@@ -49007,17 +49007,17 @@ function breaksBefore(word, i2) {
   return (before === "!" || before === "?") && isAlnum(here);
 }
 function pieces(word) {
-  const out = [];
+  const out2 = [];
   let start = 0;
   for (let i2 = 1; i2 < word.length; i2++) if (breaksBefore(word, i2)) {
-    out.push(word.slice(start, i2));
+    out2.push(word.slice(start, i2));
     start = i2;
   }
-  out.push(word.slice(start));
-  return out;
+  out2.push(word.slice(start));
+  return out2;
 }
 function wrap(text2, cpl) {
-  const out = [];
+  const out2 = [];
   for (const segment of String(text2).split("\n")) {
     let line = "", pending = 0, i2 = 0;
     const n = segment.length;
@@ -49031,10 +49031,10 @@ function wrap(text2, cpl) {
       for (const piece2 of pieces(segment.slice(j, k))) {
         if (line.length + pending + piece2.length <= cpl) line += " ".repeat(pending) + piece2;
         else {
-          if (line || pending) out.push(line || " ".repeat(pending));
+          if (line || pending) out2.push(line || " ".repeat(pending));
           let rest2 = piece2;
           while (rest2.length > cpl) {
-            out.push(rest2.slice(0, cpl));
+            out2.push(rest2.slice(0, cpl));
             rest2 = rest2.slice(cpl);
           }
           line = rest2;
@@ -49043,9 +49043,9 @@ function wrap(text2, cpl) {
       }
       i2 = k;
     }
-    out.push(line);
+    out2.push(line);
   }
-  return out;
+  return out2;
 }
 function speaker(cue) {
   let name2 = String(cue).trim();
@@ -49055,14 +49055,14 @@ function speaker(cue) {
   return name2.toUpperCase();
 }
 function autoContd(scenes) {
-  const out = /* @__PURE__ */ new Set();
+  const out2 = /* @__PURE__ */ new Set();
   scenes.forEach((scene, s) => {
     let last2 = null, between = false;
     scene.elements.forEach((element, e) => {
       const kind = element.type;
       if (kind === "character" && !element.dual) {
         const who = speaker(printed(element.text));
-        if (who && who === last2 && between && !CONTD_RE.test(element.text)) out.add(`${s}:${e}`);
+        if (who && who === last2 && between && !CONTD_RE.test(element.text)) out2.add(`${s}:${e}`);
         if (who) last2 = who;
         between = false;
         return;
@@ -49076,7 +49076,7 @@ function autoContd(scenes) {
       if (kind === "heading") last2 = null;
     });
   });
-  return out;
+  return out2;
 }
 function rowsOf(element, s, e, m, contd = false) {
   const cpl = m.cpl[element.type] ?? 60;
@@ -49129,19 +49129,19 @@ function groups(scenes, m) {
     blocks.push({ sb: m.space_before[kind] ?? 1, rows: rowsOf(element, s, e, m, contd.has(`${s}:${e}`)), speech: null, head: 0, kind });
     i2++;
   }
-  const out = [];
+  const out2 = [];
   for (let k = 0; k < blocks.length; k++) {
     const block = blocks[k];
     const next = blocks[k + 1];
     if (block.kind === "heading" && next && next.kind !== "heading" && next.kind !== "page_break") {
       const first = { ...next.rows[0], n: next.rows[0].n + next.sb };
-      out.push({ sb: block.sb, rows: block.rows.concat([first], next.rows.slice(1)), speech: next.speech, head: block.rows.length + next.head, kind: next.kind });
+      out2.push({ sb: block.sb, rows: block.rows.concat([first], next.rows.slice(1)), speech: next.speech, head: block.rows.length + next.head, kind: next.kind });
       k++;
       continue;
     }
-    out.push(block);
+    out2.push(block);
   }
-  return out;
+  return out2;
 }
 function splitAt(group, room2) {
   const { rows, head: head2 } = group;
@@ -49271,8 +49271,8 @@ var init_pages = __esm({
 });
 
 // desktop/film-suite/src/script/editor/layout.js
-function useHermesMarkElement(make) {
-  if (typeof make === "function") markElement = make;
+function useHermesMarkElement(make2) {
+  if (typeof make2 === "function") markElement = make2;
 }
 function pageLayout(state) {
   const scenes = printed2(state);
@@ -49770,7 +49770,7 @@ function diffChanges(base2, cur) {
     seg2.bTo = ai;
   }
   if (seg2) segs.push(seg2);
-  const out = [];
+  const out2 = [];
   for (const g of segs) {
     delete g.pend;
     let { from, to, bFrom, bTo } = g;
@@ -49786,10 +49786,10 @@ function diffChanges(base2, cur) {
     while (dFrom < dTo && /\s/.test(cur[dFrom])) dFrom++;
     while (dTo > dFrom && /\s/.test(cur[dTo - 1])) dTo--;
     const lineAt2 = cur.slice(0, dFrom).split("\n").length;
-    out.push({ from, to, dFrom, dTo, bFrom, bTo, old: base2.slice(bFrom, bTo), line: lineAt2 });
+    out2.push({ from, to, dFrom, dTo, bFrom, bTo, old: base2.slice(bFrom, bTo), line: lineAt2 });
   }
   const changes = [];
-  for (const g of out) {
+  for (const g of out2) {
     const last2 = changes[changes.length - 1];
     if (last2 && last2.line === g.line) last2.segs.push(g);
     else changes.push({ line: g.line, segs: [g] });
@@ -49825,7 +49825,7 @@ function mapHand(value, tr) {
 }
 function listFor(state, scenes) {
   if (!Object.keys(scenes).length) return [];
-  const out = [];
+  const out2 = [];
   const doc2 = state.doc;
   for (const sc of scenesOf(state)) {
     if (!sc.sid || !(sc.sid in scenes)) continue;
@@ -49834,10 +49834,10 @@ function listFor(state, scenes) {
     const base2 = scenes[sc.sid];
     diffChanges(base2, cur).forEach((c, k) => {
       const d = describe(base2, cur, c);
-      out.push({ id: `${sc.sid}.${k + 1}`, scene: sc.sid, index: k, segs: c.segs.map((g) => ({ ...g, from: g.from + start, to: g.to + start, dFrom: g.dFrom + start, dTo: g.dTo + start })), before: d.before, after: d.after });
+      out2.push({ id: `${sc.sid}.${k + 1}`, scene: sc.sid, index: k, segs: c.segs.map((g) => ({ ...g, from: g.from + start, to: g.to + start, dFrom: g.dFrom + start, dTo: g.dTo + start })), before: d.before, after: d.after });
     });
   }
-  return out;
+  return out2;
 }
 var TOKEN, tokens, flat, docTextOf, setReview, setReviewCurrent, reviewField, reviewList, StruckWidget, reviewDecos, asterisks, reviewTheme, review;
 var init_review = __esm({
@@ -49950,7 +49950,7 @@ var init_review = __esm({
 
 // desktop/film-suite/src/script/editor/characters.js
 function capsNames(text2, cues) {
-  const out = [];
+  const out2 = [];
   for (const m of String(text2).matchAll(CAPS_RUN)) {
     const words2 = m[0].split(" ");
     const starts2 = [];
@@ -49967,7 +49967,7 @@ function capsNames(text2, cues) {
         const name2 = words2.slice(k, j).join(" ");
         const aged = j === words2.length && k === lead && name2.length > 1 && AGE_AFTER.test(text2.slice(m.index + m[0].length));
         if (cues.has(name2) || aged) {
-          out.push({ name: name2, from: starts2[k], to: starts2[j - 1] + words2[j - 1].length });
+          out2.push({ name: name2, from: starts2[k], to: starts2[j - 1] + words2[j - 1].length });
           k = j;
           hit2 = true;
           break;
@@ -49976,7 +49976,7 @@ function capsNames(text2, cues) {
       if (!hit2) k++;
     }
   }
-  return out;
+  return out2;
 }
 function charactersOf(state) {
   const metas = state.field(metaField);
@@ -50043,16 +50043,16 @@ var init_characters = __esm({
 
 // desktop/film-suite/src/script/editor/find.js
 function matches(doc2, query) {
-  const out = [];
-  if (!query) return out;
+  const out2 = [];
+  if (!query) return out2;
   const text2 = doc2.toString().toLowerCase();
   const q = query.toLowerCase();
   let at2 = text2.indexOf(q);
-  while (at2 >= 0 && out.length < MAX_HITS) {
-    out.push({ from: at2, to: at2 + q.length });
+  while (at2 >= 0 && out2.length < MAX_HITS) {
+    out2.push({ from: at2, to: at2 + q.length });
     at2 = text2.indexOf(q, at2 + q.length);
   }
-  return out;
+  return out2;
 }
 function findNext(view, dir = 1) {
   const { query } = view.state.field(findField);
@@ -50222,12 +50222,12 @@ function createSync({ rest: rest2, projectRef, sceneIds = null, onStatus = () =>
   };
   const call3 = (url, body2) => rest2(url, { method: "POST", body: { project_ref: projectRef, ...body2 }, timeoutMs: 2e4 });
   async function readScript() {
-    const out = await call3("/projects/script/read", { view: "structured" });
-    if (!out || out.error) throw Object.assign(new Error("read failed"), { body: out });
-    docRevision = Math.max(docRevision, out.revision || 0);
-    const order = (out.state.order || []).filter((item) => typeof item === "string");
-    const ids = sceneIds ? order.filter((id) => sceneIds.includes(id)).concat(sceneIds.filter((id) => !order.includes(id) && out.state.scenes[id])) : order;
-    return { revision: out.revision, ids, scenes: out.state.scenes, derived: out.derived };
+    const out2 = await call3("/projects/script/read", { view: "structured" });
+    if (!out2 || out2.error) throw Object.assign(new Error("read failed"), { body: out2 });
+    docRevision = Math.max(docRevision, out2.revision || 0);
+    const order = (out2.state.order || []).filter((item) => typeof item === "string");
+    const ids = sceneIds ? order.filter((id) => sceneIds.includes(id)).concat(sceneIds.filter((id) => !order.includes(id) && out2.state.scenes[id])) : order;
+    return { revision: out2.revision, ids, scenes: out2.state.scenes, derived: out2.derived };
   }
   function documentOf(script, draft = null) {
     const lines = [], metas = [];
@@ -50283,15 +50283,15 @@ function createSync({ rest: rest2, projectRef, sceneIds = null, onStatus = () =>
   }
   function unsaved() {
     if (!view) return [];
-    const out = [];
+    const out2 = [];
     let previous = null;
     for (const scene of scenesOf(view.state)) {
       const text2 = sceneFountain(scene);
       const known = scene.sid ? base2.get(scene.sid) : null;
-      if (scene.sid ? (!known || known.omitted || known.text !== text2) && text2.trim() : text2.trim()) out.push({ scene: scene.sid || null, after: previous, text: text2, base_revision: known ? known.revision : docRevision });
+      if (scene.sid ? (!known || known.omitted || known.text !== text2) && text2.trim() : text2.trim()) out2.push({ scene: scene.sid || null, after: previous, text: text2, base_revision: known ? known.revision : docRevision });
       if (scene.sid) previous = scene.sid;
     }
-    return out;
+    return out2;
   }
   function outcome() {
     if (blocked.size) return "blocked";
@@ -50368,26 +50368,26 @@ function createSync({ rest: rest2, projectRef, sceneIds = null, onStatus = () =>
           }
           try {
             const body2 = { scene: scene.sid, text: text2, ...shots.length ? { shots } : {}, expected_revision: known ? known.revision : docRevision, by };
-            if (known && known.omitted) await call3("/projects/script/scene/omit", { scene: scene.sid, omitted: false, expected_revision: known.revision, by }).then((out2) => took(scene.sid, out2, known.text));
-            const out = await call3("/projects/script/scene/write", body2);
-            if (out && out.error) throw Object.assign(new Error(out.error.code || "error"), { body: out });
-            took(scene.sid, out, text2);
-            adoptShots(scene.sid, out);
+            if (known && known.omitted) await call3("/projects/script/scene/omit", { scene: scene.sid, omitted: false, expected_revision: known.revision, by }).then((out3) => took(scene.sid, out3, known.text));
+            const out2 = await call3("/projects/script/scene/write", body2);
+            if (out2 && out2.error) throw Object.assign(new Error(out2.error.code || "error"), { body: out2 });
+            took(scene.sid, out2, text2);
+            adoptShots(scene.sid, out2);
           } catch (error) {
             failed2 = onWriteError(scene.sid, error, text2) || failed2;
           }
         } else if (text2.trim()) {
           try {
-            const out = await call3("/projects/script/scene/add", { text: text2, ...sceneShots2(scene).length ? { shots: sceneShots2(scene) } : {}, expected_revision: docRevision, by, ...previous ? { at: { after: previous } } : {}, ...sceneIds && !previous ? { at: { index: 0 } } : {} });
-            if (!out || out.error || !out.scene) throw Object.assign(new Error("add failed"), { body: out });
-            took(out.scene, out, text2);
-            if (sceneIds) sceneIds.push(out.scene);
+            const out2 = await call3("/projects/script/scene/add", { text: text2, ...sceneShots2(scene).length ? { shots: sceneShots2(scene) } : {}, expected_revision: docRevision, by, ...previous ? { at: { after: previous } } : {}, ...sceneIds && !previous ? { at: { index: 0 } } : {} });
+            if (!out2 || out2.error || !out2.scene) throw Object.assign(new Error("add failed"), { body: out2 });
+            took(out2.scene, out2, text2);
+            if (sceneIds) sceneIds.push(out2.scene);
             const line = view.state.doc.line(scene.from);
             const m = view.state.field(metaField)[scene.from - 1];
-            view.dispatch({ effects: setMetas.of({ pos: line.from, metas: [{ ...m, s: out.scene }] }), annotations: [Transaction.addToHistory.of(false), skipContd.of(true)] });
-            adoptShots(out.scene, out);
-            seen.add(out.scene);
-            previous = out.scene;
+            view.dispatch({ effects: setMetas.of({ pos: line.from, metas: [{ ...m, s: out2.scene }] }), annotations: [Transaction.addToHistory.of(false), skipContd.of(true)] });
+            adoptShots(out2.scene, out2);
+            seen.add(out2.scene);
+            previous = out2.scene;
             continue;
           } catch (error) {
             failed2 = "offline";
@@ -50398,10 +50398,10 @@ function createSync({ rest: rest2, projectRef, sceneIds = null, onStatus = () =>
       for (const [sid, known] of base2) {
         if (seen.has(sid) || known.omitted || blocked.has(sid)) continue;
         try {
-          const out = await call3("/projects/script/scene/omit", { scene: sid, omitted: true, expected_revision: known.revision, by });
-          if (out && out.error) throw Object.assign(new Error("omit failed"), { body: out });
-          base2.set(sid, { ...known, revision: out.revision, omitted: true });
-          docRevision = Math.max(docRevision, out.revision);
+          const out2 = await call3("/projects/script/scene/omit", { scene: sid, omitted: true, expected_revision: known.revision, by });
+          if (out2 && out2.error) throw Object.assign(new Error("omit failed"), { body: out2 });
+          base2.set(sid, { ...known, revision: out2.revision, omitted: true });
+          docRevision = Math.max(docRevision, out2.revision);
         } catch (error) {
           failed2 = onWriteError(sid, error, known.text) || failed2;
         }
@@ -50423,13 +50423,13 @@ function createSync({ rest: rest2, projectRef, sceneIds = null, onStatus = () =>
     keepDraft();
     return result;
   }
-  function took(sid, out, text2) {
-    if (!out || typeof out.revision !== "number") return;
-    docRevision = Math.max(docRevision, out.revision);
-    base2.set(sid, { revision: out.revision, text: out.scene_state ? out.scene_state.text : text2, omitted: out.scene_state ? out.scene_state.omitted : false, shots: out.scene_state && Array.isArray(out.scene_state.shots) ? out.scene_state.shots : null });
+  function took(sid, out2, text2) {
+    if (!out2 || typeof out2.revision !== "number") return;
+    docRevision = Math.max(docRevision, out2.revision);
+    base2.set(sid, { revision: out2.revision, text: out2.scene_state ? out2.scene_state.text : text2, omitted: out2.scene_state ? out2.scene_state.omitted : false, shots: out2.scene_state && Array.isArray(out2.scene_state.shots) ? out2.scene_state.shots : null });
   }
-  function adoptShots(sid, out) {
-    const ids = out && out.scene_state && Array.isArray(out.scene_state.shots) ? out.scene_state.shots : null;
+  function adoptShots(sid, out2) {
+    const ids = out2 && out2.scene_state && Array.isArray(out2.scene_state.shots) ? out2.scene_state.shots : null;
     const scene = ids && scenesOf(view.state).find((s) => s.sid === sid);
     if (!scene) return;
     const shotEls = scene.elements.filter((e) => e.type === "shot" && e.text.trim());
@@ -50634,8 +50634,8 @@ function toggleDual(view) {
     else if (prev && !metas[prev.from - 1].d) pair = { from: prev.from, to: here.to, on: true };
     else return true;
   }
-  const out = metas.slice(pair.from - 1, pair.to).map((m) => ({ ...m, d: pair.on, a: false }));
-  view.dispatch({ effects: setMetas.of({ pos: state.doc.line(pair.from).from, metas: out }), userEvent: "input.flow" });
+  const out2 = metas.slice(pair.from - 1, pair.to).map((m) => ({ ...m, d: pair.on, a: false }));
+  view.dispatch({ effects: setMetas.of({ pos: state.doc.line(pair.from).from, metas: out2 }), userEvent: "input.flow" });
   return true;
 }
 function goScene(view, dir) {
@@ -50877,14 +50877,14 @@ function createScriptEditor({ parent, rest: rest2, projectRef, sceneIds = null, 
   view.contentDOM.addEventListener("blur", blur);
   const listShots = () => {
     const metas = view.state.field(metaField);
-    const out = [];
+    const out2 = [];
     for (const scene of scenesOf(view.state)) for (const e of scene.elements) {
       if (e.type !== "shot" || !e.text.trim()) continue;
       const line = view.state.doc.line(e.lines[0]);
       const block = view.lineBlockAt(line.from);
-      out.push({ id: metas[e.lines[0] - 1].h || null, scene: scene.sid, line: e.lines[0], text: e.text, top: block.top, bottom: block.bottom });
+      out2.push({ id: metas[e.lines[0] - 1].h || null, scene: scene.sid, line: e.lines[0], text: e.text, top: block.top, bottom: block.bottom });
     }
-    return out;
+    return out2;
   };
   const actions = {
     setElement: (type) => setElement(view, type),
@@ -50934,8 +50934,8 @@ function createScriptEditor({ parent, rest: rest2, projectRef, sceneIds = null, 
     },
     /** p13b-scr: the "H" on the heading of the scene Hermes changed ({scene, at} or null). */
     // p14-sam (HER-050): `make` is the page's shared mark element (the Nous Girl), drawn by the heading widget.
-    setHermesMark: (mark, make) => {
-      useHermesMarkElement(make);
+    setHermesMark: (mark, make2) => {
+      useHermesMarkElement(make2);
       const want = mark && typeof mark.scene === "string" ? { scene: mark.scene, at: String(mark.at || "") } : null;
       if (JSON.stringify(view.state.field(hermesMarkField)) !== JSON.stringify(want)) view.dispatch({ effects: setHermesMark.of(want), annotations: Transaction.addToHistory.of(false) });
       return true;
@@ -51813,8 +51813,8 @@ var setPreviewContext = (fn) => {
   if (typeof fn === "function") previewContext = fn;
 };
 async function previewSrc(source) {
-  const full = await imageSrc(source);
-  if (full || isUrl(source) || !source) return full;
+  const full2 = await imageSrc(source);
+  if (full2 || isUrl(source) || !source) return full2;
   const key = "preview:" + PREVIEW_SIZE + ":" + source;
   if (thumbCache.has(key)) return thumbCache.get(key) || "";
   const folders = $shootMediaFolders.get();
@@ -51848,8 +51848,8 @@ async function measureImage(source) {
   return dims;
 }
 async function reframeSrc(source) {
-  const full = await imageSrc(source);
-  if (full || isUrl(source) || !source) return full;
+  const full2 = await imageSrc(source);
+  if (full2 || isUrl(source) || !source) return full2;
   const key = "reframe:" + MAX_REFRAME_EDGE + ":" + source;
   if (thumbCache.has(key)) return thumbCache.get(key) || "";
   const folders = $shootMediaFolders.get();
@@ -52023,21 +52023,21 @@ function catalogKeyframeRows(rows, max) {
 }
 var catalogKeyframeArgs = (rows, max) => catalogKeyframeRows(rows, max).map((row2) => ({ source: row2.source.trim(), frame: Number(row2.frame) }));
 function catalogKeyframeProblems(rows, lastFrame, max) {
-  const invalid2 = /* @__PURE__ */ new Set();
+  const invalid3 = /* @__PURE__ */ new Set();
   const kept = (Array.isArray(rows) ? rows : []).filter((row2) => row2 && typeof row2.source === "string" && row2.source.trim());
   const seen = /* @__PURE__ */ new Map();
   for (const row2 of kept) {
     const frame = Number(row2.frame);
     if (seen.has(frame)) {
-      invalid2.add(row2.id);
-      invalid2.add(seen.get(frame));
+      invalid3.add(row2.id);
+      invalid3.add(seen.get(frame));
     } else seen.set(frame, row2.id);
-    if (!Number.isInteger(frame) || frame < 0 || frame > lastFrame) invalid2.add(row2.id);
+    if (!Number.isInteger(frame) || frame < 0 || frame > lastFrame) invalid3.add(row2.id);
   }
   const remote = kept.find((row2) => isUrl(row2.source.trim()));
   const kind = kept.map((row2) => wrongKind(row2.source, "image")).find(Boolean);
-  const why = kept.length > max ? `Keyframes: at most ${max}` : remote ? `${basename(remote.source.trim()) || "A keyframe"} is a link; keyframes must be Local pictures` : kind ? kind : invalid2.size ? `Keyframe positions must be unique whole frames from 0 to ${lastFrame}` : "";
-  return { invalid: invalid2, why };
+  const why = kept.length > max ? `Keyframes: at most ${max}` : remote ? `${basename(remote.source.trim()) || "A keyframe"} is a link; keyframes must be Local pictures` : kind ? kind : invalid3.size ? `Keyframe positions must be unique whole frames from 0 to ${lastFrame}` : "";
+  return { invalid: invalid3, why };
 }
 function catalogKeyframeFolders(rows, approvedRoots) {
   const roots = Array.isArray(approvedRoots) ? approvedRoots : [];
@@ -52270,7 +52270,7 @@ function CatalogSettings({ wb, target }) {
         const text2 = String(value ?? "");
         const n = Number(text2);
         const min = Number(control.min), max = Number(control.max);
-        const invalid2 = text2.trim() !== "" && (!/^-?\d+$/.test(text2.trim()) || Number.isFinite(min) && n < min || Number.isFinite(max) && n > max);
+        const invalid3 = text2.trim() !== "" && (!/^-?\d+$/.test(text2.trim()) || Number.isFinite(min) && n < min || Number.isFinite(max) && n > max);
         const range = Number.isFinite(min) && Number.isFinite(max) ? `${min} to ${max}` : "";
         return jsxs("label", { className: "fim-field", title: range ? `${label2}: a whole number from ${range}` : label2, children: [
           jsx2("span", { children: label2 }, "l"),
@@ -52282,7 +52282,7 @@ function CatalogSettings({ wb, target }) {
             max: Number.isFinite(max) ? max : void 0,
             step: Number(control.step) || 1,
             placeholder: catalogHasDefault(control) ? "" : "Random",
-            "aria-invalid": invalid2 ? "true" : void 0,
+            "aria-invalid": invalid3 ? "true" : void 0,
             value: text2,
             onChange: (event) => wb.setCatalogValue(id, event.target.value)
           }, "i")
@@ -52335,7 +52335,7 @@ function CatalogMediaSlot({ wb, target, control }) {
   const max = catalogMediaMax(control);
   const items = (Array.isArray(wb.catalogMedia[id]) ? wb.catalogMedia[id] : []).filter(Boolean);
   const roles = catalogMediaControls(target).filter((other) => other.kind === control.kind);
-  const full = items.length >= max;
+  const full2 = items.length >= max;
   const place2 = (list) => void wb.placeCatalogMedia(id, list);
   const setList = (list) => wb.setCatalogMedia(id, list);
   const move2 = (index, delta) => {
@@ -52410,7 +52410,7 @@ function CatalogMediaSlot({ wb, target, control }) {
         ] }, "a") : null
       ] }, path + "|" + index)) }, "l") : null,
       jsxs("div", { className: "fsh-slot-add", children: [
-        jsx2("button", { type: "button", className: "fsh-slot-btn", "data-testid": "fsh-slot-add", disabled: full && max > 1, title: full && max > 1 ? `${label2} hold at most ${max}` : `Choose ${max > 1 ? "files" : "a file"} for ${label2}`, onClick: () => void wb.pickCatalogMedia(id), children: full && max === 1 ? "Replace…" : "Add…" }, "b"),
+        jsx2("button", { type: "button", className: "fsh-slot-btn", "data-testid": "fsh-slot-add", disabled: full2 && max > 1, title: full2 && max > 1 ? `${label2} hold at most ${max}` : `Choose ${max > 1 ? "files" : "a file"} for ${label2}`, onClick: () => void wb.pickCatalogMedia(id), children: full2 && max === 1 ? "Replace…" : "Add…" }, "b"),
         jsx2("input", {
           type: "text",
           className: "fsh-slot-path",
@@ -52419,7 +52419,7 @@ function CatalogMediaSlot({ wb, target, control }) {
           placeholder: "Paste a path or https:// link",
           spellCheck: false,
           value: typed,
-          disabled: full && max > 1,
+          disabled: full2 && max > 1,
           onChange: (event) => setTyped(event.target.value),
           onKeyDown: (event) => {
             if (event.key === "Enter") {
@@ -52558,20 +52558,20 @@ function compileKrea2Prompt(catalog, selections, intent) {
     return catalog.options.find((option) => option.axis === axis && option.key === k);
   };
   const segments = [];
-  const add = (axis, text2) => {
+  const add2 = (axis, text2) => {
     if (text2) segments.push({ axis, text: text2 });
   };
   const picked = {};
   for (const axis of ["character", "shot", "outfit", "scene", "style"]) picked[axis] = find4(axis, selections[axis]);
   const loras = (Array.isArray(selections.loras) ? selections.loras : []).map((key) => find4("lora", key)).filter(Boolean);
-  if (picked.character) add("character", picked.character.text);
-  if (picked.outfit) add("outfit", picked.outfit.text);
-  if (isNousGirlKey(selections.character)) add("palette", catalog.palette);
-  if (picked.shot) add("shot", picked.shot.text);
-  if (picked.scene && picked.scene.text) add("scene", "She is " + picked.scene.text + ". ");
-  for (const lora of loras) if (lora.text) add("lora", lora.text + " ");
-  if (picked.style && picked.style.text) add("style", picked.style.text + " ");
-  if (kept) add("intent", kept);
+  if (picked.character) add2("character", picked.character.text);
+  if (picked.outfit) add2("outfit", picked.outfit.text);
+  if (isNousGirlKey(selections.character)) add2("palette", catalog.palette);
+  if (picked.shot) add2("shot", picked.shot.text);
+  if (picked.scene && picked.scene.text) add2("scene", "She is " + picked.scene.text + ". ");
+  for (const lora of loras) if (lora.text) add2("lora", lora.text + " ");
+  if (picked.style && picked.style.text) add2("style", picked.style.text + " ");
+  if (kept) add2("intent", kept);
   const omitted = [];
   for (const axis of ["shot", "outfit", "scene", "style"]) {
     const option = picked[axis];
@@ -53523,13 +53523,13 @@ function ControlUse({ ownerScope, layer: layer2, testid = "media-layer-use" }) {
     timer.current = setTimeout(() => setNote(""), 6e3);
   };
   const hand = async (use) => {
-    const answer = await useLayer(ownerScope, layer2, use);
-    if (answer.error) {
-      say(answer.error);
+    const answer2 = await useLayer(ownerScope, layer2, use);
+    if (answer2.error) {
+      say(answer2.error);
       return;
     }
-    if (use === "motion_guide") $shootControlRequest.set({ kind: "motion_guide", path: answer.path, label: answer.label, approveRoot: answer.approve_root, n: Date.now() });
-    else $shootControlRequest.set({ kind: "camera", text: answer.text, reliable: answer.reliable, n: Date.now() });
+    if (use === "motion_guide") $shootControlRequest.set({ kind: "motion_guide", path: answer2.path, label: answer2.label, approveRoot: answer2.approve_root, n: Date.now() });
+    else $shootControlRequest.set({ kind: "camera", text: answer2.text, reliable: answer2.reliable, n: Date.now() });
     say(use === "motion_guide" ? "Sent to Video: Motion guide." : "Sent to Video: camera part of the prompt.");
   };
   const copy = async () => {
@@ -54193,14 +54193,14 @@ async function ping() {
     return;
   }
   const askedAt = Date.now();
-  let answer = null;
+  let answer2 = null;
   try {
-    answer = await rest("/events/ping", { method: "POST", body: {}, timeoutMs: 5e3 });
+    answer2 = await rest("/events/ping", { method: "POST", body: {}, timeoutMs: 5e3 });
   } catch {
-    answer = null;
+    answer2 = null;
   }
   if (!push.refs) return;
-  if (!answer || answer.ok !== true) {
+  if (!answer2 || answer2.ok !== true) {
     if (push.lastEventAt < askedAt) setPushMode("off");
     return;
   }
@@ -54340,16 +54340,16 @@ function parseMusicTime(value, fallback = null) {
 }
 function musicSnapEvents(analysis, duration) {
   const events = [];
-  const add = (value, kind, label2, rank2) => {
+  const add2 = (value, kind, label2, rank2) => {
     const time = musicEventTime(value);
     if (time === null || time < 0 || time > duration) return;
     events.push({ time, kind, label: label2, rank: rank2 });
   };
   (analysis?.sections || []).forEach(
-    (value, index) => add(value, "section", value?.label || `Section ${index + 1}`, 3)
+    (value, index) => add2(value, "section", value?.label || `Section ${index + 1}`, 3)
   );
-  (analysis?.downbeats || []).forEach((value) => add(value, "downbeat", "Downbeat", 2));
-  (analysis?.beats || []).forEach((value) => add(value, "beat", "Beat", 1));
+  (analysis?.downbeats || []).forEach((value) => add2(value, "downbeat", "Downbeat", 2));
+  (analysis?.beats || []).forEach((value) => add2(value, "beat", "Beat", 1));
   return events.sort((left, right) => left.time - right.time || right.rank - left.rank);
 }
 function nearestMusicSnap(time, events, threshold) {
@@ -54369,16 +54369,16 @@ function musicEventsInRange(analysis, selection, options = {}) {
   const start = Number(selection.start) || 0;
   const end2 = Number(selection.end) || start;
   const events = [];
-  const add = (value, kind, label2, salience = 0) => {
+  const add2 = (value, kind, label2, salience = 0) => {
     const time = musicEventTime(value);
     if (time === null || time < start - 1e-6 || time > end2 + 1e-6) return;
     const rank2 = { beat: 1, accent: 2, downbeat: 3, section: 4 }[kind] || 0;
     events.push({ time, kind, label: label2, salience: Number(salience) || 0, rank: rank2 });
   };
-  (analysis.beats || []).forEach((value) => add(value, "beat", "Beat"));
-  (analysis.downbeats || []).forEach((value) => add(value, "downbeat", "Downbeat", 1));
-  (analysis.accents || []).forEach((value) => add(value, "accent", "Accent", value?.salience ?? value?.strength));
-  (analysis.sections || []).forEach((value, index) => add(value, "section", value?.label || `Section ${index + 1}`, 2));
+  (analysis.beats || []).forEach((value) => add2(value, "beat", "Beat"));
+  (analysis.downbeats || []).forEach((value) => add2(value, "downbeat", "Downbeat", 1));
+  (analysis.accents || []).forEach((value) => add2(value, "accent", "Accent", value?.salience ?? value?.strength));
+  (analysis.sections || []).forEach((value, index) => add2(value, "section", value?.label || `Section ${index + 1}`, 2));
   const byFrame2 = /* @__PURE__ */ new Map();
   events.map((event) => ({ ...event, frame: Math.max(0, Math.round((event.time - start) * FPS)) })).forEach((event) => {
     const previous = byFrame2.get(event.frame);
@@ -55236,12 +55236,12 @@ function tempoTrust(analysis, evidence) {
   const status = global?.status || (family?.status === "unavailable" ? "none" : family?.status === "ambiguous" ? "ambiguous" : family ? "fixed" : null);
   const confidence = global ? musicNumber(global.confidence) : musicNumber(candidate?.confidence);
   const code2 = typeof global?.reason === "string" ? global.reason : null;
-  const out = (word, reasonCode) => ({ word, reason: MUSIC_TEMPO_REASONS[reasonCode] || "", reason_code: reasonCode, confidence });
-  if (bpm === null || status === "none" || status === null) return out("unknown", code2 || "no_pulse");
-  if (status === "variable") return out("varies", code2 || "tempo_changes");
-  if (status === "ambiguous") return out("unsure", code2 || (global?.source === "recording_catalog" ? "catalogue" : "low_confidence"));
-  if (confidence === null || confidence < MUSIC_TEMPO_SURE) return out("unsure", "low_confidence");
-  return out("sure", code2 || "steady");
+  const out2 = (word, reasonCode) => ({ word, reason: MUSIC_TEMPO_REASONS[reasonCode] || "", reason_code: reasonCode, confidence });
+  if (bpm === null || status === "none" || status === null) return out2("unknown", code2 || "no_pulse");
+  if (status === "variable") return out2("varies", code2 || "tempo_changes");
+  if (status === "ambiguous") return out2("unsure", code2 || (global?.source === "recording_catalog" ? "catalogue" : "low_confidence"));
+  if (confidence === null || confidence < MUSIC_TEMPO_SURE) return out2("unsure", "low_confidence");
+  return out2("sure", code2 || "steady");
 }
 function tempoTrustNote(trust) {
   return trust.word === "unsure" ? "tempo unsure" : trust.word === "varies" ? "tempo varies" : "";
@@ -55644,7 +55644,7 @@ var MUSIC_MARKER_CSS = `
 function musicFlagLayout(markers, viewStart, viewEnd, width) {
   const span2 = Math.max(1e-3, viewEnd - viewStart);
   const shown = (markers || []).filter((m) => m.time >= viewStart && m.time <= viewEnd).map((m) => ({ m, x: (m.time - viewStart) / span2 * width, label: musicMarkerLabel(m) }));
-  const out = [];
+  const out2 = [];
   let lastRight = 0;
   shown.forEach((item, index) => {
     const want = Math.min(MUSIC_FLAG_MAX, Math.ceil(musicProTextWidth(item.label) * 1.1) + 8 + (item.m.by === "hermes" ? 18 : 0));
@@ -55654,9 +55654,9 @@ function musicFlagLayout(markers, viewStart, viewEnd, width) {
     const left = room2 < want && !next && before > room2;
     const w = Math.max(MUSIC_FLAG_MIN, Math.floor(left ? Math.min(want, before) : Math.min(want, room2)));
     lastRight = left ? item.x : item.x + w;
-    out.push({ ...item, left, w });
+    out2.push({ ...item, left, w });
   });
-  return out;
+  return out2;
 }
 function MusicMarkerFlags({ markers, viewStart, viewEnd, width }) {
   return jsx13("div", { className: "mpro-mrow", "data-testid": "mpro-mrow", children: width ? musicFlagLayout(markers, viewStart, viewEnd, width).map(({ m, x, label: label2, left, w }) => jsx13("i", {
@@ -55836,38 +55836,38 @@ function boxColumns(a, w, h, r, src, acc) {
     for (let x = 0; x < w; x++) acc[x] += src[o + x];
   }
   for (let y = 0; y < h; y++) {
-    const o = y * w, add = Math.min(y + r + 1, last2) * w, sub = Math.max(y - r, 0) * w;
+    const o = y * w, add2 = Math.min(y + r + 1, last2) * w, sub2 = Math.max(y - r, 0) * w;
     for (let x = 0; x < w; x++) {
       a[o + x] = acc[x] * inv;
-      acc[x] += src[add + x] - src[sub + x];
+      acc[x] += src[add2 + x] - src[sub2 + x];
     }
   }
 }
 function gaussian(p, w, h, sigma) {
-  const out = Float32Array.from(p);
-  if (Number.isNaN(sigma) || sigma <= 0.3 || !w || !h) return out;
+  const out2 = Float32Array.from(p);
+  if (Number.isNaN(sigma) || sigma <= 0.3 || !w || !h) return out2;
   const radii = boxRadii(Math.min(sigma, Math.max(w, h) * 2)), tmp2 = new Float64Array(Math.max(w, h));
-  for (let y = 0; y < h; y++) for (const r of radii) boxLine(out, y * w, w, 1, r, tmp2);
-  const src = new Float32Array(out.length), acc = new Float64Array(w);
-  for (const r of radii) boxColumns(out, w, h, r, src, acc);
-  return out;
+  for (let y = 0; y < h; y++) for (const r of radii) boxLine(out2, y * w, w, 1, r, tmp2);
+  const src = new Float32Array(out2.length), acc = new Float64Array(w);
+  for (const r of radii) boxColumns(out2, w, h, r, src, acc);
+  return out2;
 }
 function weights(src, dst, filter) {
   const scale = src / dst, fscale = Math.max(scale, 1), support = (filter === "box" ? 0.5 : 1) * fscale;
   const ev = filter === "box" ? (x) => Math.abs(x) <= 0.5 ? 1 : 0 : (x) => Math.max(1 - Math.abs(x), 0);
-  const out = [];
+  const out2 = [];
   for (let i2 = 0; i2 < dst; i2++) {
     const c = (i2 + 0.5) * scale, lo = Math.max(Math.floor(c - support), 0), hi = Math.min(Math.ceil(c + support), src);
     const ws = [];
     for (let j = lo; j < hi; j++) ws.push(ev((j + 0.5 - c) / fscale));
     const sum2 = ws.reduce((s, v) => s + v, 0);
-    out.push([lo, Math.abs(sum2) > 1e-8 ? ws.map((v) => v / sum2) : ws.map(() => 1 / ws.length)]);
+    out2.push([lo, Math.abs(sum2) > 1e-8 ? ws.map((v) => v / sum2) : ws.map(() => 1 / ws.length)]);
   }
-  return out;
+  return out2;
 }
 function resize(p, w, h, nw, nh, filter) {
   if (w === nw && h === nh) return Float32Array.from(p);
-  const wx = weights(w, nw, filter), wy = weights(h, nh, filter), tmp2 = new Float32Array(nw * h), out = new Float32Array(nw * nh);
+  const wx = weights(w, nw, filter), wy = weights(h, nh, filter), tmp2 = new Float32Array(nw * h), out2 = new Float32Array(nw * nh);
   for (let y = 0; y < h; y++) for (let x = 0; x < nw; x++) {
     const [lo, ws] = wx[x];
     let a = 0;
@@ -55879,10 +55879,10 @@ function resize(p, w, h, nw, nh, filter) {
     for (let x = 0; x < nw; x++) {
       let a = 0;
       for (let k = 0; k < ws.length; k++) a += tmp2[(lo + k) * nw + x] * ws[k];
-      out[y * nw + x] = a;
+      out2[y * nw + x] = a;
     }
   }
-  return out;
+  return out2;
 }
 function medianHV(p, w, h, r) {
   if (!r) return Float32Array.from(p);
@@ -55901,19 +55901,19 @@ function medianHV(p, w, h, r) {
     win[i2] = v;
   };
   const pass = (src, n, lines, step2, stride) => {
-    const out = new Float32Array(src.length), at2 = (off, x) => src[off + Math.min(Math.max(x, 0), n - 1) * step2];
+    const out2 = new Float32Array(src.length), at2 = (off, x) => src[off + Math.min(Math.max(x, 0), n - 1) * step2];
     for (let l = 0; l < lines; l++) {
       const off = l * stride;
       for (let j = 0; j < k; j++) insert2(at2(off, j - r), j);
       for (let x = 0; x < n; x++) {
-        out[off + x * step2] = win[r];
+        out2[off + x * step2] = win[r];
         if (x + 1 < n) {
           remove2(at2(off, x - r));
           insert2(at2(off, x + r + 1), k - 1);
         }
       }
     }
-    return out;
+    return out2;
   };
   return pass(pass(p, w, h, 1, w), h, w, w, 1);
 }
@@ -55993,12 +55993,12 @@ function growPlane(p, w, h, px2) {
     inside[i2] = on ? 1 : 0;
     outside[i2] = on ? 0 : 1;
   }
-  const toIn = distance2(inside, w, h), toOut = distance2(outside, w, h), out = new Float32Array(n);
+  const toIn = distance2(inside, w, h), toOut = distance2(outside, w, h), out2 = new Float32Array(n);
   for (let i2 = 0; i2 < n; i2++) {
     const sd = inside[i2] ? Math.sqrt(toOut[i2]) - 0.5 : 0.5 - Math.sqrt(toIn[i2]);
-    out[i2] = Math.min(Math.max(sd + px2 + 0.5, 0), 1);
+    out2[i2] = Math.min(Math.max(sd + px2 + 0.5, 0), 1);
   }
-  return out;
+  return out2;
 }
 
 // desktop/film-suite/src/image/selection/sel-history-max.js
@@ -56017,9 +56017,9 @@ function selRaster(w, h, draw) {
   g.beginPath();
   draw(g);
   g.fill();
-  const d = g.getImageData(0, 0, w, h).data, out = new Uint8Array(w * h);
-  for (let i2 = 0, j = 3; i2 < out.length; i2++, j += 4) out[i2] = d[j];
-  return out;
+  const d = g.getImageData(0, 0, w, h).data, out2 = new Uint8Array(w * h);
+  for (let i2 = 0, j = 3; i2 < out2.length; i2++, j += 4) out2[i2] = d[j];
+  return out2;
 }
 function selShape(w, h, shape) {
   if (shape.kind === "rect" || shape.kind === "ellipse") {
@@ -56039,12 +56039,12 @@ function selShape(w, h, shape) {
 function selCombine(base2, shape, mode) {
   if (!shape) return base2;
   if (!base2 || mode === "new") return shape;
-  const out = new Uint8Array(shape.length);
-  for (let i2 = 0; i2 < out.length; i2++) {
+  const out2 = new Uint8Array(shape.length);
+  for (let i2 = 0; i2 < out2.length; i2++) {
     const a = base2[i2], b = shape[i2];
-    out[i2] = mode === "add" ? a > b ? a : b : mode === "subtract" ? a < 255 - b ? a : 255 - b : a < b ? a : b;
+    out2[i2] = mode === "add" ? a > b ? a : b : mode === "subtract" ? a < 255 - b ? a : 255 - b : a < b ? a : b;
   }
-  return out;
+  return out2;
 }
 function selArea(mask) {
   if (!mask) return 0;
@@ -56067,9 +56067,9 @@ function selBBox(mask, w, h) {
   return x1 < 0 ? null : [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
 }
 function selInvert(mask) {
-  const out = new Uint8Array(mask.length);
-  for (let i2 = 0; i2 < out.length; i2++) out[i2] = 255 - mask[i2];
-  return out;
+  const out2 = new Uint8Array(mask.length);
+  for (let i2 = 0; i2 < out2.length; i2++) out2[i2] = 255 - mask[i2];
+  return out2;
 }
 function selFull(n) {
   return new Uint8Array(n).fill(255);
@@ -56080,15 +56080,15 @@ function selDist2(mask, w, h, target) {
   return distance2(hit2, w, h);
 }
 function selGrow(mask, w, h, px2) {
-  const r22 = px2 * px2, out = new Uint8Array(mask.length);
+  const r22 = px2 * px2, out2 = new Uint8Array(mask.length);
   if (px2 > 0) {
     const d = selDist2(mask, w, h, true);
-    for (let i2 = 0; i2 < out.length; i2++) out[i2] = d[i2] <= r22 ? mask[i2] >= 128 ? mask[i2] : 255 : mask[i2];
+    for (let i2 = 0; i2 < out2.length; i2++) out2[i2] = d[i2] <= r22 ? mask[i2] >= 128 ? mask[i2] : 255 : mask[i2];
   } else {
     const d = selDist2(mask, w, h, false);
-    for (let i2 = 0; i2 < out.length; i2++) out[i2] = d[i2] > r22 ? mask[i2] : 0;
+    for (let i2 = 0; i2 < out2.length; i2++) out2[i2] = d[i2] > r22 ? mask[i2] : 0;
   }
-  return out;
+  return out2;
 }
 function selBox(a, w, h, r, passes) {
   if (r < 1) return a;
@@ -56111,9 +56111,9 @@ function selBox(a, w, h, r, passes) {
   return a;
 }
 var selToBytes = (a) => {
-  const out = new Uint8Array(a.length);
-  for (let i2 = 0; i2 < out.length; i2++) out[i2] = Math.max(0, Math.min(255, Math.round(a[i2])));
-  return out;
+  const out2 = new Uint8Array(a.length);
+  for (let i2 = 0; i2 < out2.length; i2++) out2[i2] = Math.max(0, Math.min(255, Math.round(a[i2])));
+  return out2;
 };
 function selFeather(mask, w, h, px2) {
   const r = Math.max(1, Math.round(0.6 * px2 - 0.5)), a = Float32Array.from(mask);
@@ -56143,16 +56143,16 @@ function selStroke(mask, w, h, x0, y0, x1, y1, size, hardness, erase, cap3 = 1) 
   return box;
 }
 function selShift(mask, w, h, dx, dy) {
-  const out = new Uint8Array(w * h);
+  const out2 = new Uint8Array(w * h);
   dx = Math.round(dx);
   dy = Math.round(dy);
   const x0 = Math.max(0, dx), x1 = Math.min(w, w + dx);
-  if (x1 <= x0) return out;
+  if (x1 <= x0) return out2;
   for (let y = Math.max(0, dy); y < Math.min(h, h + dy); y++) {
     const sy = y - dy;
-    out.set(mask.subarray(sy * w + x0 - dx, sy * w + x1 - dx), y * w + x0);
+    out2.set(mask.subarray(sy * w + x0 - dx, sy * w + x1 - dx), y * w + x0);
   }
-  return out;
+  return out2;
 }
 var SEL_XF_ID = { tx: 0, ty: 0, sx: 1, sy: 1, rot: 0 };
 function selXfPoint(box, t2, x, y) {
@@ -56161,8 +56161,8 @@ function selXfPoint(box, t2, x, y) {
   return [cx + t2.tx + c * dx - s * dy, cy + t2.ty + s * dx + c * dy];
 }
 function selXform(mask, w, h, box, t2) {
-  const out = new Uint8Array(w * h);
-  if (Math.abs(t2.sx) < 1e-3 || Math.abs(t2.sy) < 1e-3) return out;
+  const out2 = new Uint8Array(w * h);
+  if (Math.abs(t2.sx) < 1e-3 || Math.abs(t2.sy) < 1e-3) return out2;
   const cx = box[0] + box[2] / 2, cy = box[1] + box[3] / 2, c = Math.cos(t2.rot), s = Math.sin(t2.rot);
   const pts = [[box[0], box[1]], [box[0] + box[2], box[1]], [box[0], box[1] + box[3]], [box[0] + box[2], box[1] + box[3]]].map(([x, y]) => selXfPoint(box, t2, x, y));
   const xa = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[0])) - 2)), xb = Math.min(w - 1, Math.ceil(Math.max(...pts.map((p) => p[0])) + 2));
@@ -56173,19 +56173,19 @@ function selXform(mask, w, h, box, t2) {
     const lx = (c * px2 + s * py2) / t2.sx + cx - 0.5, ly = (-s * px2 + c * py2) / t2.sy + cy - 0.5;
     const x0 = Math.floor(lx), y0 = Math.floor(ly), fx = lx - x0, fy = ly - y0;
     const v = (at2(x0, y0) * (1 - fx) + at2(x0 + 1, y0) * fx) * (1 - fy) + (at2(x0, y0 + 1) * (1 - fx) + at2(x0 + 1, y0 + 1) * fx) * fy;
-    out[y * w + x] = Math.round(v);
+    out2[y * w + x] = Math.round(v);
   }
-  return out;
+  return out2;
 }
 function selSigned(mask, w, h) {
-  const din = selDist2(mask, w, h, false), dout = selDist2(mask, w, h, true), out = new Float32Array(w * h);
-  for (let i2 = 0; i2 < out.length; i2++) out[i2] = mask[i2] >= 128 ? Math.sqrt(din[i2]) - 0.5 : 0.5 - Math.sqrt(dout[i2]);
-  return out;
+  const din = selDist2(mask, w, h, false), dout = selDist2(mask, w, h, true), out2 = new Float32Array(w * h);
+  for (let i2 = 0; i2 < out2.length; i2++) out2[i2] = mask[i2] >= 128 ? Math.sqrt(din[i2]) - 0.5 : 0.5 - Math.sqrt(dout[i2]);
+  return out2;
 }
 function selBorder(mask, w, h, px2) {
-  const sd = selSigned(mask, w, h), out = new Uint8Array(w * h), half = px2 / 2;
-  for (let i2 = 0; i2 < out.length; i2++) out[i2] = Math.round(255 * Math.max(0, Math.min(1, half - Math.abs(sd[i2]) + 0.5)));
-  return out;
+  const sd = selSigned(mask, w, h), out2 = new Uint8Array(w * h), half = px2 / 2;
+  for (let i2 = 0; i2 < out2.length; i2++) out2[i2] = Math.round(255 * Math.max(0, Math.min(1, half - Math.abs(sd[i2]) + 0.5)));
+  return out2;
 }
 function selSmooth(mask, w, h, px2) {
   const a = selBox(Float32Array.from(mask), w, h, Math.max(1, Math.round(px2)), 2);
@@ -56193,14 +56193,14 @@ function selSmooth(mask, w, h, px2) {
   return selToBytes(a);
 }
 function selContrast(mask, pct4) {
-  const k = 1 / (1 - Math.min(0.99, Math.max(0, pct4) / 100)), out = new Uint8Array(mask.length);
-  for (let i2 = 0; i2 < out.length; i2++) out[i2] = Math.max(0, Math.min(255, Math.round((mask[i2] - 127.5) * k + 127.5)));
-  return out;
+  const k = 1 / (1 - Math.min(0.99, Math.max(0, pct4) / 100)), out2 = new Uint8Array(mask.length);
+  for (let i2 = 0; i2 < out2.length; i2++) out2[i2] = Math.max(0, Math.min(255, Math.round((mask[i2] - 127.5) * k + 127.5)));
+  return out2;
 }
 function selShiftEdge(mask, w, h, px2) {
-  const sd = selSigned(mask, w, h), out = new Uint8Array(w * h);
-  for (let i2 = 0; i2 < out.length; i2++) out[i2] = Math.round(255 * Math.max(0, Math.min(1, sd[i2] + px2 + 0.5)));
-  return out;
+  const sd = selSigned(mask, w, h), out2 = new Uint8Array(w * h);
+  for (let i2 = 0; i2 < out2.length; i2++) out2[i2] = Math.round(255 * Math.max(0, Math.min(1, sd[i2] + px2 + 0.5)));
+  return out2;
 }
 function selRefineEdge(mask, w, h, rgba, radius, smart, extra) {
   const n = w * h, sd = selSigned(mask, w, h), band2 = new Uint8Array(n);
@@ -56237,55 +56237,55 @@ function selRefineEdge(mask, w, h, rgba, radius, smart, extra) {
     }
   }
   for (const p of planes2) selBox(p, w, h, k, 1);
-  const out = mask.slice();
+  const out2 = mask.slice();
   for (let i2 = 0; i2 < n; i2++) {
     if (!band2[i2] || fw[i2] < 1e-4 || bw[i2] < 1e-4) continue;
     const F = [fr[i2] / fw[i2], fg[i2] / fw[i2], fb[i2] / fw[i2]], B = [br[i2] / bw[i2], bg[i2] / bw[i2], bb[i2] / bw[i2]], j = i2 * 4;
     const d = [F[0] - B[0], F[1] - B[1], F[2] - B[2]], l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
     if (l2 < 400) continue;
     const a = ((rgba[j] - B[0]) * d[0] + (rgba[j + 1] - B[1]) * d[1] + (rgba[j + 2] - B[2]) * d[2]) / l2;
-    out[i2] = Math.round(255 * Math.max(0, Math.min(1, a)));
+    out2[i2] = Math.round(255 * Math.max(0, Math.min(1, a)));
   }
-  return { mask: out, band: band2 };
+  return { mask: out2, band: band2 };
 }
 function selWand(rgba, w, h, x, y, tol, contiguous, aa) {
   x = Math.floor(x);
   y = Math.floor(y);
   if (x < 0 || y < 0 || x >= w || y >= h) return null;
-  const j0 = (y * w + x) * 4, r0 = rgba[j0], g0 = rgba[j0 + 1], b0 = rgba[j0 + 2], n = w * h, out = new Uint8Array(n);
+  const j0 = (y * w + x) * 4, r0 = rgba[j0], g0 = rgba[j0 + 1], b0 = rgba[j0 + 2], n = w * h, out2 = new Uint8Array(n);
   const near2 = (i2) => {
     const j = i2 * 4;
     return Math.abs(rgba[j] - r0) <= tol && Math.abs(rgba[j + 1] - g0) <= tol && Math.abs(rgba[j + 2] - b0) <= tol;
   };
   if (!contiguous) {
-    for (let i2 = 0; i2 < n; i2++) if (near2(i2)) out[i2] = 255;
+    for (let i2 = 0; i2 < n; i2++) if (near2(i2)) out2[i2] = 255;
   } else {
     const stack = new Int32Array(n);
     let sp = 0;
     const i0 = y * w + x;
-    out[i0] = 255;
+    out2[i0] = 255;
     stack[sp++] = i0;
     while (sp) {
       const i2 = stack[--sp], px2 = i2 % w;
-      if (px2 > 0 && !out[i2 - 1] && near2(i2 - 1)) {
-        out[i2 - 1] = 255;
+      if (px2 > 0 && !out2[i2 - 1] && near2(i2 - 1)) {
+        out2[i2 - 1] = 255;
         stack[sp++] = i2 - 1;
       }
-      if (px2 < w - 1 && !out[i2 + 1] && near2(i2 + 1)) {
-        out[i2 + 1] = 255;
+      if (px2 < w - 1 && !out2[i2 + 1] && near2(i2 + 1)) {
+        out2[i2 + 1] = 255;
         stack[sp++] = i2 + 1;
       }
-      if (i2 >= w && !out[i2 - w] && near2(i2 - w)) {
-        out[i2 - w] = 255;
+      if (i2 >= w && !out2[i2 - w] && near2(i2 - w)) {
+        out2[i2 - w] = 255;
         stack[sp++] = i2 - w;
       }
-      if (i2 < n - w && !out[i2 + w] && near2(i2 + w)) {
-        out[i2 + w] = 255;
+      if (i2 < n - w && !out2[i2 + w] && near2(i2 + w)) {
+        out2[i2 + w] = 255;
         stack[sp++] = i2 + w;
       }
     }
   }
-  return aa ? selToBytes(selBox(Float32Array.from(out), w, h, 1, 1)) : out;
+  return aa ? selToBytes(selBox(Float32Array.from(out2), w, h, 1, 1)) : out2;
 }
 function selAttach(obj, subj, w, h, r) {
   const n = w * h, seen = new Uint8Array(n), stack = new Int32Array(n);
@@ -56301,9 +56301,9 @@ function selAttach(obj, subj, w, h, r) {
       stack[sp++] = j;
     }
   }
-  const d = selDist2(obj, w, h, true), r22 = r * r, out = obj.slice();
-  for (let i2 = 0; i2 < n; i2++) if (seen[i2] && d[i2] <= r22 && subj[i2] > out[i2]) out[i2] = subj[i2];
-  return out;
+  const d = selDist2(obj, w, h, true), r22 = r * r, out2 = obj.slice();
+  for (let i2 = 0; i2 < n; i2++) if (seen[i2] && d[i2] <= r22 && subj[i2] > out2[i2]) out2[i2] = subj[i2];
+  return out2;
 }
 async function selDeflate(bytes) {
   if (typeof CompressionStream !== "undefined") {
@@ -56312,18 +56312,18 @@ async function selDeflate(bytes) {
     } catch {
     }
   }
-  const blocks = Math.max(1, Math.ceil(bytes.length / 65535)), out = new Uint8Array(2 + bytes.length + blocks * 5 + 4);
-  out[0] = 120;
-  out[1] = 1;
+  const blocks = Math.max(1, Math.ceil(bytes.length / 65535)), out2 = new Uint8Array(2 + bytes.length + blocks * 5 + 4);
+  out2[0] = 120;
+  out2[1] = 1;
   let o = 2;
   for (let b = 0; b < blocks; b++) {
     const part = bytes.subarray(b * 65535, Math.min(bytes.length, (b + 1) * 65535)), len = part.length;
-    out[o++] = b === blocks - 1 ? 1 : 0;
-    out[o++] = len & 255;
-    out[o++] = len >> 8;
-    out[o++] = ~len & 255;
-    out[o++] = ~len >> 8 & 255;
-    out.set(part, o);
+    out2[o++] = b === blocks - 1 ? 1 : 0;
+    out2[o++] = len & 255;
+    out2[o++] = len >> 8;
+    out2[o++] = ~len & 255;
+    out2[o++] = ~len >> 8 & 255;
+    out2.set(part, o);
     o += len;
   }
   let a = 1, c = 0;
@@ -56331,11 +56331,11 @@ async function selDeflate(bytes) {
     a = (a + bytes[i2]) % 65521;
     c = (c + a) % 65521;
   }
-  out[o++] = c >> 8;
-  out[o++] = c & 255;
-  out[o++] = a >> 8;
-  out[o++] = a & 255;
-  return out;
+  out2[o++] = c >> 8;
+  out2[o++] = c & 255;
+  out2[o++] = a >> 8;
+  out2[o++] = a & 255;
+  return out2;
 }
 async function selInflate(bytes) {
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
@@ -56346,20 +56346,20 @@ var selB64 = (bytes) => {
   return btoa(s);
 };
 var selUnB64 = (text2) => {
-  const bin = atob(text2), out = new Uint8Array(bin.length);
-  for (let i2 = 0; i2 < bin.length; i2++) out[i2] = bin.charCodeAt(i2);
-  return out;
+  const bin = atob(text2), out2 = new Uint8Array(bin.length);
+  for (let i2 = 0; i2 < bin.length; i2++) out2[i2] = bin.charCodeAt(i2);
+  return out2;
 };
 async function selMaskPng(mask, w, h) {
   const raw = new Uint8Array((w + 1) * h);
   for (let y = 0; y < h; y++) raw.set(mask.subarray(y * w, (y + 1) * w), y * (w + 1) + 1);
   const chunk = (type, data) => {
-    const out2 = new Uint8Array(12 + data.length), view = new DataView(out2.buffer);
+    const out3 = new Uint8Array(12 + data.length), view = new DataView(out3.buffer);
     view.setUint32(0, data.length);
-    for (let i2 = 0; i2 < 4; i2++) out2[4 + i2] = type.charCodeAt(i2);
-    out2.set(data, 8);
-    view.setUint32(8 + data.length, selCrc(out2.subarray(4, 8 + data.length)));
-    return out2;
+    for (let i2 = 0; i2 < 4; i2++) out3[4 + i2] = type.charCodeAt(i2);
+    out3.set(data, 8);
+    view.setUint32(8 + data.length, selCrc(out3.subarray(4, 8 + data.length)));
+    return out3;
   };
   const ihdr = new Uint8Array(13), hv = new DataView(ihdr.buffer);
   hv.setUint32(0, w);
@@ -56367,13 +56367,13 @@ async function selMaskPng(mask, w, h) {
   ihdr[8] = 8;
   ihdr[9] = 0;
   const parts = [Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", await selDeflate(raw)), chunk("IEND", new Uint8Array(0))];
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  const out2 = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0;
   for (const p of parts) {
-    out.set(p, o);
+    out2.set(p, o);
     o += p.length;
   }
-  return out;
+  return out2;
 }
 function selDownload(bytes, name2) {
   const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" })), a = document.createElement("a");
@@ -56435,14 +56435,14 @@ function selPack(mask) {
 }
 function selUnpack(packed, len) {
   if (!packed) return null;
-  const out = new Uint8Array(len);
+  const out2 = new Uint8Array(len);
   let at2 = 0;
   for (const run of packed) {
     const v = Math.floor(run / 16777216), n = run % 16777216;
-    out.fill(v, at2, at2 + n);
+    out2.fill(v, at2, at2 + n);
     at2 += n;
   }
-  return out;
+  return out2;
 }
 function selOutline(mask, w, h) {
   const segs = [];
@@ -57784,7 +57784,7 @@ var AUDIO_BAR_MIN_PX = 8;
 var AUDIO_BAR_NUM_PX = 20;
 var AUDIO_BAR_GAP_PX = 40;
 var near = (a, b) => Math.abs(a - b) < 1e-6;
-var divides = (small, big3) => near(Math.round(big3 / small) * small, big3);
+var divides = (small, big4) => near(Math.round(big4 / small) * small, big4);
 function audioClock(seconds2, step2 = 1) {
   const t2 = Math.max(0, Number(seconds2) || 0);
   const m = Math.floor(t2 / 60);
@@ -57971,7 +57971,7 @@ function wordsFirstContent(text2, room2, measure) {
   if (!word) return "";
   return fits(word) ? word : "";
 }
-function wordsLaneLayout(track, viewStart, viewEnd, width, measure = wordsMeasure, whole2 = false) {
+function wordsLaneLayout(track, viewStart, viewEnd, width, measure = wordsMeasure, whole3 = false) {
   const span2 = Math.max(1e-3, viewEnd - viewStart);
   const xAt = (t2) => (Number(t2) - viewStart) / span2 * width;
   const words2 = (Array.isArray(track?.data) ? track.data : []).filter((w) => Number.isFinite(Number(w.t)));
@@ -58004,7 +58004,7 @@ function wordsLaneLayout(track, viewStart, viewEnd, width, measure = wordsMeasur
       if (!reg.words.length) reg.level = "line";
     } else {
       reg.text = wordsFit(text2, w - 2 * WORDS_INSET, measure);
-      if (!reg.text && whole2 && w >= WORDS_WHOLE_MIN) {
+      if (!reg.text && whole3 && w >= WORDS_WHOLE_MIN) {
         reg.text = wordsFirstContent(text2, w - 2 * WORDS_INSET, measure);
         reg.kind = "content";
       }
@@ -58024,22 +58024,22 @@ function wordsSeek(from, t2, viewStart, viewEnd, width) {
   ruler.dispatchEvent(new PointerEvent("pointerup", { ...init, buttons: 0 }));
   return true;
 }
-var wordsHeadName = (track, whole2) => {
+var wordsHeadName = (track, whole3) => {
   const n = Array.isArray(track?.lines) && track.lines.length ? track.lines.length : Array.isArray(track?.data) && track.data.length ? 1 : 0;
-  return whole2 && track && track.status === "ready" && n ? `${n} ${n === 1 ? "line" : "lines"}` : null;
+  return whole3 && track && track.status === "ready" && n ? `${n} ${n === 1 ? "line" : "lines"}` : null;
 };
 function wordsHeadTitle(el, source) {
   const head2 = el && el.closest ? el.closest(".smap-row")?.querySelector('[data-testid="trk-head"]') : null;
   if (head2) head2.setAttribute("title", `Words · ${source}`);
 }
-function wordsLaneBody({ track, viewStart, viewEnd, width, height = 21, whole: whole2 = false }) {
+function wordsLaneBody({ track, viewStart, viewEnd, width, height = 21, whole: whole3 = false }) {
   if (!track || track.id !== "words" || track.status !== "ready" || !Array.isArray(track.data) || !width) return null;
   if (typeof document !== "undefined" && document.body) {
     const cs = getComputedStyle(document.body);
     wordsFont = `12px ${cs.fontFamily || "system-ui, sans-serif"}`;
   }
   const source = track.source || "lyrics";
-  const lay = wordsLaneLayout(track, viewStart, viewEnd, width, wordsMeasure, whole2);
+  const lay = wordsLaneLayout(track, viewStart, viewEnd, width, wordsMeasure, whole3);
   const onDown = (event) => {
     const el = event.target && event.target.closest ? event.target.closest("[data-wt]") : null;
     if (!el) return;
@@ -58192,8 +58192,8 @@ async function dismissFailedJobs(ownerScope, failed2) {
   }
   if (!listed.length) return { ok: true, reason_code: null, dismissed: [] };
   try {
-    const out = await rest("/jobs/dismiss", { method: "POST", body: { owner_scope: ownerScope, job_ids: listed }, timeoutMs: 15e3 });
-    return out && typeof out === "object" ? out : { ok: false, reason_code: "jobs_unavailable" };
+    const out2 = await rest("/jobs/dismiss", { method: "POST", body: { owner_scope: ownerScope, job_ids: listed }, timeoutMs: 15e3 });
+    return out2 && typeof out2 === "object" ? out2 : { ok: false, reason_code: "jobs_unavailable" };
   } catch (error) {
     return { ok: false, reason_code: "jobs_unavailable", message: String(error && error.message || error) };
   }
@@ -58275,11 +58275,11 @@ function useSongMap({ source, approvedRoots, projectId, analyse, analysed }) {
   const read2 = async () => {
     if (!source) return null;
     const q = `song=${encodeURIComponent(source)}${requestContextQuery(approvedRoots || [], projectId ? { project_id: projectId } : null)}`;
-    const out = await rest(`/music/song-map?${q}`, { method: "GET", timeoutMs: 3e4 }).catch(() => null);
-    if (out && out.ok) setState({ map: out.map || null, job: out.job || null, installed: out.engine ? out.engine.installed : null });
-    if (out && out.ok && out.job && out.job.status === "running" && out.job.kind === "words") smapWordsJob(out.job.job_id);
-    if (out && out.ok && out.job && out.job.status === "running") watch2(out.job.job_id);
-    return out;
+    const out2 = await rest(`/music/song-map?${q}`, { method: "GET", timeoutMs: 3e4 }).catch(() => null);
+    if (out2 && out2.ok) setState({ map: out2.map || null, job: out2.job || null, installed: out2.engine ? out2.engine.installed : null });
+    if (out2 && out2.ok && out2.job && out2.job.status === "running" && out2.job.kind === "words") smapWordsJob(out2.job.job_id);
+    if (out2 && out2.ok && out2.job && out2.job.status === "running") watch2(out2.job.job_id);
+    return out2;
   };
   const watch2 = (jobId) => {
     const token = ++live2.current;
@@ -58303,12 +58303,12 @@ function useSongMap({ source, approvedRoots, projectId, analyse, analysed }) {
   const start = async () => {
     if (!source) return null;
     const body2 = { song: source, ...requestContext(approvedRoots || [], projectId ? { project_id: projectId } : null) };
-    const out = await rest("/music/song-map/start", { method: "POST", body: body2, timeoutMs: 3e4 }).catch(() => null);
-    if (out && out.ok) {
-      setState((s) => ({ ...s, job: out.status === "running" ? out : null, map: out.status === "done" ? out.map : s.map }));
-      if (out.status === "running") watch2(out.job_id);
+    const out2 = await rest("/music/song-map/start", { method: "POST", body: body2, timeoutMs: 3e4 }).catch(() => null);
+    if (out2 && out2.ok) {
+      setState((s) => ({ ...s, job: out2.status === "running" ? out2 : null, map: out2.status === "done" ? out2.map : s.map }));
+      if (out2.status === "running") watch2(out2.job_id);
     }
-    return out;
+    return out2;
   };
   const aligned = useValue3($lyricsAligned);
   const alignedSeen = useRef(aligned);
@@ -58351,16 +58351,16 @@ function useSmapHidden() {
 var smapInitial = (name2) => (String(name2 || "").trim()[0] || "·").toUpperCase();
 var SMAP_FIXED_INITIALS = ["T", "M", "S", "W", "E"];
 function smapInitials(names, reserved = SMAP_FIXED_INITIALS) {
-  const used = new Set(reserved), out = {};
+  const used = new Set(reserved), out2 = {};
   for (const n of names) {
     const raw = String(n || "").trim(), words2 = raw.split(/[^A-Za-z]+/).filter(Boolean);
     const head2 = (words2[0] || "·")[0].toUpperCase(), rest2 = (words2[0] || "").slice(1).toLowerCase();
     const cands = [head2, ...words2[1] ? [head2 + words2[1][0].toLowerCase()] : [], ...[...rest2].map((ch) => head2 + ch)];
     const ini = cands.find((c) => !used.has(c)) || head2;
     used.add(ini);
-    out[raw] = ini;
+    out2[raw] = ini;
   }
-  return out;
+  return out2;
 }
 var SmapEye = () => jsx16("svg", { width: 14, height: 14, viewBox: "0 0 16 16", "aria-hidden": "true", focusable: "false", children: jsx16("path", { d: "M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM8 10.2a2.2 2.2 0 100-4.4 2.2 2.2 0 000 4.4z", fill: "none", stroke: "currentColor", strokeWidth: 1.3, strokeLinejoin: "round" }) });
 function TrackHead({ id, name: name2, count: count3 = null, initial = "", onHide = null, nameTestid = "trk-name", hideTestid = "trk-eye", className = "", extra = null }) {
@@ -58454,8 +58454,8 @@ function SongMapRow({ track, initial, viewStart, viewEnd, width, bars, onHide, r
     }
     body2 = jsx16("svg", { className: `smap-curve is-${track.id}`, width, height: H3, viewBox: `0 0 ${width} ${H3}`, "aria-hidden": "true", children: jsx16("path", { d: path.trim() }) }, "c");
   }
-  const whole2 = songEnd > 0 && viewStart <= 0.01 && viewEnd >= songEnd - 0.05;
-  if (track.id === "words") body2 = wordsLaneBody({ track, viewStart, viewEnd, width, height: H3, whole: whole2 }) || body2;
+  const whole3 = songEnd > 0 && viewStart <= 0.01 && viewEnd >= songEnd - 0.05;
+  if (track.id === "words") body2 = wordsLaneBody({ track, viewStart, viewEnd, width, height: H3, whole: whole3 }) || body2;
   if (track.id === "words" && wordsJob) body2 = wordsRunning(wordsJob);
   const onMove = (event) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -58474,7 +58474,7 @@ function SongMapRow({ track, initial, viewStart, viewEnd, width, bars, onHide, r
     "data-confidence": track.confidence ?? "",
     "aria-label": track.name,
     children: [
-      jsx16(TrackHead, { id: track.id, name: track.name, count: track.id === "words" && audio ? wordsHeadName(track, whole2) : null, initial, onHide, nameTestid: "smap-name", hideTestid: "smap-hide" }, "hd"),
+      jsx16(TrackHead, { id: track.id, name: track.name, count: track.id === "words" && audio ? wordsHeadName(track, whole3) : null, initial, onHide, nameTestid: "smap-name", hideTestid: "smap-hide" }, "hd"),
       jsxs12("div", { className: "smap-lane", "data-testid": "smap-lane", title: tip3 && tip3.text ? `${track.name} · ${tip3.text}` : track.name, onPointerMove: onMove, onPointerLeave: () => setTip(null), children: [
         jsx16(TrackBarLines, { bars, viewStart, viewEnd, width }, "g"),
         jsx16("div", { className: "smap-data", children: body2 }, "d"),
@@ -58626,14 +58626,14 @@ var cap = (s) => {
   return t2 ? t2[0].toUpperCase() + t2.slice(1) : "";
 };
 var SKIP = /* @__PURE__ */ new Set(["silence", "end", "start"]);
-var mergeEqual = (parts) => parts.reduce((out, p) => {
-  const last2 = out[out.length - 1];
+var mergeEqual = (parts) => parts.reduce((out2, p) => {
+  const last2 = out2[out2.length - 1];
   if (last2 && last2.label === p.label) {
     last2.end = p.end;
-    return out;
+    return out2;
   }
-  out.push({ ...p, index: out.length });
-  return out;
+  out2.push({ ...p, index: out2.length });
+  return out2;
 }, []);
 function songParts(args = {}) {
   const r = songPartsRaw(args);
@@ -58656,8 +58656,8 @@ import React3 from "react";
 import { jsx as jsx17 } from "react/jsx-runtime";
 function musicProEnvelope(peaks, rate, viewStart, viewEnd, columns) {
   const count3 = Array.isArray(peaks) ? peaks.length : 0;
-  const out = [];
-  if (!count3 || !(rate > 0) || !(columns > 0) || viewEnd <= viewStart) return out;
+  const out2 = [];
+  if (!count3 || !(rate > 0) || !(columns > 0) || viewEnd <= viewStart) return out2;
   const span2 = viewEnd - viewStart;
   const read2 = (index) => {
     const point2 = peaks[Math.min(count3 - 1, Math.max(0, index))];
@@ -58670,7 +58670,7 @@ function musicProEnvelope(peaks, rate, viewStart, viewEnd, columns) {
     const t1 = viewStart + (column + 1) / columns * span2;
     const centre = (t0 + t1) / 2;
     if (centre < 0 || centre * rate > count3) {
-      out.push(null);
+      out2.push(null);
       continue;
     }
     const b0 = t0 * rate;
@@ -58682,7 +58682,7 @@ function musicProEnvelope(peaks, rate, viewStart, viewEnd, columns) {
       const first = read2(index);
       const second = read2(index + 1);
       const low = first[0] + (second[0] - first[0]) * weight, high = first[1] + (second[1] - first[1]) * weight;
-      out.push([low, high, Math.max(0, (high - low) / 2)]);
+      out2.push([low, high, Math.max(0, (high - low) / 2)]);
     } else {
       let low = 1;
       let high = -1;
@@ -58695,10 +58695,10 @@ function musicProEnvelope(peaks, rate, viewStart, viewEnd, columns) {
         sum2 += Math.max(0, (value[1] - value[0]) / 2);
         n += 1;
       }
-      out.push(high < low ? null : [low, high, n ? sum2 / n : 0]);
+      out2.push(high < low ? null : [low, high, n ? sum2 / n : 0]);
     }
   }
-  return out;
+  return out2;
 }
 var MusicProCanvas = React3.memo(function MusicProCanvas2({ peaks, rate, viewStart, viewEnd, width, height, fill = 0.4 }) {
   const ref = useRef(null);
@@ -59033,7 +59033,7 @@ function musicBridgeSnapshot({
   const safeTrackName = typeof trackName === "string" && trackName ? trackName.slice(0, 260) : null;
   const safeSha = typeof trackSha256 === "string" && /^[0-9a-f]{64}$/.test(trackSha256) ? trackSha256 : null;
   const safeDuration = Number.isFinite(Number(duration)) && Number(duration) >= 0 ? Number(duration) : null;
-  const out = {
+  const out2 = {
     schema: "studio.music-ui-state/1",
     context_key: typeof contextKey === "string" && contextKey ? contextKey.slice(0, 160) : "no-project",
     context_epoch: typeof contextEpoch2 === "string" && contextEpoch2 ? contextEpoch2.slice(0, 160) : "unknown",
@@ -59064,8 +59064,8 @@ function musicBridgeSnapshot({
       text: typeof notice?.text === "string" ? notice.text.slice(0, 240) : ""
     }
   };
-  if (music2) out.music = musicBridgeMusicBlock(music2);
-  return out;
+  if (music2) out2.music = musicBridgeMusicBlock(music2);
+  return out2;
 }
 var MUSIC_BRIDGE_TIMING_STATES = ["none", "default", "dirty", "saving", "saved", "conflict"];
 var MUSIC_BRIDGE_KEY_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -60695,7 +60695,7 @@ function withProjectReopen(raw, shown, now = Date.now) {
     if (state.opening) return state.opening;
     if (now() < state.waitUntil) return Promise.resolve(NOT_OPENED);
     if (!again && now() - state.openedAt < REOPEN_SETTLE_MS) return Promise.resolve(NOT_OPENED);
-    state.opening = settled(Promise.resolve().then(() => raw("/projects/open-recent", { method: "POST", body: { project_id: projectId }, timeoutMs: 3e4 }))).then((outcome) => {
+    state.opening = settled(Promise.resolve().then(() => raw("/projects/open-recent", { method: "POST", body: { project_id: projectId, bind_subtitles: true }, timeoutMs: 3e4 }))).then((outcome) => {
       const payload = "value" in outcome ? outcome.value : null;
       if (payload && payload.project && payload.project.project_id === projectId) {
         state.opened += 1;
@@ -60721,7 +60721,7 @@ function withProjectReopen(raw, shown, now = Date.now) {
     const current2 = shown();
     return Boolean(current2 && current2.projectId === projectId && current2.epoch === before.epoch);
   };
-  return async function rest2(path, options) {
+  return async function rest2(path, options, canRecover = null) {
     const projectId = OPENING_PATH.test(String(path || "")) ? null : requestedProject(path, options);
     const before = projectId ? shown() : null;
     if (!before || before.projectId !== projectId || before.imageDown) return raw(path, options);
@@ -60729,12 +60729,12 @@ function withProjectReopen(raw, shown, now = Date.now) {
     const sentAfter = state.opened;
     const first = await settled(raw(path, options));
     const code2 = answerCode(first);
-    if (!NOT_OPEN.has(code2) || !sameProject(before, projectId)) return deliver(first);
+    if (!NOT_OPEN.has(code2) || !sameProject(before, projectId) || canRecover && !canRecover()) return deliver(first);
     const stop2 = `${routeOf(path)}|${code2}`;
     if (state.gone || state.imageDown || state.stops.has(stop2)) return deliver(first);
     const again = sentAgain(path, options);
     const opening = await reopen(state, projectId, before.epoch, sentAfter, again);
-    if (!opening.opened || !again || !sameProject(before, projectId)) return deliver(first);
+    if (!opening.opened || !again || !sameProject(before, projectId) || canRecover && !canRecover()) return deliver(first);
     const second = await settled(raw(path, options));
     if (opening.fresh && !answered(second)) {
       state.stops.add(stop2);
@@ -60763,9 +60763,28 @@ var $projectDecision = atom8(null);
 var CHOOSER_IDLE = { open: false, recent: [], error: "", busy: "", create: null, name: "", copy: false, draftLost: false };
 var $projectChooser = atom8(CHOOSER_IDLE);
 var $projectDialogHost = atom8(null);
-var patchChooser = (next) => $projectChooser.set({ ...$projectChooser.get(), ..."error" in next ? { errorCode: "", draftLost: false } : {}, ...next });
+var patchChooser = (next) => $projectChooser.set({ ...$projectChooser.get(), ..."error" in next ? { errorCode: "", hint: "", draftLost: false } : {}, ...next });
 var decisionToken = 0;
 var explicitOpenings = 0;
+var $openingGeneration = atom8(0);
+function finishOpening() {
+  explicitOpenings -= 1;
+  if (!explicitOpenings) $openingGeneration.set($openingGeneration.get() + 1);
+}
+function useProjectOpening(projectId) {
+  const shown = useValue4($shootContext);
+  const epoch = shown?.contextEpoch;
+  const proof = shown?.subtitleBinding;
+  const generation = useValue4($openingGeneration);
+  const current2 = () => {
+    const context = $shootContext.get();
+    return !explicitOpenings && generation === $openingGeneration.get() && context?.project?.project_id === projectId && context.contextEpoch === epoch && context.subtitleBinding === proof;
+  };
+  const invalidate = () => {
+    if (current2()) $shootContext.set({ ...$shootContext.get(), subtitleBinding: null });
+  };
+  return { epoch, generation, current: current2, binding: proof?.(), invalidate };
+}
 var initialized = false;
 var restoreStarted = false;
 function initProjectSession() {
@@ -60783,11 +60802,12 @@ function initProjectSession() {
   }
 }
 var withModules = (next, payload) => payload && payload.modules && typeof payload.modules === "object" ? { ...next, modules: payload.modules } : next;
-function commitDecision(next) {
+function commitDecision(next, binding) {
   if (!next) return;
   decisionToken += 1;
   const committed = { ...next, contextEpoch: next.contextEpoch || nextContextEpoch() };
-  $shootContext.set(committed);
+  const subtitleBinding = typeof binding === "string" && /^[0-9a-f]{64}$/.test(binding) ? () => binding : null;
+  $shootContext.set(subtitleBinding ? { ...committed, subtitleBinding } : committed);
   $projectDecision.set(committed);
   $projectChooser.set({ ...CHOOSER_IDLE, recent: $projectChooser.get().recent });
 }
@@ -60823,16 +60843,36 @@ var OPEN_ERRORS = {
   image_catalog_limit_exceeded: "The Image catalog is too large",
   image_catalog_response_too_large: "The Image catalog response is too large"
 };
-function openError(payload) {
-  if (payload === null) return { error: BACKEND_SILENT, errorCode: "" };
-  const code2 = typeof payload?.error?.code === "string" ? payload.error.code.slice(0, 120) : "unknown";
-  const text2 = Object.hasOwn(OPEN_ERRORS, code2) ? OPEN_ERRORS[code2] : "";
-  return { error: text2 || "The project could not be opened.", errorCode: text2 ? "" : code2 };
+var UPDATE_HINT = "After a Continuo update, Hermes and the desktop app may need a restart";
+function openError(payload, creating = false) {
+  const code2 = payload?.error?.code;
+  if (typeof code2 === "string" && Object.hasOwn(OPEN_ERRORS, code2)) return { error: OPEN_ERRORS[code2] };
+  const errorCode = typeof code2 === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,119}$/.test(code2) ? code2 : "";
+  if (creating) return {
+    error: "The project may already exist — you can check the selected folder",
+    errorCode,
+    hint: UPDATE_HINT
+  };
+  if (payload === null) return { error: BACKEND_SILENT, hint: UPDATE_HINT };
+  return { error: "The project could not be opened.", errorCode: errorCode || "unknown", hint: UPDATE_HINT };
 }
-function failProjectLoad(payload = null, quiet = false) {
+function rejectedOpen(reason) {
+  if (reason?.error?.code) return reason;
+  const message = typeof reason === "string" ? reason : reason?.message;
+  const response = typeof message === "string" && /^\d{3}:\s*([\s\S]*)$/.exec(message);
+  if (response) {
+    try {
+      return { error: JSON.parse(response[1])?.error };
+    } catch {
+      return {};
+    }
+  }
+  return reason?.status === 422 || typeof message === "string" && /\b422\b|validation/i.test(message) ? {} : null;
+}
+function failProjectLoad(payload = null, quiet = false, creating = false) {
   decisionToken += 1;
   failClosedShootSession(shootSessionStorage());
-  patchChooser({ ...quiet ? { error: "", errorCode: "" } : openError(payload), busy: "" });
+  patchChooser({ ...quiet ? { error: "", errorCode: "" } : openError(payload, creating), busy: "" });
   $projectDecision.set(null);
   $shootContext.set({ kind: SHOOT_CONTEXT_NO_PROJECT, project: null });
 }
@@ -60893,13 +60933,13 @@ function startRestore() {
   const saved = resolveShootSession(storage);
   if (saved?.kind === SHOOT_CONTEXT_PROJECT && !saved.project && rest) {
     const restoreToken = decisionToken;
-    rest("/projects/open-recent", { method: "POST", body: { project_id: saved.project_id }, timeoutMs: 3e4 }).then((payload) => {
+    rest("/projects/open-recent", { method: "POST", body: { project_id: saved.project_id, bind_subtitles: true }, timeoutMs: 3e4 }).then((payload) => {
       if (decisionToken !== restoreToken) return;
       const next = resolveShootSession(storage, payload);
       if (!next || !next.project) failProjectLoad(payload, ["project_not_found", "project_manifest_missing", "project_unavailable"].includes(payload?.error?.code));
-      else commitDecision(withModules({ ...next, contextEpoch: nextContextEpoch() }, payload));
-    }).catch(() => {
-      if (decisionToken === restoreToken) failProjectLoad();
+      else commitDecision(withModules({ ...next, contextEpoch: nextContextEpoch() }, payload), payload.subtitle_binding);
+    }).catch((reason) => {
+      if (decisionToken === restoreToken) failProjectLoad(rejectedOpen(reason));
     });
   }
   if (!$projectDecision.get()) loadRecent();
@@ -60924,18 +60964,18 @@ async function openRecent(project) {
   patchChooser({ busy: "open", error: "" });
   try {
     explicitOpenings += 1;
-    const payload = await rest("/projects/open-recent", { method: "POST", body: { project_id: projectId }, timeoutMs: 3e4 });
+    const payload = await rest("/projects/open-recent", { method: "POST", body: { project_id: projectId, bind_subtitles: true }, timeoutMs: 3e4 });
     const next = resolveShootSession(storage, payload);
     if (!next || !next.project) {
       failProjectLoad(payload);
       return;
     }
-    commitDecision(withModules({ ...next, contextEpoch: nextContextEpoch() }, payload));
+    commitDecision(withModules({ ...next, contextEpoch: nextContextEpoch() }, payload), payload.subtitle_binding);
     if (payload && payload.landing === "timeline") requestPage("timeline");
-  } catch {
-    failProjectLoad();
+  } catch (reason) {
+    failProjectLoad(rejectedOpen(reason));
   } finally {
-    explicitOpenings -= 1;
+    finishOpening();
   }
 }
 async function openDirectory(create = false) {
@@ -60952,7 +60992,7 @@ async function openDirectory(create = false) {
   try {
     const payload = await rest("/projects/open", {
       method: "POST",
-      body: { directory: picked },
+      body: { directory: picked, bind_subtitles: true },
       timeoutMs: 3e4
     });
     const projectId = payload?.project?.project_id;
@@ -60969,14 +61009,16 @@ async function openDirectory(create = false) {
       failProjectLoad();
       return;
     }
-    commitDecision({ ...next, contextEpoch: nextContextEpoch() });
-  } catch {
-    failProjectLoad();
+    commitDecision({ ...next, contextEpoch: nextContextEpoch() }, payload.subtitle_binding);
+  } catch (reason) {
+    failProjectLoad(rejectedOpen(reason));
   } finally {
-    explicitOpenings -= 1;
+    finishOpening();
   }
 }
+var creatingProject = false;
 function cancelCreateProject() {
+  if (creatingProject) return;
   patchChooser({ create: null, name: "", copy: false, error: "" });
 }
 function setProjectName(name2) {
@@ -60985,51 +61027,67 @@ function setProjectName(name2) {
 function setCopyCurrentSetup(copy) {
   patchChooser({ copy: Boolean(copy) });
 }
-async function createProject() {
-  const state = $projectChooser.get();
+async function createProject(form) {
+  let state = $projectChooser.get();
+  if (creatingProject || !state.create || state.create.checking || state.create.sent) return;
+  if (form) {
+    if (form !== state.create) return;
+    const checking = { ...form, checking: true };
+    patchChooser({ create: checking });
+    const blocked = await refuseWhileBusy(checking);
+    state = $projectChooser.get();
+    if (state.create !== checking) return;
+    if (blocked) {
+      patchChooser({ create: { directory: form.directory } });
+      return;
+    }
+  }
   const directory = state.create && state.create.directory;
   const name2 = state.name.trim();
   if (!directory || !rest) return;
   if (!name2) {
-    patchChooser({ error: "No project name." });
+    patchChooser({ create: { directory }, error: "No project name." });
     return;
   }
   const storage = shootSessionStorage();
+  creatingProject = true;
   explicitOpenings += 1;
   try {
+    patchChooser({ create: { directory, sent: true }, error: "" });
     const payload = await rest("/projects/create", {
       method: "POST",
       body: {
         directory,
+        bind_subtitles: true,
         name: name2,
         copy_state: state.copy ? copyProjectSetup(currentShootState()) : null
       },
       timeoutMs: 3e4
     });
     if (payload?.error) {
-      patchChooser({ error: "The project could not be created." });
+      patchChooser(openError(payload, true));
       return;
     }
     const projectId = payload?.project?.project_id;
     if (!projectId) {
-      failProjectLoad();
+      failProjectLoad(payload, false, true);
       return;
     }
-    patchChooser({ create: null, name: "", copy: false });
     writeShootSession(storage, { kind: SHOOT_CONTEXT_PROJECT, project_id: projectId });
     const next = resolveShootSession(storage, {
       ...payload,
       project: { ...payload.project, directory }
     });
     if (!next || !next.project) {
-      failProjectLoad();
+      failProjectLoad(payload, false, true);
       return;
     }
-    commitDecision({ ...next, contextEpoch: nextContextEpoch(), created: true });
-  } catch {
-    patchChooser({ error: "The project could not be created." });
+    commitDecision({ ...next, contextEpoch: nextContextEpoch(), created: true }, payload.subtitle_binding);
+  } catch (reason) {
+    patchChooser(openError(rejectedOpen(reason), true));
   } finally {
-    explicitOpenings -= 1;
+    creatingProject = false;
+    finishOpening();
   }
 }
 function chooseNoProject() {
@@ -61065,9 +61123,10 @@ function useProjectSwitchBlocked() {
 async function waitOutPendingSave() {
   for (let i2 = 0; i2 < 30 && shootWorkState.savePending && !shootWorkState.saveIssue; i2++) await new Promise((r) => setTimeout(r, 100));
 }
-async function refuseWhileBusy() {
+async function refuseWhileBusy(form = null) {
   if (!$projectDecision.get()) return false;
   await waitOutPendingSave();
+  if (form && $projectChooser.get().create !== form) return true;
   if (!projectSwitchBlocked()) return false;
   patchChooser({ error: "Finish active work before changing projects." });
   return true;
@@ -61119,8 +61178,8 @@ function useProjectSession() {
   useEffect(() => {
     if (!openId || !rest || every == null) return void 0;
     let live2 = true;
-    const read2 = () => Promise.resolve(rest("/projects/recent", { method: "GET", timeoutMs: 3e4 })).then((out) => {
-      const p = live2 && Array.isArray(out && out.projects) ? out.projects.find((x) => x && x.project_id === openId) : null;
+    const read2 = () => Promise.resolve(rest("/projects/recent", { method: "GET", timeoutMs: 3e4 })).then((out2) => {
+      const p = live2 && Array.isArray(out2 && out2.projects) ? out2.projects.find((x) => x && x.project_id === openId) : null;
       if (p) applyProjectName(openId, p.name);
     }).catch(() => {
     });
@@ -61916,7 +61975,7 @@ function useShootValidation(ctx) {
     };
   }, [ctx.aspectRatio, reframeJobs, reframed]);
   const { blocker, invalidKeyframeIds } = useMemo(() => {
-    const invalid2 = /* @__PURE__ */ new Set();
+    const invalid3 = /* @__PURE__ */ new Set();
     let stranded = 0;
     if (ctx.mode === "keyframes_to_video") {
       const kept = ctx.keyframes.filter((row2) => row2.source.trim());
@@ -61924,12 +61983,12 @@ function useShootValidation(ctx) {
       for (const row2 of kept) {
         const frame = Number(row2.frame);
         if (seen.has(frame)) {
-          invalid2.add(row2.id);
-          invalid2.add(seen.get(frame));
+          invalid3.add(row2.id);
+          invalid3.add(seen.get(frame));
         } else {
           seen.set(frame, row2.id);
         }
-        if (!Number.isInteger(frame) || frame < 0 || frame > maxFrame) invalid2.add(row2.id);
+        if (!Number.isInteger(frame) || frame < 0 || frame > maxFrame) invalid3.add(row2.id);
         if (frame > maxFrame) stranded += 1;
       }
     }
@@ -61939,8 +61998,8 @@ function useShootValidation(ctx) {
       // edge, so this is often the only way to tell that a
       // keyframe sits one frame past the end.
       `${stranded} keyframe${stranded > 1 ? "s" : ""} past the ${Math.round(maxFrame / FPS)}s end — park or compress them.`
-    ) : invalid2.size ? `Keyframe positions must be unique whole frames from 0 to ${maxFrame}.` : "";
-    return { blocker: reason, invalidKeyframeIds: invalid2 };
+    ) : invalid3.size ? `Keyframe positions must be unique whole frames from 0 to ${maxFrame}.` : "";
+    return { blocker: reason, invalidKeyframeIds: invalid3 };
   }, [autoLength, durationCap, durationOk, ctx.aspectRatio, ctx.image, ctx.keyframes, maxFrame, ctx.mode, ctx.prompt, reframePending, unframed, ctx.video]);
   useEffect(() => {
     const wanted = durationSeconds === null ? durationRaw || ctx.mode === "keyframes_to_video" ? DURATION_MIN : null : Math.min(durationCap, Math.max(DURATION_MIN, durationSeconds));
@@ -62033,9 +62092,9 @@ function samplingBlocker(target, state, labelOf2) {
   return "";
 }
 function samplingDefaults(target) {
-  const out = {};
-  for (const control of samplingControls(target)) out[SAMPLING_FIELDS[control.id]] = control.default === void 0 || control.default === null ? "" : String(control.default);
-  return out;
+  const out2 = {};
+  for (const control of samplingControls(target)) out2[SAMPLING_FIELDS[control.id]] = control.default === void 0 || control.default === null ? "" : String(control.default);
+  return out2;
 }
 var samplingFromArgs = (args) => ({
   h3Steps: typeof args.steps === "number" ? String(args.steps) : "",
@@ -62377,7 +62436,7 @@ function FshMediaItem({ wb, target, control, path, index, items, variant: varian
 function FshPathRow({ wb, target, control, disabled }) {
   const [typed, setTyped] = useState("");
   const label2 = fsmLabel(target, control);
-  const add = () => {
+  const add2 = () => {
     const value = typed.trim();
     if (!value) return;
     void wb.placeCatalogMedia(control.id, [value]);
@@ -62396,11 +62455,11 @@ function FshPathRow({ wb, target, control, disabled }) {
       onKeyDown: (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
-          add();
+          add2();
         }
       }
     }, "i"),
-    typed.trim() ? jsx24("button", { type: "button", className: "fw-btn fw-btn-secondary fsm-use", "data-testid": "fsh-slot-path-add", onClick: add, children: "Use" }, "u") : null
+    typed.trim() ? jsx24("button", { type: "button", className: "fw-btn fw-btn-secondary fsm-use", "data-testid": "fsh-slot-path-add", onClick: add2, children: "Use" }, "u") : null
   ] });
 }
 function FshMediaSlots({ wb, target, providerLabel, ownerScope, takeOf = null }) {
@@ -62535,7 +62594,7 @@ function FshMediaSlots({ wb, target, providerLabel, ownerScope, takeOf = null })
   });
   const slotAttrs = (control, items) => ({ "data-testid": "fsh-slot", "data-slot-id": control.id, "data-count": items.length, "data-max": catalogMediaMax(control) });
   const itemProps = { wb, target, menu, setMenu, openPaths };
-  const pathRow = (control, full) => paths ? jsx24(FshPathRow, { wb, target, control, disabled: full }, "path") : null;
+  const pathRow = (control, full2) => paths ? jsx24(FshPathRow, { wb, target, control, disabled: full2 }, "path") : null;
   const frames = controls.filter((control) => (control.id === "first_frame" || control.id === "last_frame") && catalogMediaMax(control) === 1);
   const many = controls.filter((control) => catalogMediaMax(control) > 1);
   const lines = controls.filter((control) => !frames.includes(control) && !many.includes(control));
@@ -62563,7 +62622,7 @@ function FshMediaSlots({ wb, target, providerLabel, ownerScope, takeOf = null })
     ...many.map((control) => {
       const items = media(control.id);
       const max = catalogMediaMax(control);
-      const full = items.length >= max;
+      const full2 = items.length >= max;
       const label2 = fsmLabel(target, control);
       const unit3 = FSM_UNITS[control.kind] || "files";
       return jsxs19("div", { className: "fsm-group", ...slotAttrs(control, items), children: [
@@ -62574,8 +62633,8 @@ function FshMediaSlots({ wb, target, providerLabel, ownerScope, takeOf = null })
           type: "button",
           className: "fsm-addt",
           "data-testid": "fsh-slot-add",
-          disabled: full,
-          title: full ? `${label2} hold at most ${max}` : `Add ${unit3} (${CATALOG_KIND_HINTS[control.kind] || ""})`,
+          disabled: full2,
+          title: full2 ? `${label2} hold at most ${max}` : `Add ${unit3} (${CATALOG_KIND_HINTS[control.kind] || ""})`,
           "aria-label": `Add ${unit3} to ${label2}`,
           onClick: () => void wb.pickCatalogMedia(control.id),
           children: [
@@ -62583,7 +62642,7 @@ function FshMediaSlots({ wb, target, providerLabel, ownerScope, takeOf = null })
             control.kind !== "image" ? jsx24(FwIcon, { name: control.kind === "video" ? "film" : "wave" }, "k") : null
           ]
         }, "add"),
-        pathRow(control, full)
+        pathRow(control, full2)
       ] }, control.id);
     })
   ] }, "refs") : null;
@@ -62667,11 +62726,11 @@ function FshSwitch({ label: label2, testid, checked, onChange }) {
     jsx25("span", { className: "fsh-switch-t", children: label2 }, "t")
   ] });
 }
-function FshSeedRow({ input, value, always = false, min, max, invalid: invalid2 = false, onChange }) {
+function FshSeedRow({ input, value, always = false, min, max, invalid: invalid3 = false, onChange }) {
   const fixed = always || String(value ?? "").trim() !== "";
   const lockTitle = always ? "Seed fixed by this model" : fixed ? "Random seed" : "Fix seed";
   const lock = jsx25(FwButton, { icon: fixed ? "lock" : "unlock", className: "fsh-seed-lock", "data-testid": "fsh-seed-lock", "aria-pressed": fixed, "aria-label": fixed ? "Seed fixed" : "Seed random", disabled: always, title: always ? void 0 : lockTitle, onClick: () => onChange(fixed ? "" : fshRandomSeed(min, max)) });
-  return jsxs20(FieldRow, { layout: "property", className: cn7("fw-prow fsh-seed", invalid2 && "is-invalid"), "data-fixed": fixed ? "true" : "false", children: [
+  return jsxs20(FieldRow, { layout: "property", className: cn7("fw-prow fsh-seed", invalid3 && "is-invalid"), "data-fixed": fixed ? "true" : "false", children: [
     jsx25("span", { className: "fw-lbl", children: "Seed" }, "w"),
     jsxs20("div", { className: "fw-pctl", children: [
       input,
@@ -62710,7 +62769,7 @@ function FshCatalogChips({ wb, target }) {
       const text2 = String(value ?? "");
       const n = Number(text2);
       const min = Number(control.min), max = Number(control.max);
-      const invalid2 = text2.trim() !== "" && (!/^-?\d+$/.test(text2.trim()) || Number.isFinite(min) && n < min || Number.isFinite(max) && n > max);
+      const invalid3 = text2.trim() !== "" && (!/^-?\d+$/.test(text2.trim()) || Number.isFinite(min) && n < min || Number.isFinite(max) && n > max);
       const range = Number.isFinite(min) && Number.isFinite(max) ? `${min} to ${max}` : "";
       const input = jsx25("input", {
         type: "number",
@@ -62721,18 +62780,18 @@ function FshCatalogChips({ wb, target }) {
         max: Number.isFinite(max) ? max : void 0,
         step: Number(control.step) || 1,
         placeholder: catalogHasDefault(control) ? "" : "Random",
-        "aria-invalid": invalid2 ? "true" : void 0,
+        "aria-invalid": invalid3 ? "true" : void 0,
         title: range ? `${label2}: a whole number from ${range}` : void 0,
         value: text2,
         onChange: (event) => set(event.target.value)
       }, "i");
       if (id === "seed") {
-        seed = jsx25(FshSeedRow, { input, value: text2, always: catalogHasDefault(control), min, max, invalid: invalid2, onChange: set }, "seed");
+        seed = jsx25(FshSeedRow, { input, value: text2, always: catalogHasDefault(control), min, max, invalid: invalid3, onChange: set }, "seed");
         continue;
       }
       const unit3 = /\(s\)$/.test(label2) ? "s" : "";
-      const why = invalid2 && range ? jsx25("span", { className: "fsh-ctl-why", id: testid + "-why", "data-testid": testid + "-why", role: "status", children: `${min}–${max}${unit3 ? " " + unit3 : ""}` }, "w") : null;
-      rows.push(fshRow(id, shown, [input, unit3 ? jsx25("span", { className: "fw-unit", "aria-hidden": "true", children: unit3 }, "u") : null, why], { className: cn7("fw-prow", invalid2 && "is-invalid") }));
+      const why = invalid3 && range ? jsx25("span", { className: "fsh-ctl-why", id: testid + "-why", "data-testid": testid + "-why", role: "status", children: `${min}–${max}${unit3 ? " " + unit3 : ""}` }, "w") : null;
+      rows.push(fshRow(id, shown, [input, unit3 ? jsx25("span", { className: "fw-unit", "aria-hidden": "true", children: unit3 }, "u") : null, why], { className: cn7("fw-prow", invalid3 && "is-invalid") }));
     } else if (control.kind === "select") {
       const options = (Array.isArray(control.options) ? control.options : []).map((option) => ({ id: String(option), label: sizeTierText(control, option, catalogOptionText(control, option)) }));
       if (options.length === 1) {
@@ -62863,20 +62922,20 @@ function videoModeOf(target) {
 var hasSampling = (target) => Array.isArray(target && target.controls) && target.controls.some((c) => c && SAMPLING_IDS2.includes(c.id));
 function videoModes(list) {
   const targets = (list || []).filter(Boolean);
-  const out = [];
+  const out2 = [];
   for (const [id, label2] of VIDEO_MODES) {
     const own2 = targets.filter((t2) => videoModeOf(t2) === id);
     if (!own2.length) continue;
     if (id === "continue") {
       const dirs = continueDirections(own2);
-      out.push({ id, label: label2, target: dirs.length ? dirs[0].target : own2[0], targets: own2, variant: null });
+      out2.push({ id, label: label2, target: dirs.length ? dirs[0].target : own2[0], targets: own2, variant: null });
       continue;
     }
     const plain = own2.filter((t2) => !hasSampling(t2)), rich = own2.filter(hasSampling);
     const variant2 = plain.length && rich.length ? rich[0] : null;
-    out.push({ id, label: label2, target: variant2 ? plain[0] : own2[0], targets: own2, variant: variant2 });
+    out2.push({ id, label: label2, target: variant2 ? plain[0] : own2[0], targets: own2, variant: variant2 });
   }
-  return out;
+  return out2;
 }
 function continueDirections(list) {
   const targets = (list || []).filter((t2) => t2 && t2.continuation_role);
@@ -62968,27 +63027,27 @@ function chainRequestId(prefix = "ui") {
   const rnd = Math.random().toString(36).slice(2, 12).padEnd(10, "0");
   return `${prefix}-${Date.now().toString(36)}-${rnd}`.slice(0, 64);
 }
-var errorText = (out) => {
-  const e = out && out.error;
-  if (!e) return out ? "" : "No answer";
+var errorText = (out2) => {
+  const e = out2 && out2.error;
+  if (!e) return out2 ? "" : "No answer";
   return typeof e === "string" ? e : String(e.message || e.code || "Refused");
 };
 async function readVideoSteps() {
-  const out = await rest("/generation/video-steps", { method: "GET", timeoutMs: 2e4 }).catch(() => null);
-  return out && Array.isArray(out.steps) ? out.steps.filter((s) => s && s.schema === "studio.video-step/1" && typeof s.id === "string") : [];
+  const out2 = await rest("/generation/video-steps", { method: "GET", timeoutMs: 2e4 }).catch(() => null);
+  return out2 && Array.isArray(out2.steps) ? out2.steps.filter((s) => s && s.schema === "studio.video-step/1" && typeof s.id === "string") : [];
 }
 var post = (url, body2, timeoutMs = 3e4) => rest(url, { method: "POST", body: body2, timeoutMs }).catch((error) => ({ error: { message: String(error && error.message || error) } }));
 async function chainList(project) {
   const ref = projectRefForContext(project);
   if (!ref) return { chains: [] };
-  const out = await post("/projects/chain/list", { project_ref: ref });
-  return out && Array.isArray(out.chains) ? out : { chains: [], error: errorText(out) };
+  const out2 = await post("/projects/chain/list", { project_ref: ref });
+  return out2 && Array.isArray(out2.chains) ? out2 : { chains: [], error: errorText(out2) };
 }
 async function chainRead(project, chainId) {
   const ref = projectRefForContext(project);
   if (!ref || !CHAIN_ID.test(String(chainId || ""))) return null;
-  const out = await post("/projects/chain/read", { project_ref: ref, chain_id: chainId });
-  return out && out.schema === "studio.shot-chain/1" ? out : null;
+  const out2 = await post("/projects/chain/read", { project_ref: ref, chain_id: chainId });
+  return out2 && out2.schema === "studio.shot-chain/1" ? out2 : null;
 }
 async function chainApply(project, chainId, revision, ops, { reason = "", requestId = chainRequestId() } = {}) {
   const ref = projectRefForContext(project);
@@ -62996,8 +63055,8 @@ async function chainApply(project, chainId, revision, ops, { reason = "", reques
   let expected = Number(revision) || 0;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const body2 = { project_ref: ref, chain_id: chainId || null, expected_revision: expected, ops, by: "artist", request_id: requestId, ...reason ? { reason } : {} };
-    const out = await post("/projects/chain/apply", body2, 12e4);
-    const code2 = out && out.error && out.error.code;
+    const out2 = await post("/projects/chain/apply", body2, 12e4);
+    const code2 = out2 && out2.error && out2.error.code;
     if (code2 === "chain_conflict" && attempt === 0 && chainId) {
       const fresh = await chainRead(project, chainId);
       if (fresh) {
@@ -63005,8 +63064,8 @@ async function chainApply(project, chainId, revision, ops, { reason = "", reques
         continue;
       }
     }
-    if (!out || out.error) return { error: errorText(out), code: code2 || "" };
-    return out;
+    if (!out2 || out2.error) return { error: errorText(out2), code: code2 || "" };
+    return out2;
   }
   return { error: "The chain changed meanwhile" };
 }
@@ -63090,22 +63149,22 @@ function useShotChain(wb, project) {
   useEffect(() => {
     void load();
   }, [pid, manifest ? manifest.id : "", stale]);
-  const adopt = (out) => {
-    if (out && out.chain) {
-      setChain({ ...out.chain, status: out.status });
-      remember3(out.chain.chain_id);
+  const adopt = (out2) => {
+    if (out2 && out2.chain) {
+      setChain({ ...out2.chain, status: out2.status });
+      remember3(out2.chain.chain_id);
     }
   };
   const apply = async (ops2, label2) => {
     setBusy(label2 || "apply");
     try {
-      const out = await chainApply(project, chain ? chain.chain_id : null, chain ? chain.revision : 0, chain ? ops2 : [{ op: "create", label: "Shot" }, ...ops2]);
-      if (out.error) {
-        wb.note(out.error, "warn");
+      const out2 = await chainApply(project, chain ? chain.chain_id : null, chain ? chain.revision : 0, chain ? ops2 : [{ op: "create", label: "Shot" }, ...ops2]);
+      if (out2.error) {
+        wb.note(out2.error, "warn");
         return null;
       }
-      adopt(out);
-      return out;
+      adopt(out2);
+      return out2;
     } finally {
       if (live2.current) setBusy("");
     }
@@ -63187,14 +63246,14 @@ function useShotChain(wb, project) {
     pressRef.current = press2;
     setBusy("shoot");
     try {
-      const out = await chainShoot(project, current2.chain_id, current2.revision, press2);
-      if (!out || out.error || !out.studio_job_id) {
-        wb.note(errorText(out) || "The shot could not start", "warn");
+      const out2 = await chainShoot(project, current2.chain_id, current2.revision, press2);
+      if (!out2 || out2.error || !out2.studio_job_id) {
+        wb.note(errorText(out2) || "The shot could not start", "warn");
         return null;
       }
-      wb.applyPayload(out.studio_job_id, { details: { status: "queued" } }, { entry: { providerId: manifest.provider_id, targetId: manifest.id, targetLabel: manifest.label, args: { ...chain.step && chain.step.args }, rowContract: 4, expectedProjectId: pid }, prompt: String(chain.step && chain.step.args && chain.step.args.prompt || "") });
+      wb.applyPayload(out2.studio_job_id, { details: { status: "queued" } }, { entry: { providerId: manifest.provider_id, targetId: manifest.id, targetLabel: manifest.label, args: { ...chain.step && chain.step.args }, rowContract: 4, expectedProjectId: pid }, prompt: String(chain.step && chain.step.args && chain.step.args.prompt || "") });
       await load();
-      return out;
+      return out2;
     } finally {
       if (live2.current) setBusy("");
     }
@@ -63203,9 +63262,9 @@ function useShotChain(wb, project) {
   const measure = async (jobId) => {
     setBusy("measure");
     try {
-      const out = await chainMeasure(project, chain.chain_id, jobId);
-      if (!out || out.error) {
-        wb.note(errorText(out) || "The camera could not be measured", "warn");
+      const out2 = await chainMeasure(project, chain.chain_id, jobId);
+      if (!out2 || out2.error) {
+        wb.note(errorText(out2) || "The camera could not be measured", "warn");
         return;
       }
       await load();
@@ -63264,9 +63323,9 @@ async function bindKeptToMark(fresh) {
   if (!m || m.bound || !JOB_ID.test(String(fresh || "")) || m.before.has(fresh)) return null;
   $imageFrameMark.set({ ...m, bound: true });
   const context = $shootContext.get();
-  const out = await bindKeptPicture(context && context.project, m.chain_id, m.mark_id, fresh);
-  if (!out.error) $chainStale.set($chainStale.get() + 1);
-  return { image_job_id: fresh, ...out };
+  const out2 = await bindKeptPicture(context && context.project, m.chain_id, m.mark_id, fresh);
+  if (!out2.error) $chainStale.set($chainStale.get() + 1);
+  return { image_job_id: fresh, ...out2 };
 }
 function useFrameReferencePlacement(w) {
   const frameShot = useValue6($imageFrameShot);
@@ -63427,25 +63486,25 @@ import { useValue as useValue7 } from "@hermes/plugin-sdk";
 
 // desktop/film-suite/src/planning/blockout-plan.js
 async function blockoutPlan({ target, seconds: seconds2, aspect: aspect2, ask }) {
-  const out = await Promise.resolve(ask("/generation/take-length", { target_id: target && target.id, seconds: Number(seconds2) || 0, aspect: aspect2 || null })).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-  if (!out || out.error) return { refused: { reason_code: "take_length_unavailable", message: `The length of the take cannot be worked out: ${out && out.error && out.error.message || "no answer"}.` } };
-  if (out.known === false || out.reason_code) return { refused: { reason_code: out.reason_code || "take_rules_unknown", message: out.message || "The length of the take cannot be worked out." } };
-  if (!(out.width > 0 && out.height > 0 && out.frames > 0 && out.fps > 0)) {
-    return { refused: { reason_code: "take_canvas_unknown", message: out.canvas_note || "The canvas of this model is not known before the render, so the camera clip cannot be made to fit it." } };
+  const out2 = await Promise.resolve(ask("/generation/take-length", { target_id: target && target.id, seconds: Number(seconds2) || 0, aspect: aspect2 || null })).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+  if (!out2 || out2.error) return { refused: { reason_code: "take_length_unavailable", message: `The length of the take cannot be worked out: ${out2 && out2.error && out2.error.message || "no answer"}.` } };
+  if (out2.known === false || out2.reason_code) return { refused: { reason_code: out2.reason_code || "take_rules_unknown", message: out2.message || "The length of the take cannot be worked out." } };
+  if (!(out2.width > 0 && out2.height > 0 && out2.frames > 0 && out2.fps > 0)) {
+    return { refused: { reason_code: "take_canvas_unknown", message: out2.canvas_note || "The canvas of this model is not known before the render, so the camera clip cannot be made to fit it." } };
   }
   return {
-    duration_seconds: out.duration_seconds,
-    aspect_ratio: out.aspect_ratio,
-    megapixels: out.megapixels,
-    fps: out.fps,
-    frames: out.frames,
-    width: out.width,
-    height: out.height,
-    seconds: out.seconds,
-    holds_shot: out.holds_shot !== false,
-    limit: out.limit || "",
-    note: out.note || "",
-    args: out.args && typeof out.args === "object" ? { ...out.args } : { duration_seconds: out.duration_seconds }
+    duration_seconds: out2.duration_seconds,
+    aspect_ratio: out2.aspect_ratio,
+    megapixels: out2.megapixels,
+    fps: out2.fps,
+    frames: out2.frames,
+    width: out2.width,
+    height: out2.height,
+    seconds: out2.seconds,
+    holds_shot: out2.holds_shot !== false,
+    limit: out2.limit || "",
+    note: out2.note || "",
+    args: out2.args && typeof out2.args === "object" ? { ...out2.args } : { duration_seconds: out2.duration_seconds }
   };
 }
 var BLOCKOUT_CAMERA = "follows the camera path and timing of <Video 1>, the camera-movement reference";
@@ -63972,10 +64031,10 @@ import { jsx as jsx28, jsxs as jsxs23 } from "react/jsx-runtime";
 var num = (value) => value === "" || value === null || value === void 0 ? void 0 : Number(value);
 function passArgs(rows) {
   return (Array.isArray(rows) ? rows : []).filter((row2) => row2 && typeof row2 === "object").map((row2) => {
-    const out = { steps: Number(row2.steps), sampler: String(row2.sampler || ""), noise: row2.noise === true };
-    if (num(row2.s_noise) !== void 0) out.s_noise = num(row2.s_noise);
-    if (num(row2.s_noise_end) !== void 0) out.s_noise_end = num(row2.s_noise_end);
-    return out;
+    const out2 = { steps: Number(row2.steps), sampler: String(row2.sampler || ""), noise: row2.noise === true };
+    if (num(row2.s_noise) !== void 0) out2.s_noise = num(row2.s_noise);
+    if (num(row2.s_noise_end) !== void 0) out2.s_noise_end = num(row2.s_noise_end);
+    return out2;
   });
 }
 function passesBlocker(args) {
@@ -64118,8 +64177,8 @@ function useSchedulerCurve(extension, steps, scheduler, shift3) {
     setCurve(null);
     if (!extension || !Number.isInteger(steps) || steps < 1 || !scheduler || !rest) return void 0;
     let live2 = true;
-    rest(`/generation/${extension}/controls`, { method: "POST", body: { steps, scheduler, sigma_shift_video: shift3 }, timeoutMs: 3e4 }).then((out) => {
-      const s = out && out.curve && Array.isArray(out.curve.sigmas) ? out.curve.sigmas : null;
+    rest(`/generation/${extension}/controls`, { method: "POST", body: { steps, scheduler, sigma_shift_video: shift3 }, timeoutMs: 3e4 }).then((out2) => {
+      const s = out2 && out2.curve && Array.isArray(out2.curve.sigmas) ? out2.curve.sigmas : null;
       if (s) {
         curveCache.set(key, s);
         if (live2) setCurve(s);
@@ -64198,7 +64257,7 @@ function FshSigmaCurve({ control, value, extension, steps, scheduler, shift: shi
       jsx29(FwButton, {
         "data-testid": "fsh-curve-match",
         disabled: !drawn || !ghost,
-        disabledReason: !ghost ? "Match · The scheduler curve is not read yet" : !drawn ? "Match · The schedule is not drawn" : void 0,
+        disabledReason: !ghost ? "Match · scheduler curve not read" : !drawn ? "Match · The schedule is not drawn" : void 0,
         title: `Match: the ${scheduler || "scheduler"} curve for ${steps} steps`,
         onClick: () => set(ghost.slice()),
         children: "Match"
@@ -64257,14 +64316,14 @@ var cameraId = (camera) => !camera || typeof camera !== "object" ? "" : camera.m
 var isH3x = (target) => Boolean(target && (typeof target.control_extension === "string" && target.control_extension || target.id && [...h3xCache.values()].some((d) => Array.isArray(d.targets) && d.targets.includes(target.id))));
 var h3xCache = /* @__PURE__ */ new Map();
 function useH3Descriptor(extension) {
-  const [answer, setAnswer] = useState(() => extension ? h3xCache.get(extension) || null : null);
+  const [answer2, setAnswer] = useState(() => extension ? h3xCache.get(extension) || null : null);
   useEffect(() => {
     if (!extension || h3xCache.has(extension) || !rest) return void 0;
     let live2 = true;
-    rest(`/generation/${extension}/controls`, { method: "POST", body: {}, timeoutMs: 3e4 }).then((out) => {
-      if (out && Array.isArray(out.controls)) {
-        h3xCache.set(extension, out);
-        if (live2) setAnswer(out);
+    rest(`/generation/${extension}/controls`, { method: "POST", body: {}, timeoutMs: 3e4 }).then((out2) => {
+      if (out2 && Array.isArray(out2.controls)) {
+        h3xCache.set(extension, out2);
+        if (live2) setAnswer(out2);
       }
     }).catch(() => {
     });
@@ -64272,39 +64331,39 @@ function useH3Descriptor(extension) {
       live2 = false;
     };
   }, [extension]);
-  return extension ? answer : null;
+  return extension ? answer2 : null;
 }
 var H3X_KEYS = ["turbo", "turbo_strength", "recipe", "passes", "sigmas", "sigma_shift_video", "sigma_shift_audio", "engine", "loras", "attention", "sparse", "sparsity", "cache"];
 function h3xArgs(target, h3x) {
   if (!isH3x(target) || !h3x) return {};
-  const out = {};
+  const out2 = {};
   const values2 = h3x.values && typeof h3x.values === "object" ? h3x.values : {};
   for (const id of H3X_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(values2, id)) continue;
     const value = values2[id];
     if (id === "passes") {
-      if (values2.recipe === "custom") out.passes = passArgs(value);
+      if (values2.recipe === "custom") out2.passes = passArgs(value);
       continue;
     }
     if (id === "sigmas") {
-      if (Array.isArray(value) && value.length) out.sigmas = value.map(Number);
+      if (Array.isArray(value) && value.length) out2.sigmas = value.map(Number);
       continue;
     }
     if (id === "loras") {
       const list = (Array.isArray(value) ? value : []).filter((row2) => row2 && row2.file);
-      if (list.length) out.loras = list.map((row2) => ({ file: row2.file, strength: Number(row2.strength) }));
+      if (list.length) out2.loras = list.map((row2) => ({ file: row2.file, strength: Number(row2.strength) }));
       continue;
     }
     if (value === "" || value === void 0) continue;
-    out[id] = value;
+    out2[id] = value;
   }
-  if (out.turbo_strength !== void 0 && values2.turbo === false) delete out.turbo_strength;
-  if (out.sparsity !== void 0 && !["sla", "native"].includes(values2.sparse)) delete out.sparsity;
+  if (out2.turbo_strength !== void 0 && values2.turbo === false) delete out2.turbo_strength;
+  if (out2.sparsity !== void 0 && !["sla", "native"].includes(values2.sparse)) delete out2.sparsity;
   const camera = cameraArg(h3x.camera);
-  if (camera) out.camera = camera;
+  if (camera) out2.camera = camera;
   const count3 = Number(h3x.count);
-  if (Number.isInteger(count3) && count3 >= 2 && count3 <= 8) out.count = count3;
-  return out;
+  if (Number.isInteger(count3) && count3 >= 2 && count3 <= 8) out2.count = count3;
+  return out2;
 }
 var h3xBlocker = (target, args) => isH3x(target) ? passesBlocker(args) || curveBlocker(args) : "";
 function h3xFromArgs(args) {
@@ -64707,8 +64766,8 @@ function useShootSound({ target, draft, media, roots, duration, lengthArgs, cata
     if (!key || !rest) return void 0;
     let live2 = true;
     const timer = setTimeout(() => {
-      rest("/generation/sound/check", { method: "POST", body: JSON.parse(key), timeoutMs: 3e4 }).then((answer2) => {
-        if (live2) setState({ key, answer: answer2 && !answer2.error ? answer2 : { problem: answer2 && answer2.error || "The sound could not be checked", items: [] } });
+      rest("/generation/sound/check", { method: "POST", body: JSON.parse(key), timeoutMs: 3e4 }).then((answer3) => {
+        if (live2) setState({ key, answer: answer3 && !answer3.error ? answer3 : { problem: answer3 && answer3.error || "The sound could not be checked", items: [] } });
       }).catch(() => {
         if (live2) setState({ key, answer: { problem: "The sound could not be checked", items: [] } });
       });
@@ -64718,8 +64777,8 @@ function useShootSound({ target, draft, media, roots, duration, lengthArgs, cata
       clearTimeout(timer);
     };
   }, [key]);
-  const answer = key && state.key === key ? state.answer : null;
-  return { sound: sound2, setSound, check: { placed: Boolean(key), pending: Boolean(key) && !answer, answer } };
+  const answer2 = key && state.key === key ? state.answer : null;
+  return { sound: sound2, setSound, check: { placed: Boolean(key), pending: Boolean(key) && !answer2, answer: answer2 } };
 }
 
 // desktop/film-suite/src/shoot/parts/use-shoot-catalog.js
@@ -65863,9 +65922,9 @@ function requestFieldFocus(kind, job) {
 }
 function takeFieldFocus(module, seq2) {
   if (!fieldFocusRequest || fieldFocusRequest.module !== module || seq2 !== void 0 && fieldFocusRequest.seq !== seq2) return null;
-  const out = fieldFocusRequest;
+  const out2 = fieldFocusRequest;
   fieldFocusRequest = null;
-  return out;
+  return out2;
 }
 function peekFieldFocus() {
   return fieldFocusRequest;
@@ -66271,9 +66330,9 @@ function useShotHistory(wb, ownerScope) {
   const readState = async () => {
     if (!projectId || !rest) return null;
     try {
-      const out = await rest("/projects/state", { method: "POST", body: { project_ref: { project_id: projectId } }, timeoutMs: 15e3 });
-      if (out && Number.isInteger(out.revision)) readRev.current = out.revision;
-      return out && out.state && typeof out.state === "object" ? out.state : null;
+      const out2 = await rest("/projects/state", { method: "POST", body: { project_ref: { project_id: projectId } }, timeoutMs: 15e3 });
+      if (out2 && Number.isInteger(out2.revision)) readRev.current = out2.revision;
+      return out2 && out2.state && typeof out2.state === "object" ? out2.state : null;
     } catch {
       return null;
     }
@@ -66354,7 +66413,7 @@ function artistRefusal(text2) {
   if (total) return `The passes add up to ${total[1]} steps; the shot has ${total[2]}`;
   if (!/\b(?:passes|sigmas|s_noise(?:_end)?)\b/i.test(String(text2 || ""))) return String(text2 || "");
   const value = String(text2 || "").replace(/passes\[(\d+)\]\.(s_noise_end|s_noise|noise|steps|sampler)/g, (_, i2, field) => `Pass ${Number(i2) + 1}: ${{ s_noise_end: "end noise", s_noise: "noise amount", noise: "noise", steps: "steps", sampler: "sampler" }[field]}`).replace(/sigmas\[(\d+)\]/g, (_, i2) => `Step ${Number(i2) + 1}: noise level`);
-  if (/\b(?:passes|sigmas)\b|\b[a-z]+_[a-z_]+\b|\b\w+\[\d+\]|[{}]/i.test(value)) return "Check the generation settings and try again.";
+  if (/\b(?:passes|sigmas)\b|\b[a-z]+_[a-z_]+\b|\b\w+\[\d+\]|[{}]/i.test(value)) return "The generation settings are invalid.";
   return value;
 }
 function useShootSubmission(ctx) {
@@ -67195,11 +67254,11 @@ function useShootMediaSlots(ctx) {
           if (payload?.error?.code === "project_conflict") {
             const fresh = projectRef.directory ? await rest("/projects/open", {
               method: "POST",
-              body: { directory: projectRef.directory },
+              body: { directory: projectRef.directory, bind_subtitles: true },
               timeoutMs: 3e4
             }) : await rest("/projects/open-recent", {
               method: "POST",
-              body: { project_id: projectRef.project_id },
+              body: { project_id: projectRef.project_id, bind_subtitles: true },
               timeoutMs: 3e4
             });
             const freshRevision = Number(fresh?.project?.revision);
@@ -68789,7 +68848,7 @@ function useShootMusicSave(ctx) {
 import { jsx as jsx33, jsxs as jsxs28 } from "react/jsx-runtime";
 function useProjectOutput(project) {
   const id = project && project.project_id;
-  const [out, setOut] = useState(null);
+  const [out2, setOut] = useState(null);
   const [tick2, setTick] = useState(0);
   useEffect(() => {
     if (!id || !rest) {
@@ -68818,25 +68877,25 @@ function useProjectOutput(project) {
   };
   usePluginEvent("shoot.changed", again);
   usePluginEvent("project.changed", again);
-  return out;
+  return out2;
 }
-function projectOutputText(out, name2) {
-  if (!out || !out.folder) return "";
+function projectOutputText(out2, name2) {
+  if (!out2 || !out2.folder) return "";
   const norm = (p) => String(p || "").replace(/[\\/]+$/, "");
-  const root = norm(out.projectFolder), path = norm(out.folder);
+  const root = norm(out2.projectFolder), path = norm(out2.folder);
   if (root && path.length > root.length && path.slice(0, root.length).toLowerCase() === root.toLowerCase() && /[\\/]/.test(path[root.length])) {
     return "‹" + (name2 || "Project") + "›" + path.slice(root.length);
   }
   return path;
 }
-function ProjectOutputValue({ project, out, className, testid, fallback = "" }) {
-  const text2 = projectOutputText(out, project && project.name);
+function ProjectOutputValue({ project, out: out2, className, testid, fallback = "" }) {
+  const text2 = projectOutputText(out2, project && project.name);
   return jsx33("span", {
     className,
     "data-testid": testid,
-    "data-path": out ? out.folder : "",
+    "data-path": out2 ? out2.folder : "",
     "data-user-text": "1",
-    title: out ? `${out.folder} (Project settings)` : "The project’s output folder (Project settings)",
+    title: out2 ? `${out2.folder} (Project settings)` : "The project’s output folder (Project settings)",
     children: text2 || fallback
   });
 }
@@ -71060,18 +71119,18 @@ function filmstripTakeGroups(items) {
     return JSON.stringify([item.prompt, seed - batch_index, rest2]);
   };
   const keys = items.map(keyOf3);
-  const out = items.map(() => null);
+  const out2 = items.map(() => null);
   let n = 0;
   for (let i2 = 0; i2 < items.length; ) {
     let j = i2;
     while (keys[i2] && j + 1 < items.length && keys[j + 1] === keys[i2]) j += 1;
     if (keys[i2] && j > i2) {
       n += 1;
-      for (let k = i2; k <= j; k++) out[k] = { key: "take-" + n, first: k === i2, last: k === j, label: `Take · picture ${(items[k].spec.batch_index || 0) + 1} of ${items[k].spec.batch_size}` };
+      for (let k = i2; k <= j; k++) out2[k] = { key: "take-" + n, first: k === i2, last: k === j, label: `Take · picture ${(items[k].spec.batch_index || 0) + 1} of ${items[k].spec.batch_size}` };
     }
     i2 = j + 1;
   }
-  return out;
+  return out2;
 }
 var FILM_SUITE_THUMB_PX = 320;
 var FILM_SUITE_MEDIA_POLL_MS = 2e4;
@@ -71379,7 +71438,7 @@ function FilmSuiteJobRow({ job, now, onCancel, moduleLabel = JOB_MODULE_LABEL, c
           }),
           jsx34("div", { className: "fsp-job-status", children: status }),
           job.publicationDelayed ? jsx34("div", { className: "fsp-job-status", children: "Still saving into Media" }) : null,
-          job.fetchDelayed ? jsx34("div", { className: "fsp-job-status", children: "Slow to arrive; tried again on the next look" }) : null,
+          job.fetchDelayed ? jsx34("div", { className: "fsp-job-status", children: "Image delayed · Automatic fetch on next check" }) : null,
           (job.state === "failed" || job.state === "refused") && !job.resentBy && !job.interrupted ? jsx34(FailureRemedy, { job, onRemedy }) : null,
           (job.state === "failed" || job.state === "refused") && job.error ? jsx34(FailureDetails, { message: job.error, testid: "film-suite-job-details" }) : null,
           !((job.state === "failed" || job.state === "refused") && job.error) && (runName && job.resultName || namedId) ? jsx34(JobFileDetails, { name: runName ? job.resultName : null, workflowId: namedId }) : null
@@ -72193,14 +72252,14 @@ function storylineCuts(model) {
 }
 function musicFrames(music2, seconds2, fps) {
   if (!music2 || music2.empty || !Array.isArray(seconds2)) return [];
-  const out = [];
+  const out2 = [];
   for (const s of seconds2) {
     const t2 = eventSeconds(s);
     if (t2 === null) continue;
     const f2 = music2.start + t2 * fps - music2.sourceIn;
-    if (f2 >= music2.start - 1e-6 && f2 <= music2.end + 1e-6) out.push(f2);
+    if (f2 >= music2.start - 1e-6 && f2 <= music2.end + 1e-6) out2.push(f2);
   }
-  return out.sort((a, b) => a - b);
+  return out2.sort((a, b) => a - b);
 }
 function cutLanding(cutFrame, music2, downbeatSeconds, fps) {
   if (!music2 || music2.empty || !Array.isArray(downbeatSeconds) || !downbeatSeconds.length) return null;
@@ -72232,12 +72291,12 @@ function rulerTicks(viewStart, viewEnd, pxPerFrame, fps) {
   const steps = RULER_STEPS.map((s) => Math.max(1, Math.round(s * fps / 24)));
   const major = steps.find((s) => s * pxPerFrame >= 84) || steps[steps.length - 1];
   const minorStep = [...steps].reverse().find((s) => s < major && major % s === 0 && s * pxPerFrame >= 8) || 0;
-  const out = { major: [], minor: [], step: major };
-  for (let f2 = Math.max(0, Math.floor(viewStart / major) * major); f2 <= viewEnd; f2 += major) out.major.push(f2);
+  const out2 = { major: [], minor: [], step: major };
+  for (let f2 = Math.max(0, Math.floor(viewStart / major) * major); f2 <= viewEnd; f2 += major) out2.major.push(f2);
   if (minorStep) {
-    for (let f2 = Math.max(0, Math.floor(viewStart / minorStep) * minorStep); f2 <= viewEnd; f2 += minorStep) if (f2 % major) out.minor.push(f2);
+    for (let f2 = Math.max(0, Math.floor(viewStart / minorStep) * minorStep); f2 <= viewEnd; f2 += minorStep) if (f2 % major) out2.minor.push(f2);
   }
-  return out;
+  return out2;
 }
 function describeChange2(beforeModel, afterModel) {
   const index = (model) => {
@@ -72302,8 +72361,8 @@ function decimal(value) {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   const m = NUMBER_RE.exec(String(value));
   if (!m) return null;
-  const [, sign2, whole2, fraction2 = "", exponent = "0"] = m;
-  let p = big2(whole2 + fraction2) * (sign2 ? -1n : 1n), q = 10n ** big2(fraction2.length);
+  const [, sign2, whole3, fraction2 = "", exponent = "0"] = m;
+  let p = big2(whole3 + fraction2) * (sign2 ? -1n : 1n), q = 10n ** big2(fraction2.length);
   const shift3 = Number(exponent);
   if (shift3 >= 0) p *= 10n ** big2(shift3);
   else q *= 10n ** big2(-shift3);
@@ -72364,9 +72423,9 @@ function addOps(model, sources, place2) {
 async function registerFootage(sources, register) {
   const files2 = sources.filter((s) => s.kind === "media" && !s.ref && s.path);
   if (!files2.length) return { sources, refused: [] };
-  const answer = await register(files2.map((s) => s.path));
-  const failed2 = new Map((answer && Array.isArray(answer.errors) ? answer.errors : []).map((e) => [e.index, e]));
-  const got = answer && Array.isArray(answer.footage) ? answer.footage : [];
+  const answer2 = await register(files2.map((s) => s.path));
+  const failed2 = new Map((answer2 && Array.isArray(answer2.errors) ? answer2.errors : []).map((e) => [e.index, e]));
+  const got = answer2 && Array.isArray(answer2.footage) ? answer2.footage : [];
   let next = 0;
   const done = /* @__PURE__ */ new Map(), refused = [];
   files2.forEach((s, i2) => {
@@ -72524,7 +72583,7 @@ function soundPeaks(source) {
   if (peaksCache.has(key)) return peaksCache.get(key);
   const folders = $shootMediaFolders.get();
   const body2 = source.studio_job_id ? { owner_scope: source.owner_scope, studio_job_id: source.studio_job_id, buckets: SOUND_BUCKETS } : { path: source.path, ...requestContext(folders && Array.isArray(folders.roots) ? folders.roots : []), buckets: SOUND_BUCKETS };
-  const asking = Promise.resolve().then(() => rest("/media/peaks", { method: "POST", body: body2, timeoutMs: 6e4 })).then((out) => out && !out.error && Array.isArray(out.peaks) ? out.peaks : null).catch(() => null);
+  const asking = Promise.resolve().then(() => rest("/media/peaks", { method: "POST", body: body2, timeoutMs: 6e4 })).then((out2) => out2 && !out2.error && Array.isArray(out2.peaks) ? out2.peaks : null).catch(() => null);
   peaksCache.set(key, asking);
   if (peaksCache.size > 600) peaksCache.delete(peaksCache.keys().next().value);
   return asking;
@@ -72854,7 +72913,7 @@ var WORKFLOW_ROW_LABELS = [
   ["switch_at", "Switch at"],
   ["lcm_noise", "LCM start"],
   ["lcm_noise_end", "LCM end"],
-  ["second_pass_start", "Pass 2 from"]
+  ["second_pass_start", "Pass 2 at"]
 ];
 var isWorkflowSpec = (spec) => Boolean(spec && spec.schema === WORKFLOW_SPEC && spec.controls && typeof spec.controls === "object");
 var workflowModelName = (item) => item.modelLabel || (item.spec && item.spec.target_id ? modelDisplayNameKnown(item.spec.target_id) : "") || modelDisplayNameKnown(item.targetId);
@@ -73134,9 +73193,9 @@ var imageMpTargets = (spec) => spec && spec.size ? IMAGE_MP_TARGETS.filter((mp) 
 var imageRunSizeRead = (raw) => {
   const v = raw && typeof raw === "object" ? raw : {};
   const format = v.format === "custom" || typeof v.format === "string" && /^\d+:\d+$/.test(v.format) ? v.format : IMAGE_RUN_SIZE_DEFAULT.format;
-  const int3 = (n, lo, hi, d) => Number.isInteger(n) && n >= lo && n <= hi ? n : d;
+  const int4 = (n, lo, hi, d) => Number.isInteger(n) && n >= lo && n <= hi ? n : d;
   const mp = typeof v.mp === "number" && Number.isFinite(v.mp) && v.mp >= IMAGE_MP_MIN && v.mp <= IMAGE_MP_MAX ? Math.round(v.mp * 100) / 100 : IMAGE_RUN_SIZE_DEFAULT.mp;
-  return { format, width: int3(v.width, 16, 8192, 1024), height: int3(v.height, 16, 8192, 1024), batch: int3(v.batch, 1, 8, 1), mp };
+  return { format, width: int4(v.width, 16, 8192, 1024), height: int4(v.height, 16, 8192, 1024), batch: int4(v.batch, 1, 8, 1), mp };
 };
 var IMAGE_SEED_KEY = "filmSuite.image.seed";
 var IMAGE_STYLES_KEY = "filmSuite.image.styles";
@@ -73190,13 +73249,13 @@ var imageCustomFileOk = (name2) => typeof name2 === "string" && IMAGE_CUSTOM_FIL
 function imageEffectiveFiles(spec, profile, choice, live2 = null) {
   if (!spec) return null;
   const defaults2 = (spec.profiles[profile] || spec.profiles.turbo || {}).files || {};
-  const out = {};
+  const out2 = {};
   for (const [role, name2] of Object.entries(defaults2)) {
     const picked = choice && choice[role];
     const offered = picked ? (spec.files[role] || []).find((item) => item.name === picked) : null;
-    out[role] = offered ? offered.installed ? picked : name2 : picked && imageCustomFileOk(picked) ? picked : name2;
+    out2[role] = offered ? offered.installed ? picked : name2 : picked && imageCustomFileOk(picked) ? picked : name2;
   }
-  return out;
+  return out2;
 }
 var imageV1Spec = (spec) => ({ schema: IMAGE_PRESENTATION.spec_schemas.v1, profile: spec.profile, steps: spec.steps, cfg: spec.cfg, sampler: spec.sampler, scheduler: spec.scheduler, negative: spec.negative, seed: spec.seed, width: 1024, height: 1024, batch_size: 1, loras: spec.loras });
 var imageIs422 = (error) => Boolean(error && (error.statusCode === 422 || /^422\b/.test(String(error.message || error))));
@@ -73225,12 +73284,12 @@ function imagePresetValues(modelCatalog, id, builderCatalog) {
   const v = preset.values;
   const samplers = builderCatalog && builderCatalog.sampling && builderCatalog.sampling.samplers;
   const schedulers = builderCatalog && builderCatalog.sampling && builderCatalog.sampling.schedulers;
-  const out = {};
-  if (Number.isInteger(v.steps) && v.steps >= 1 && v.steps <= 100) out.steps = v.steps;
-  if (typeof v.cfg === "number" && Number.isFinite(v.cfg) && v.cfg >= 0.1 && v.cfg <= 20) out.cfg = v.cfg;
-  if (typeof v.sampler === "string" && (!Array.isArray(samplers) || samplers.includes(v.sampler))) out.sampler = v.sampler;
-  if (typeof v.scheduler === "string" && (!Array.isArray(schedulers) || schedulers.includes(v.scheduler))) out.scheduler = v.scheduler;
-  return out;
+  const out2 = {};
+  if (Number.isInteger(v.steps) && v.steps >= 1 && v.steps <= 100) out2.steps = v.steps;
+  if (typeof v.cfg === "number" && Number.isFinite(v.cfg) && v.cfg >= 0.1 && v.cfg <= 20) out2.cfg = v.cfg;
+  if (typeof v.sampler === "string" && (!Array.isArray(samplers) || samplers.includes(v.sampler))) out2.sampler = v.sampler;
+  if (typeof v.scheduler === "string" && (!Array.isArray(schedulers) || schedulers.includes(v.scheduler))) out2.scheduler = v.scheduler;
+  return out2;
 }
 function imageModelView(modelCatalog, state, profile) {
   const presetId = IMAGE_PRESET_IDS.includes(profile) ? profile : "turbo";
@@ -73306,12 +73365,12 @@ var imageGroupRows = (modelCatalog, rows) => {
   return [...local, ...rows.filter((row2) => imageProviderGroup(modelCatalog, row2.id))];
 };
 function imageGroupedOptions(modelCatalog, rows, option) {
-  const out = [];
+  const out2 = [];
   let current2 = null;
   for (const row2 of imageGroupRows(modelCatalog, rows)) {
     const group = imageProviderGroup(modelCatalog, row2.id);
     if (group && group.id !== current2) {
-      out.push(jsx40("div", {
+      out2.push(jsx40("div", {
         role: "presentation",
         className: "fim-model-group",
         "data-testid": "fim-model-group",
@@ -73324,9 +73383,9 @@ function imageGroupedOptions(modelCatalog, rows, option) {
       }, "group:" + group.id));
       current2 = group.id;
     }
-    out.push(option(row2));
+    out2.push(option(row2));
   }
-  return out;
+  return out2;
 }
 
 // desktop/film-suite/src/image/panel/model-bridge.js
@@ -73419,8 +73478,8 @@ var MODEL_DL_POLL_MS = 2e3;
 var MODEL_DL_ACTIVE = /* @__PURE__ */ new Set(["waiting", "running"]);
 var modelDlUnit = (bytes) => bytes >= 1e9 ? [1e9, "GB", 1] : bytes >= 1e6 ? [1e6, "MB", 0] : [1e3, "KB", 0];
 var modelDlNumber = (bytes, total) => {
-  const [div, , digits] = modelDlUnit(Number(total) || 0);
-  return (Math.max(0, Number(bytes) || 0) / div).toFixed(digits);
+  const [div2, , digits] = modelDlUnit(Number(total) || 0);
+  return (Math.max(0, Number(bytes) || 0) / div2).toFixed(digits);
 };
 var modelDlGb = (bytes) => `${modelDlNumber(bytes, bytes)} ${modelDlUnit(Number(bytes) || 0)[1]}`;
 var modelDlOf = (done, total) => `${modelDlNumber(done, total)} of ${modelDlGb(total)}`;
@@ -73443,23 +73502,23 @@ function useModelDownloads(onArrived) {
   const doneRef = useRef(null);
   const arrivedRef = useRef(onArrived);
   arrivedRef.current = onArrived;
-  const take = useCallback((answer, withPlan) => {
-    if (!answer || typeof answer !== "object") return false;
-    const next = answer.tasks && typeof answer.tasks === "object" ? answer.tasks : {};
+  const take = useCallback((answer2, withPlan) => {
+    if (!answer2 || typeof answer2 !== "object") return false;
+    const next = answer2.tasks && typeof answer2.tasks === "object" ? answer2.tasks : {};
     const done = Object.keys(next).filter((key) => next[key].state === "done");
     const fresh = doneRef.current && done.some((key) => !doneRef.current.has(key));
     doneRef.current = new Set(done);
     setTasks(next);
-    if (withPlan) setPlan(answer);
-    else setPlan((current2) => current2 ? { ...current2, engine: answer.engine || current2.engine } : current2);
+    if (withPlan) setPlan(answer2);
+    else setPlan((current2) => current2 ? { ...current2, engine: answer2.engine || current2.engine } : current2);
     if (fresh && arrivedRef.current) arrivedRef.current();
     return fresh;
   }, []);
   const read2 = useCallback(async (withPlan) => {
     try {
-      const answer = await rest(`/models/download${withPlan ? "?plan=1" : ""}`, { method: "GET", timeoutMs: 45e3 });
+      const answer2 = await rest(`/models/download${withPlan ? "?plan=1" : ""}`, { method: "GET", timeoutMs: 45e3 });
       setIssue2("");
-      if (take(answer, withPlan) && !withPlan) await read2(true);
+      if (take(answer2, withPlan) && !withPlan) await read2(true);
     } catch (error) {
       setIssue2(modelDlFailure(error));
     }
@@ -73479,9 +73538,9 @@ function useModelDownloads(onArrived) {
   const send = useCallback(async (path, body2) => {
     setBusy(true);
     try {
-      const answer = await rest(path, { method: "POST", body: body2, timeoutMs: 6e4 });
+      const answer2 = await rest(path, { method: "POST", body: body2, timeoutMs: 6e4 });
       setIssue2("");
-      take(answer, false);
+      take(answer2, false);
     } catch (error) {
       setIssue2(modelDlFailure(error));
     } finally {
@@ -73830,16 +73889,16 @@ var fimSpecDiff = (spec, current2) => {
     if (spec.target_id !== current2.target_id) return [spec.target_id];
     return Object.entries(spec.controls).filter(([id, value]) => current2.controls?.[id] !== value).map(([id, value]) => `${id.replace(/_/g, " ")} ${value}`);
   }
-  const out = [];
-  if (spec.profile !== current2.profile) out.push(spec.profile === "raw" ? "Raw" : "Turbo");
-  if (spec.steps !== current2.steps) out.push(`${spec.steps} steps`);
-  if (spec.cfg !== current2.cfg) out.push(`cfg ${fimNumberText(spec.cfg)}`);
-  if (spec.sampler !== current2.sampler || spec.scheduler !== current2.scheduler) out.push(`${spec.sampler} / ${spec.scheduler}`);
-  if (spec.seed !== current2.seed) out.push(`seed ${spec.seed}`);
+  const out2 = [];
+  if (spec.profile !== current2.profile) out2.push(spec.profile === "raw" ? "Raw" : "Turbo");
+  if (spec.steps !== current2.steps) out2.push(`${spec.steps} steps`);
+  if (spec.cfg !== current2.cfg) out2.push(`cfg ${fimNumberText(spec.cfg)}`);
+  if (spec.sampler !== current2.sampler || spec.scheduler !== current2.scheduler) out2.push(`${spec.sampler} / ${spec.scheduler}`);
+  if (spec.seed !== current2.seed) out2.push(`seed ${spec.seed}`);
   const loraKey = (list) => (Array.isArray(list) ? list : []).map((item) => `${item.file}@${item.strength}`).sort().join("|");
-  if (loraKey(spec.loras) !== loraKey(current2.loras)) out.push((spec.loras || []).length ? spec.loras.map((item) => `${loraShortName(item.file)} ${fimNumberText(item.strength)}`).join(", ") : "no LoRA");
-  if (spec.profile === "raw" && String(spec.negative || "") !== String(current2.negative || "")) out.push("other negative");
-  return out;
+  if (loraKey(spec.loras) !== loraKey(current2.loras)) out2.push((spec.loras || []).length ? spec.loras.map((item) => `${loraShortName(item.file)} ${fimNumberText(item.strength)}`).join(", ") : "no LoRA");
+  if (spec.profile === "raw" && String(spec.negative || "") !== String(current2.negative || "")) out2.push("other negative");
+  return out2;
 };
 var fimSpecLine = (spec) => spec?.controls ? `${spec.target_id} · ${spec.width} × ${spec.height}` : spec ? [spec.profile === "raw" ? "Raw" : "Turbo", `${spec.steps} steps`, `cfg ${fimNumberText(spec.cfg)}`, `seed ${spec.seed}`].join(" · ") : "settings not recorded";
 function FimKeepToggle({ keptAs, disabled, busy: busy2, onKeep, onUnkeep = null, small = false, testid = "fim-keep", what = "picture" }) {
@@ -74575,47 +74634,47 @@ var glslMat3 = (m) => `mat3(${[0, 1, 2].flatMap((c) => [0, 1, 2].map((r) => m[r]
 function logLuminance(rgba, w, h, wb = null) {
   const dec2 = new Float64Array(256);
   for (let i2 = 0; i2 < 256; i2++) dec2[i2] = Math.fround(srgbToLinear(i2 / 255));
-  const out = new Float32Array(w * h);
+  const out2 = new Float32Array(w * h);
   if (!wb) {
     const ly = [0, 1, 2].map((j) => LUMA_2020[0] * SRGB_TO_2020[0][j] + LUMA_2020[1] * SRGB_TO_2020[1][j] + LUMA_2020[2] * SRGB_TO_2020[2][j]);
-    for (let i2 = 0, j = 0; i2 < out.length; i2++, j += 4) {
+    for (let i2 = 0, j = 0; i2 < out2.length; i2++, j += 4) {
       const y = ly[0] * dec2[rgba[j]] + ly[1] * dec2[rgba[j + 1]] + ly[2] * dec2[rgba[j + 2]];
-      out[i2] = Math.log2(Math.max(y, 1e-7) / GREY);
+      out2[i2] = Math.log2(Math.max(y, 1e-7) / GREY);
     }
-    return out;
+    return out2;
   }
   const lin = linearRec2020(rgba, w, h, wb);
-  for (let i2 = 0, j = 0; i2 < out.length; i2++, j += 3) {
+  for (let i2 = 0, j = 0; i2 < out2.length; i2++, j += 3) {
     const y = LUMA_2020[0] * lin[j] + LUMA_2020[1] * lin[j + 1] + LUMA_2020[2] * lin[j + 2];
-    out[i2] = Math.log2(Math.max(y, 1e-7) / GREY);
+    out2[i2] = Math.log2(Math.max(y, 1e-7) / GREY);
   }
-  return out;
+  return out2;
 }
 function logLuminanceLinear(lin, w, h) {
-  const out = new Float32Array(w * h);
-  for (let i2 = 0, j = 0; i2 < out.length; i2++, j += 3) out[i2] = Math.log2(Math.max(LUMA_2020[0] * lin[j] + LUMA_2020[1] * lin[j + 1] + LUMA_2020[2] * lin[j + 2], 1e-7) / GREY);
-  return out;
+  const out2 = new Float32Array(w * h);
+  for (let i2 = 0, j = 0; i2 < out2.length; i2++, j += 3) out2[i2] = Math.log2(Math.max(LUMA_2020[0] * lin[j] + LUMA_2020[1] * lin[j + 1] + LUMA_2020[2] * lin[j + 2], 1e-7) / GREY);
+  return out2;
 }
 function linearRec2020(rgba, w, h, wb = null) {
   const dec2 = new Float64Array(256);
   for (let i2 = 0; i2 < 256; i2++) dec2[i2] = Math.fround(srgbToLinear(i2 / 255));
-  const out = new Float32Array(w * h * 3), f2 = Math.fround;
+  const out2 = new Float32Array(w * h * 3), f2 = Math.fround;
   const [[a0, a1, a2], [b0, b1, b2], [c0, c1, c2]] = SRGB_TO_2020;
   const [[p0, p1, p2], [q0, q1, q2], [r0, r1, r22]] = wb || [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   for (let i2 = 0, j = 0; j < w * h * 4; i2 += 3, j += 4) {
     const s0 = dec2[rgba[j]], s1 = dec2[rgba[j + 1]], s2 = dec2[rgba[j + 2]];
     const x = f2(a0 * s0 + a1 * s1 + a2 * s2), y = f2(b0 * s0 + b1 * s1 + b2 * s2), z = f2(c0 * s0 + c1 * s1 + c2 * s2);
     if (wb) {
-      out[i2] = Math.max(f2(p0 * x + p1 * y + p2 * z), 0);
-      out[i2 + 1] = Math.max(f2(q0 * x + q1 * y + q2 * z), 0);
-      out[i2 + 2] = Math.max(f2(r0 * x + r1 * y + r22 * z), 0);
+      out2[i2] = Math.max(f2(p0 * x + p1 * y + p2 * z), 0);
+      out2[i2 + 1] = Math.max(f2(q0 * x + q1 * y + q2 * z), 0);
+      out2[i2 + 2] = Math.max(f2(r0 * x + r1 * y + r22 * z), 0);
     } else {
-      out[i2] = x;
-      out[i2 + 1] = y;
-      out[i2 + 2] = z;
+      out2[i2] = x;
+      out2[i2 + 1] = y;
+      out2[i2 + 2] = z;
     }
   }
-  return out;
+  return out2;
 }
 
 // desktop/film-suite/src/image/develop/groups/color.js
@@ -74757,13 +74816,13 @@ function curvePointsRead(raw) {
   if (!Array.isArray(raw)) return [];
   const pts = raw.filter((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)).map(([x, y]) => [q4(Math.min(1, Math.max(0, x))), q4(Math.min(1, Math.max(0, y)))]);
   pts.sort((a, b) => a[0] - b[0]);
-  const out = [];
+  const out2 = [];
   for (const p of pts) {
-    if (out.length && p[0] - out[out.length - 1][0] < CURVE_POINT_GAP) out[out.length - 1] = p;
-    else out.push(p);
+    if (out2.length && p[0] - out2[out2.length - 1][0] < CURVE_POINT_GAP) out2[out2.length - 1] = p;
+    else out2.push(p);
   }
-  if (out.length < 2 || out.length > CURVE_POINTS_MAX || curvePointsIdentity(out)) return [];
-  return out;
+  if (out2.length < 2 || out2.length > CURVE_POINTS_MAX || curvePointsIdentity(out2)) return [];
+  return out2;
 }
 var curvePointsIdentity = (pts) => !pts || pts.length === 0 || pts.every(([x, y]) => Math.abs(x - y) < 1e-9);
 var curvePointsSame = (a, b) => curvePointsIdentity(a) && curvePointsIdentity(b) || JSON.stringify(a) === JSON.stringify(b);
@@ -74837,9 +74896,9 @@ function curveTable(curve) {
   if (!parametric && !master && !chans.some(Boolean)) return null;
   let base2 = curveBase(curve);
   if (master) base2 = compose(pointLut(curve.master), base2);
-  const out = new Float32Array(3 * CURVE_N), per = [curve.red, curve.green, curve.blue];
-  for (let k = 0; k < 3; k++) out.set(chans[k] ? compose(pointLut(per[k]), base2) : base2, k * CURVE_N);
-  return out;
+  const out2 = new Float32Array(3 * CURVE_N), per = [curve.red, curve.green, curve.blue];
+  for (let k = 0; k < 3; k++) out2.set(chans[k] ? compose(pointLut(per[k]), base2) : base2, k * CURVE_N);
+  return out2;
 }
 var curveKey = (curve) => JSON.stringify([curve.highlights, curve.lights, curve.darks, curve.shadows, curve.splitShadows, curve.splitMid, curve.splitHighlights, curve.master, curve.red, curve.green, curve.blue]);
 var curveUniforms = (curve) => ({ uRefine: Math.min(1, Math.max(0, curve.refineSaturation / 100)) });
@@ -75331,7 +75390,7 @@ async function trim() {
     return [];
   });
 }
-function segSample(sha2, w, h, out) {
+function segSample(sha2, w, h, out2) {
   const p = sha2 ? planes.get(sha2) : null;
   if (!p) return false;
   const { a, w: sw, h: sh } = p, kx = sw / w, ky = sh / h, inv = 1 / 255;
@@ -75341,7 +75400,7 @@ function segSample(sha2, w, h, out) {
     for (let x = 0; x < w; x++, i2++) {
       const fx = Math.min(Math.max((x + 0.5) * kx - 0.5, 0), sw - 1), x0 = Math.floor(fx), x1 = Math.min(x0 + 1, sw - 1), tx2 = fx - x0;
       const top2 = a[r0 + x0] + (a[r0 + x1] - a[r0 + x0]) * tx2, bot = a[r1 + x0] + (a[r1 + x1] - a[r1 + x0]) * tx2;
-      out[i2] = (top2 + (bot - top2) * ty) * inv;
+      out2[i2] = (top2 + (bot - top2) * ty) * inv;
     }
   }
   return true;
@@ -75406,18 +75465,18 @@ function maskOkLab(work2) {
 }
 function maskDabs(stroke, w, h) {
   const L = Math.max(w, h), r = Math.max(stroke.size / 400 * L, 0.5), step2 = Math.max(r / 4, 0.5);
-  const pts = stroke.points.map((p) => [p[0] * w, p[1] * h]), out = [pts[0][0], pts[0][1]];
+  const pts = stroke.points.map((p) => [p[0] * w, p[1] * h]), out2 = [pts[0][0], pts[0][1]];
   let carry = 0;
-  for (let i2 = 1; i2 < pts.length && out.length < DABS_MAX * 2; i2++) {
+  for (let i2 = 1; i2 < pts.length && out2.length < DABS_MAX * 2; i2++) {
     const [x0, y0] = pts[i2 - 1], [x1, y1] = pts[i2], len = Math.hypot(x1 - x0, y1 - y0);
     let t2 = step2 - carry;
-    while (t2 <= len && out.length < DABS_MAX * 2) {
-      out.push(x0 + (x1 - x0) * t2 / len, y0 + (y1 - y0) * t2 / len);
+    while (t2 <= len && out2.length < DABS_MAX * 2) {
+      out2.push(x0 + (x1 - x0) * t2 / len, y0 + (y1 - y0) * t2 / len);
       t2 += step2;
     }
     carry = len - (t2 - step2);
   }
-  return { r, hard: r * (1 - stroke.feather / 100), dabs: new Float32Array(out) };
+  return { r, hard: r * (1 - stroke.feather / 100), dabs: new Float32Array(out2) };
 }
 var G = null;
 function gpu() {
@@ -75486,14 +75545,14 @@ var sizeTarget = (g, T, w, h) => {
 var readPlane = (g, w, h) => {
   const gl = g.gl, red = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_FORMAT) === gl.RED && gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE) === gl.FLOAT;
   if (red) {
-    const out2 = new Float32Array(w * h);
-    gl.readPixels(0, 0, w, h, gl.RED, gl.FLOAT, out2);
-    return out2;
+    const out3 = new Float32Array(w * h);
+    gl.readPixels(0, 0, w, h, gl.RED, gl.FLOAT, out3);
+    return out3;
   }
-  const raw = new Float32Array(w * h * 4), out = new Float32Array(w * h);
+  const raw = new Float32Array(w * h * 4), out2 = new Float32Array(w * h);
   gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, raw);
-  for (let i2 = 0; i2 < out.length; i2++) out[i2] = raw[i2 * 4];
-  return out;
+  for (let i2 = 0; i2 < out2.length; i2++) out2[i2] = raw[i2 * 4];
+  return out2;
 };
 var clear = (gl) => {
   gl.disable(gl.BLEND);
@@ -75683,7 +75742,7 @@ function maskSampleValue(kind, src, s) {
   }
   return lo <= hi ? [lo, hi] : null;
 }
-function maskKindPlane(k, w, h, out, src) {
+function maskKindPlane(k, w, h, out2, src) {
   const s = src || lastSource;
   if (src) lastSource = src;
   let a = null;
@@ -75693,9 +75752,9 @@ function maskKindPlane(k, w, h, out, src) {
     const f2 = k.smooth / 100 * 0.5, b = [k.range[0], k.range[1], k.range[0] > 0 ? f2 : 0, k.range[1] < 1 ? f2 : 0];
     a = k.kind === "depth" ? depthNow ? maskRangePlane(2, { ...s || {}, depth: depthNow }, w, h, { band: b }) : null : s ? maskRangePlane(0, s, w, h, { band: b }) : null;
   }
-  if (a) out.set(a);
-  else out.fill(0);
-  return out;
+  if (a) out2.set(a);
+  else out2.fill(0);
+  return out2;
 }
 function maskPinOf(m, plane, pw, ph) {
   const k = m.components[0];
@@ -75838,29 +75897,29 @@ function maskAiRequest(k, w, h) {
   return { mode: "points", points: k.points.map((p) => ({ x: Math.min(w - 1, Math.max(0, Math.floor(p.x * w))), y: Math.min(h - 1, Math.max(0, Math.floor(p.y * h))), label: p.label })) };
 }
 var masksSegs = (masks) => [...new Set((masks || []).flatMap((m) => m.components.map((k) => k.seg).filter(Boolean)))];
-function componentPlane(k, w, h, out, src) {
+function componentPlane(k, w, h, out2, src) {
   const L = Math.max(w, h);
-  if (MASK_GPU_KINDS.includes(k.kind)) maskKindPlane(k, w, h, out, src);
+  if (MASK_GPU_KINDS.includes(k.kind)) maskKindPlane(k, w, h, out2, src);
   else if (MASK_AI.includes(k.kind)) {
-    if (!segSample(k.seg, w, h, out)) {
-      out.fill(0);
-      return out;
+    if (!segSample(k.seg, w, h, out2)) {
+      out2.fill(0);
+      return out2;
     }
-    if (k.kind === "background") for (let i2 = 0; i2 < out.length; i2++) out[i2] = 1 - out[i2];
-    if (k.grow) out.set(growPlane(out, w, h, k.grow / 100 * 0.03 * L));
+    if (k.kind === "background") for (let i2 = 0; i2 < out2.length; i2++) out2[i2] = 1 - out2[i2];
+    if (k.grow) out2.set(growPlane(out2, w, h, k.grow / 100 * 0.03 * L));
     if (k.edge < 0) {
       const gain2 = 1 - 7 * k.edge / 100;
-      for (let i2 = 0; i2 < out.length; i2++) {
-        const a = Math.min(Math.max(out[i2], 1 / 512), 1 - 1 / 512), l = Math.log(a / (1 - a));
-        out[i2] = 1 / (1 + Math.exp(-l * gain2));
+      for (let i2 = 0; i2 < out2.length; i2++) {
+        const a = Math.min(Math.max(out2[i2], 1 / 512), 1 - 1 / 512), l = Math.log(a / (1 - a));
+        out2[i2] = 1 / (1 + Math.exp(-l * gain2));
       }
-    } else if (k.edge > 0) out.set(gaussian(out, w, h, k.edge / 100 * 0.02 * L));
+    } else if (k.edge > 0) out2.set(gaussian(out2, w, h, k.edge / 100 * 0.02 * L));
   } else if (k.kind === "linear") {
     const ax = k.a[0] * w / L, ay = k.a[1] * h / L, dx = k.b[0] * w / L - ax, dy = k.b[1] * h / L - ay;
     const len2 = Math.max(dx * dx + dy * dy, 1e-12);
     for (let y = 0, i2 = 0; y < h; y++) {
       const py2 = (y + 0.5) / L - ay;
-      for (let x = 0; x < w; x++, i2++) out[i2] = 1 - smoothstep(0, 1, (((x + 0.5) / L - ax) * dx + py2 * dy) / len2);
+      for (let x = 0; x < w; x++, i2++) out2[i2] = 1 - smoothstep(0, 1, (((x + 0.5) / L - ax) * dx + py2 * dy) / len2);
     }
   } else {
     const cx = k.c[0] * w / L, cy = k.c[1] * h / L, rad = -k.angle * Math.PI / 180, s = Math.sin(rad), co = Math.cos(rad);
@@ -75869,12 +75928,12 @@ function componentPlane(k, w, h, out, src) {
       const dy = (y + 0.5) / L - cy;
       for (let x = 0; x < w; x++, i2++) {
         const dx = (x + 0.5) / L - cx, u = (dx * co - dy * s) / rx, v = (dx * s + dy * co) / ry;
-        out[i2] = 1 - smoothstep(e0, 1, Math.sqrt(u * u + v * v));
+        out2[i2] = 1 - smoothstep(e0, 1, Math.sqrt(u * u + v * v));
       }
     }
   }
-  if (k.invert) for (let i2 = 0; i2 < out.length; i2++) out[i2] = 1 - out[i2];
-  return out;
+  if (k.invert) for (let i2 = 0; i2 < out2.length; i2++) out2[i2] = 1 - out2[i2];
+  return out2;
 }
 function maskPlane(m, w, h, logL = null, src = null) {
   const alpha = new Float32Array(w * h), c = new Float32Array(w * h);
@@ -75987,9 +76046,9 @@ function featherBytes(m, w, h, px2) {
     pass(a, t2, w, h, 1, w);
     pass(t2, a, h, w, w, 1);
   }
-  const out = new Uint8Array(m.length);
-  for (let i2 = 0; i2 < out.length; i2++) out[i2] = Math.round(Math.min(255, Math.max(0, a[i2])));
-  return out;
+  const out2 = new Uint8Array(m.length);
+  for (let i2 = 0; i2 < out2.length; i2++) out2[i2] = Math.round(Math.min(255, Math.max(0, a[i2])));
+  return out2;
 }
 var whole = (v, r, d) => typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(r.max, Math.max(r.min, v))) : d;
 function cutoutRead(raw, id) {
@@ -76039,19 +76098,19 @@ function cutoutThumb(l, w, h, px2 = 48) {
   src.width = w;
   src.height = h;
   src.getContext("2d").putImageData(new ImageData(rgba, w, h), 0, 0);
-  const k = px2 / Math.max(w, h), out = document.createElement("canvas");
-  out.width = Math.max(1, Math.round(w * k));
-  out.height = Math.max(1, Math.round(h * k));
-  const g = out.getContext("2d");
+  const k = px2 / Math.max(w, h), out2 = document.createElement("canvas");
+  out2.width = Math.max(1, Math.round(w * k));
+  out2.height = Math.max(1, Math.round(h * k));
+  const g = out2.getContext("2d");
   g.imageSmoothingQuality = "high";
-  g.drawImage(src, 0, 0, out.width, out.height);
-  const url = out.toDataURL("image/png");
+  g.drawImage(src, 0, 0, out2.width, out2.height);
+  const url = out2.toDataURL("image/png");
   THUMBS.set(key, url);
   while (THUMBS.size > 12) THUMBS.delete(THUMBS.keys().next().value);
   return url;
 }
-function cutoutApply(out, m) {
-  for (let i2 = 0, j = 3; i2 < m.length; i2++, j += 4) if (m[i2] !== 255) out[j] = Math.round(out[j] * m[i2] / 255);
+function cutoutApply(out2, m) {
+  for (let i2 = 0, j = 3; i2 < m.length; i2++, j += 4) if (m[i2] !== 255) out2[j] = Math.round(out2[j] * m[i2] / 255);
 }
 
 // desktop/film-suite/src/image/develop/layers.js
@@ -76074,35 +76133,35 @@ function layerRead(raw) {
   const id = Number.isInteger(raw.id) && raw.id >= 1 && raw.id < 2 ** 31 ? raw.id : null;
   if (!id) return null;
   const variant2 = Number.isInteger(raw.variant) && raw.variant >= 0 && raw.variant < variants ? raw.variant : 0;
-  const out = { id, edit: raw.edit, op, variants, variant: variant2, on: raw.on !== false, prompt: clean(raw.prompt, 400) };
+  const out2 = { id, edit: raw.edit, op, variants, variant: variant2, on: raw.on !== false, prompt: clean(raw.prompt, 400) };
   const target = clean(raw.target, 200);
-  if (target) out.target = target;
+  if (target) out2.target = target;
   const area2 = clean(raw.area, 60);
-  if (area2) out.area = area2;
-  if (typeof raw.model === "string" && FAMILY.test(raw.model)) out.model = raw.model;
-  if (typeof raw.src === "string" && /^[0-9a-f]{8}$/.test(raw.src)) out.src = raw.src;
-  if (Number.isInteger(raw.seed) && raw.seed >= 0 && raw.seed <= Number.MAX_SAFE_INTEGER) out.seed = raw.seed;
-  if (typeof raw.sel === "string" && /^[0-9a-f]{64}$/.test(raw.sel)) out.sel = raw.sel;
-  if (Number.isInteger(raw.strength) && raw.strength >= 0 && raw.strength < 100) out.strength = raw.strength;
+  if (area2) out2.area = area2;
+  if (typeof raw.model === "string" && FAMILY.test(raw.model)) out2.model = raw.model;
+  if (typeof raw.src === "string" && /^[0-9a-f]{8}$/.test(raw.src)) out2.src = raw.src;
+  if (Number.isInteger(raw.seed) && raw.seed >= 0 && raw.seed <= Number.MAX_SAFE_INTEGER) out2.seed = raw.seed;
+  if (typeof raw.sel === "string" && /^[0-9a-f]{64}$/.test(raw.sel)) out2.sel = raw.sel;
+  if (Number.isInteger(raw.strength) && raw.strength >= 0 && raw.strength < 100) out2.strength = raw.strength;
   if (raw.sky && typeof raw.sky === "object" && !Array.isArray(raw.sky)) {
     const sky = {};
     for (const [k, lo, hi] of SKY_KEYS) if (Number.isInteger(raw.sky[k]) && raw.sky[k] >= lo && raw.sky[k] <= hi) sky[k] = raw.sky[k];
     if (raw.sky.lighting_mode === "multiply" || raw.sky.lighting_mode === "screen") sky.lighting_mode = raw.sky.lighting_mode;
-    out.sky = sky;
+    out2.sky = sky;
   }
-  return out;
+  return out2;
 }
 function layersRead(raw) {
   if (!Array.isArray(raw)) return [];
-  const seen = /* @__PURE__ */ new Set(), out = [];
+  const seen = /* @__PURE__ */ new Set(), out2 = [];
   for (const item of raw) {
     const l = layerRead(item);
     if (!l || seen.has(l.id)) continue;
     seen.add(l.id);
-    out.push(l);
-    if (out.length === LAYER_MAX) break;
+    out2.push(l);
+    if (out2.length === LAYER_MAX) break;
   }
-  return out;
+  return out2;
 }
 function layerRegenSky(l, masks) {
   if (!l || l.op !== "restyle") return null;
@@ -76117,41 +76176,41 @@ var drawsNow = (l, patches, w, h) => l.on && (l.op === LAYER_CUTOUT ? Boolean(cu
 function layersComposite(original, w, h, layers, patches) {
   const shown = layers.filter((l) => drawsNow(l, patches, w, h));
   if (!shown.length) return original;
-  const out = new Uint8ClampedArray(original);
+  const out2 = new Uint8ClampedArray(original);
   let opaque = true;
   for (const l of shown) {
     if (l.op === LAYER_CUTOUT) {
-      cutoutApply(out, cutoutAlpha(l, w, h));
+      cutoutApply(out2, cutoutAlpha(l, w, h));
       opaque = false;
       continue;
     }
     const p = patches.get(layerKey(l));
     if (!p || p.length !== w * h * 4) continue;
-    for (let i2 = 0; i2 < out.length; i2 += 4) {
+    for (let i2 = 0; i2 < out2.length; i2 += 4) {
       const a = p[i2 + 3];
       if (!a) continue;
       if (a === 255) {
-        out[i2] = p[i2];
-        out[i2 + 1] = p[i2 + 1];
-        out[i2 + 2] = p[i2 + 2];
-        out[i2 + 3] = 255;
+        out2[i2] = p[i2];
+        out2[i2 + 1] = p[i2 + 1];
+        out2[i2 + 2] = p[i2 + 2];
+        out2[i2 + 3] = 255;
         continue;
       }
       const k = a / 255, j = 1 - k;
-      if (opaque || out[i2 + 3] === 255) {
-        out[i2] = Math.round(p[i2] * k + out[i2] * j);
-        out[i2 + 1] = Math.round(p[i2 + 1] * k + out[i2 + 1] * j);
-        out[i2 + 2] = Math.round(p[i2 + 2] * k + out[i2 + 2] * j);
+      if (opaque || out2[i2 + 3] === 255) {
+        out2[i2] = Math.round(p[i2] * k + out2[i2] * j);
+        out2[i2 + 1] = Math.round(p[i2 + 1] * k + out2[i2 + 1] * j);
+        out2[i2 + 2] = Math.round(p[i2 + 2] * k + out2[i2 + 2] * j);
         continue;
       }
-      const db2 = out[i2 + 3] / 255 * j, ao = k + db2;
-      out[i2] = Math.round((p[i2] * k + out[i2] * db2) / ao);
-      out[i2 + 1] = Math.round((p[i2 + 1] * k + out[i2 + 1] * db2) / ao);
-      out[i2 + 2] = Math.round((p[i2 + 2] * k + out[i2 + 2] * db2) / ao);
-      out[i2 + 3] = Math.round(ao * 255);
+      const db2 = out2[i2 + 3] / 255 * j, ao = k + db2;
+      out2[i2] = Math.round((p[i2] * k + out2[i2] * db2) / ao);
+      out2[i2 + 1] = Math.round((p[i2 + 1] * k + out2[i2 + 1] * db2) / ao);
+      out2[i2 + 2] = Math.round((p[i2 + 2] * k + out2[i2 + 2] * db2) / ao);
+      out2[i2 + 3] = Math.round(ao * 255);
     }
   }
-  return out;
+  return out2;
 }
 var layersSourceKey = (layers, patches, w = 0, h = 0) => layers.filter((l) => drawsNow(l, patches, w, h)).map(layerKey).join(",");
 var layersCutout = (layers, w, h) => layers.some((l) => l.op === LAYER_CUTOUT && l.on && Boolean(cutoutAlpha(l, w, h)));
@@ -76315,9 +76374,9 @@ function setIssue(key, kind) {
 async function call(url, body2) {
   if (!rest) return { ok: false, status: 0, body: null };
   try {
-    const out = await rest(url, { method: "POST", body: body2, timeoutMs: 3e4 });
-    if (!out || out.error) return { ok: false, status: Number(out && out.status) || 0, body: out || null };
-    return { ok: true, status: 200, body: out };
+    const out2 = await rest(url, { method: "POST", body: body2, timeoutMs: 3e4 });
+    if (!out2 || out2.error) return { ok: false, status: Number(out2 && out2.status) || 0, body: out2 || null };
+    return { ok: true, status: 200, body: out2 };
   } catch (error) {
     const status = Number(error && error.statusCode) || Number((/^(\d{3}):/.exec(String(error && error.message || "")) || [])[1]) || 0;
     let parsed = null;
@@ -76446,22 +76505,22 @@ function pump(scope, sha2) {
           break;
         }
       }
-      const out = await editsWrite(scope, sha2, k.revision, draft);
-      if (out.ok) {
-        k.revision = out.revision;
+      const out2 = await editsWrite(scope, sha2, k.revision, draft);
+      if (out2.ok) {
+        k.revision = out2.revision;
         outboxDone(key, draft.at);
         k.held = k.next ? null : "saved";
         setIssue(key, null);
         continue;
       }
       ok5 = false;
-      if (out.conflict) {
-        if (Number.isInteger(out.revision)) k.revision = out.revision;
+      if (out2.conflict) {
+        if (Number.isInteger(out2.revision)) k.revision = out2.revision;
         else k.revision = null;
         failed(key, k, "conflict");
         break;
       }
-      failed(key, k, out.code === "image_edits_full" || out.code === "image_edits_too_large" ? "full" : out.code === "image_edits_damaged" ? "damaged" : "offline");
+      failed(key, k, out2.code === "image_edits_full" || out2.code === "image_edits_too_large" ? "full" : out2.code === "image_edits_damaged" ? "damaged" : "offline");
       break;
     }
     k.inflight = null;
@@ -76490,14 +76549,14 @@ function histSum(text2) {
 }
 var bodyOf2 = (e) => JSON.stringify([e.sha, e.w, e.h, e.at, e.devs, e.masks, e.rows]);
 function devCompact(dev) {
-  const out = {};
-  for (const [k, v] of Object.entries(dev)) if (!DEVELOP_GROUPS.some((g) => g.id === k)) out[k] = v;
+  const out2 = {};
+  for (const [k, v] of Object.entries(dev)) if (!DEVELOP_GROUPS.some((g) => g.id === k)) out2[k] = v;
   for (const g of DEVELOP_GROUPS) {
     const vals = developValues(dev, g.id), moved = {};
     for (const c of developItems(g)) if (JSON.stringify(vals[c.id]) !== JSON.stringify(c.def)) moved[c.id] = vals[c.id];
-    if (Object.keys(moved).length) out[g.id] = moved;
+    if (Object.keys(moved).length) out2[g.id] = moved;
   }
-  return out;
+  return out2;
 }
 var devSame = (a, b) => JSON.stringify(developRead(a)) === JSON.stringify(developRead(b));
 var zCache = /* @__PURE__ */ new WeakMap();
@@ -76511,7 +76570,7 @@ async function maskZ(packed, n) {
 }
 async function entryBuild(sha2, d, rows, at2) {
   const devs = [], devIx = /* @__PURE__ */ new Map(), masks = [], maskIx = /* @__PURE__ */ new Map();
-  const out = [];
+  const out2 = [];
   for (const row2 of rows) {
     let di = -1, mi = -1;
     if (row2.dev) {
@@ -76528,9 +76587,9 @@ async function entryBuild(sha2, d, rows, at2) {
       }
       mi = maskIx.get(row2.packed);
     }
-    out.push([String(row2.label || "").slice(0, HIST_LABEL_MAX), row2.kind === "develop" ? "d" : "s", di, mi]);
+    out2.push([String(row2.label || "").slice(0, HIST_LABEL_MAX), row2.kind === "develop" ? "d" : "s", di, mi]);
   }
-  const e = { schema: HIST_SCHEMA, sha: sha2, w: d.w, h: d.h, at: at2, devs, masks, rows: out };
+  const e = { schema: HIST_SCHEMA, sha: sha2, w: d.w, h: d.h, at: at2, devs, masks, rows: out2 };
   e.sum = histSum(bodyOf2(e));
   return e;
 }
@@ -76586,14 +76645,14 @@ function editsMigrate(scope) {
     const devs = devAll && typeof devAll === "object" && !Array.isArray(devAll) ? devAll : {};
     const hists = ix && typeof ix === "object" && !Array.isArray(ix) ? ix : {};
     const shas = [.../* @__PURE__ */ new Set([...Object.keys(devs), ...Object.keys(hists)])].filter((s) => /^[0-9a-f]{64}$/.test(s)).sort();
-    const out = { at: Date.now(), scope, uploaded: [], skipped: [], refused: [] };
+    const out2 = { at: Date.now(), scope, uploaded: [], skipped: [], refused: [] };
     for (let i2 = 0; i2 < shas.length; i2 += EDITS_READ_MAX) {
       const chunk = shas.slice(i2, i2 + EDITS_READ_MAX);
       const got = await editsRead(scope, chunk);
       if (!got.ok) return null;
       for (const sha2 of chunk) {
         if (!got.missing.includes(sha2)) {
-          out.skipped.push(sha2);
+          out2.skipped.push(sha2);
           continue;
         }
         const dev = devs[sha2] && typeof devs[sha2] === "object" && devs[sha2].dev && typeof devs[sha2].dev === "object" ? devs[sha2].dev : null;
@@ -76601,14 +76660,14 @@ function editsMigrate(scope) {
         if (!dev && !hist) continue;
         let r = await editsWrite(scope, sha2, 0, { develop: dev, history: hist });
         if (!r.ok && !r.conflict && hist && dev) r = await editsWrite(scope, sha2, 0, { develop: dev, history: null });
-        if (r.ok) out.uploaded.push(sha2);
-        else if (r.conflict) out.skipped.push(sha2);
-        else if (["invalid_image_edits", "image_edits_too_large", "image_edits_full"].includes(r.code)) out.refused.push(sha2);
+        if (r.ok) out2.uploaded.push(sha2);
+        else if (r.conflict) out2.skipped.push(sha2);
+        else if (["invalid_image_edits", "image_edits_too_large", "image_edits_full"].includes(r.code)) out2.refused.push(sha2);
         else return null;
       }
     }
-    storageSet(MIGRATED_KEY, out);
-    return out;
+    storageSet(MIGRATED_KEY, out2);
+    return out2;
   })().finally(() => {
     migrating = null;
   });
@@ -76817,9 +76876,9 @@ function selAgentApi(s, pickTool, toolNow) {
       for (const k of SEL_REFINE_KEYS) if (p[k] !== void 0) patch[k] = p[k];
       if (p.output) patch.out = p.output;
       const apply = p.apply !== false;
-      const out = s.smRun(patch, apply);
-      if (!out.ok) return refuse5("image_selection_refine_failed", out.reason);
-      return done({ refine: out.params, applied: apply }, apply ? "Select and Mask" : "Select and Mask is open");
+      const out2 = s.smRun(patch, apply);
+      if (!out2.ok) return refuse5("image_selection_refine_failed", out2.reason);
+      return done({ refine: out2.params, applied: apply }, apply ? "Select and Mask" : "Select and Mask is open");
     }
   };
 }
@@ -77081,9 +77140,9 @@ function useImageSelection(ctx) {
     smRef.current = null;
     setSm(null);
   };
-  const smCommit = (mask, out) => {
+  const smCommit = (mask, out2) => {
     selDo(mask, "Select and Mask");
-    if (out === "png") void selExportPng(mask);
+    if (out2 === "png") void selExportPng(mask);
     smRef.current = null;
     setSm(null);
   };
@@ -77270,14 +77329,14 @@ var MASK_JOB_SCHEMA = "studio.image-mask-job/1";
 var ROUNDS = 60;
 var maskJobBody = (scope, pictureJob, req) => ({ schema: MASK_JOB_SCHEMA, owner_scope: scope, picture: { image_producer_job_id: pictureJob }, ...req, wait_ms: 15e3 });
 async function maskJob(body2, stale = () => false) {
-  let answer = null;
+  let answer2 = null;
   for (let round = 0; round < ROUNDS; round++) {
-    answer = await rest("/image/mask-job", { method: "POST", body: body2, timeoutMs: 3e4 });
+    answer2 = await rest("/image/mask-job", { method: "POST", body: body2, timeoutMs: 3e4 });
     if (stale()) return null;
-    if (!answer || answer.state !== "running") break;
+    if (!answer2 || answer2.state !== "running") break;
   }
-  if (!answer || answer.error && !answer.state) throw new Error(answer && answer.error && answer.error.message || "The mask job failed");
-  return answer;
+  if (!answer2 || answer2.error && !answer2.state) throw new Error(answer2 && answer2.error && answer2.error.message || "The mask job failed");
+  return answer2;
 }
 function maskJobFailText(error, what = "AI masks") {
   const code2 = error && error.code;
@@ -77311,9 +77370,9 @@ function maskKindOffText(caps, kind) {
 import { jsx as jsx46, jsxs as jsxs39 } from "react/jsx-runtime";
 var SHA2 = /^[0-9a-f]{64}$/;
 var b64Bytes = (b643) => {
-  const s = atob(b643), out = new Uint8Array(s.length);
-  for (let i2 = 0; i2 < s.length; i2++) out[i2] = s.charCodeAt(i2);
-  return out;
+  const s = atob(b643), out2 = new Uint8Array(s.length);
+  for (let i2 = 0; i2 < s.length; i2++) out2[i2] = s.charCodeAt(i2);
+  return out2;
 };
 var clampTo = (v, r) => Math.round(Math.min(r.max, Math.max(r.min, Number(v) || 0)));
 function useImageCutout({ doc: doc2, layers, latest, write: write2, scope, pictureJob, job, setJob: setJob2 }) {
@@ -77332,18 +77391,18 @@ function useImageCutout({ doc: doc2, layers, latest, write: write2, scope, pictu
     const d0 = doc2;
     setJob2({ state: "running", text: "Finding the subject…", at: Date.now(), cutout: true });
     try {
-      const answer = await maskJob(maskJobBody(scope, pictureJob, { mode: "background" }));
-      if (answer.state !== "done") {
-        const text2 = maskJobFailText(answer.state === "failed" ? answer.error : { code: "mask_job_timeout" }, "Remove background");
+      const answer2 = await maskJob(maskJobBody(scope, pictureJob, { mode: "background" }));
+      if (answer2.state !== "done") {
+        const text2 = maskJobFailText(answer2.state === "failed" ? answer2.error : { code: "mask_job_timeout" }, "Remove background");
         setJob2({ state: "failed", text: text2 });
         return { ok: false, reason: text2 };
       }
-      if (answer.empty || !answer.mask || !answer.mask.png_b64) {
+      if (answer2.empty || !answer2.mask || !answer2.mask.png_b64) {
         const text2 = "No subject was found in this picture";
         setJob2({ state: "failed", text: text2 });
         return { ok: false, reason: text2 };
       }
-      const b643 = answer.mask.png_b64, sha2 = typeof answer.mask.sha256 === "string" && SHA2.test(answer.mask.sha256) ? answer.mask.sha256 : sha256Bytes(b64Bytes(b643));
+      const b643 = answer2.mask.png_b64, sha2 = typeof answer2.mask.sha256 === "string" && SHA2.test(answer2.mask.sha256) ? answer2.mask.sha256 : sha256Bytes(b64Bytes(b643));
       await segPut(sha2, b643);
       if (!doc2 || doc2.key !== d0.key) {
         setJob2(null);
@@ -77352,7 +77411,7 @@ function useImageCutout({ doc: doc2, layers, latest, write: write2, scope, pictu
       const id = layerNextId(latest());
       write2([...latest(), { id, op: LAYER_CUTOUT, seg: sha2, on: true, invert: false, feather: CUTOUT_FEATHER.def, density: CUTOUT_DENSITY.def }], "Remove background");
       setJob2(null);
-      return { ok: true, layer: id, coverage: typeof answer.mask.coverage_pct === "number" ? answer.mask.coverage_pct : null };
+      return { ok: true, layer: id, coverage: typeof answer2.mask.coverage_pct === "number" ? answer2.mask.coverage_pct : null };
     } catch (error) {
       const text2 = maskJobThrownText(error, "Remove background");
       setJob2({ state: "failed", text: text2 });
@@ -77808,7 +77867,7 @@ var norm3 = (v) => {
 };
 function boxBlur(src, w, h, ch, r) {
   if (r <= 0) return src.slice();
-  const W3 = w + 1, sum2 = new Float64Array(W3 * (h + 1) * ch), out = new Float32Array(w * h * ch);
+  const W3 = w + 1, sum2 = new Float64Array(W3 * (h + 1) * ch), out2 = new Float32Array(w * h * ch);
   for (let y = 0; y < h; y++) for (let c = 0; c < ch; c++) {
     let row2 = 0;
     for (let x = 0; x < w; x++) {
@@ -77820,10 +77879,10 @@ function boxBlur(src, w, h, ch, r) {
     const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
     for (let x = 0; x < w; x++) {
       const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1), n = (y1 - y0) * (x1 - x0);
-      for (let c = 0; c < ch; c++) out[(y * w + x) * ch + c] = (sum2[(y1 * W3 + x1) * ch + c] - sum2[(y0 * W3 + x1) * ch + c] - sum2[(y1 * W3 + x0) * ch + c] + sum2[(y0 * W3 + x0) * ch + c]) / n;
+      for (let c = 0; c < ch; c++) out2[(y * w + x) * ch + c] = (sum2[(y1 * W3 + x1) * ch + c] - sum2[(y0 * W3 + x1) * ch + c] - sum2[(y1 * W3 + x0) * ch + c] + sum2[(y0 * W3 + x0) * ch + c]) / n;
     }
   }
-  return out;
+  return out2;
 }
 var renorm = (n, i2) => {
   const l = Math.hypot(n[i2], n[i2 + 1], n[i2 + 2]) || 1e-4;
@@ -78075,9 +78134,9 @@ function createRelightEngine(canvas2) {
       gl.uniform2f(U("uInvSize"), 1 / size.w, 1 / size.h);
       gl.viewport(0, 0, size.w, size.h);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      const { w, h } = size, out = new Uint8ClampedArray(w * h * 4);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(out.buffer));
-      return out;
+      const { w, h } = size, out2 = new Uint8ClampedArray(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(out2.buffer));
+      return out2;
     },
     dispose() {
       const ext = gl.getExtension("WEBGL_lose_context");
@@ -78308,14 +78367,14 @@ var GEOMETRY_JOB_SCHEMA = "studio.image-geometry-job/1";
 var ROUNDS2 = 40;
 async function geometryJob(scope, pictureJob, stale = () => false) {
   const body2 = { schema: GEOMETRY_JOB_SCHEMA, owner_scope: scope, picture: { image_producer_job_id: pictureJob }, wait_ms: 15e3 };
-  let answer = null;
+  let answer2 = null;
   for (let round = 0; round < ROUNDS2; round++) {
-    answer = await rest("/image/geometry-job", { method: "POST", body: body2, timeoutMs: 3e4 });
+    answer2 = await rest("/image/geometry-job", { method: "POST", body: body2, timeoutMs: 3e4 });
     if (stale()) return null;
-    if (!answer || answer.state !== "running") break;
+    if (!answer2 || answer2.state !== "running") break;
   }
-  if (!answer || answer.error && !answer.state) throw new Error(answer && answer.error && answer.error.message || "The shape could not be read");
-  return answer;
+  if (!answer2 || answer2.error && !answer2.state) throw new Error(answer2 && answer2.error && answer2.error.message || "The shape could not be read");
+  return answer2;
 }
 function geometryFailText(error) {
   const code2 = error && error.code;
@@ -78392,10 +78451,10 @@ function glOf() {
   }
 }
 function geomResample(src, sw, sh, inv, w, h, gpu2 = true) {
-  const out = document.createElement("canvas");
-  out.width = w;
-  out.height = h;
-  const g2 = out.getContext("2d");
+  const out2 = document.createElement("canvas");
+  out2.width = w;
+  out2.height = h;
+  const g2 = out2.getContext("2d");
   const R3 = gpu2 ? glOf() : null;
   if (R3) {
     try {
@@ -78414,8 +78473,8 @@ function geomResample(src, sw, sh, inv, w, h, gpu2 = true) {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       if (gl.getError() === gl.NO_ERROR) {
         g2.drawImage(canvas2, 0, 0);
-        out.dataset.gpu = "true";
-        return out;
+        out2.dataset.gpu = "true";
+        return out2;
       }
     } catch {
     }
@@ -78425,35 +78484,35 @@ function geomResample(src, sw, sh, inv, w, h, gpu2 = true) {
   g2.imageSmoothingQuality = "high";
   g2.setTransform(a, b, c, d, -(a * inv[4] + c * inv[5]), -(b * inv[4] + d * inv[5]));
   g2.drawImage(src, 0, 0);
-  out.dataset.gpu = "false";
-  return out;
+  out2.dataset.gpu = "false";
+  return out2;
 }
 
 // desktop/film-suite/src/image/develop/crop-render.js
 function cropRender(src, W3, H3, crop, gpu2 = true) {
   const r = cropPx(crop, W3, H3) || { x: 0, y: 0, w: W3, h: H3 }, g = cropGeom(crop);
   if (!g) {
-    const out = document.createElement("canvas");
-    out.width = r.w;
-    out.height = r.h;
-    out.getContext("2d").drawImage(src, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
-    return out;
+    const out2 = document.createElement("canvas");
+    out2.width = r.w;
+    out2.height = r.h;
+    out2.getContext("2d").drawImage(src, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+    return out2;
   }
   return geomResample(src, W3, H3, geomMul(geomInvert(geomMatrix(g, W3, H3)), [1, 0, 0, 1, r.x, r.y]), r.w, r.h, gpu2);
 }
 
 // desktop/film-suite/src/image/develop/composite.js
 function compositeBuilder() {
-  let orig = null, key = "", out = null;
+  let orig = null, key = "", out2 = null;
   return (original, w, h, layers, patches, id = 0) => {
     if (!original) return original;
     const lower = lowerOf(layers, id);
     const k = `${w}x${h}|${layersSourceKey(lower, patches, w, h)}`;
-    if (orig === original && key === k && out) return out;
+    if (orig === original && key === k && out2) return out2;
     orig = original;
     key = k;
-    out = layersComposite(original, w, h, lower, patches);
-    return out;
+    out2 = layersComposite(original, w, h, lower, patches);
+    return out2;
   };
 }
 async function rgbaPng(px2, w, h) {
@@ -78472,8 +78531,8 @@ async function compositeFramePng(px2, W3, H3, crop) {
   c.width = W3;
   c.height = H3;
   c.getContext("2d").putImageData(new ImageData(px2 instanceof Uint8ClampedArray ? px2 : new Uint8ClampedArray(px2), W3, H3), 0, 0);
-  const out = crop ? cropRender(c, W3, H3, crop) : c;
-  const blob2 = await new Promise((resolve) => out.toBlob(resolve, "image/png"));
+  const out2 = crop ? cropRender(c, W3, H3, crop) : c;
+  const blob2 = await new Promise((resolve) => out2.toBlob(resolve, "image/png"));
   return blob2 ? { bytes: new Uint8Array(await blob2.arrayBuffer()), w: r.w, h: r.h } : null;
 }
 
@@ -78593,12 +78652,12 @@ function useImageRelight({ on, doc: doc2, scope, pictureJob, getPixels }) {
   const behind = dir[2] < 0;
   const resetBtn = (label2, testid, moved, onClick) => jsx49(FwButton, { variant: "ghost", icon: "restore", className: "fw-devrow-reset", "data-testid": testid, "aria-label": `Reset ${label2}`, title: `Reset ${label2}`, tabIndex: moved ? 0 : -1, "aria-hidden": moved ? void 0 : "true", onClick }, "r");
   const pickRow = (label2, testid, value, options, labels, set2, moved, reset) => jsxs42("div", { className: "fw-prow", "data-testid": testid, children: [jsx49("span", { className: "fw-lbl", children: label2 }, "l"), jsxs42("div", { className: "fw-pctl", children: [jsx49(FwSelect, { label: label2, value, options, labels, onChange: set2 }, "s"), resetBtn(label2, `${testid}-reset`, moved, reset)] }, "c")] }, testid);
-  const full = rig.lights.length >= RELIGHT_LIGHTS_MAX;
+  const full2 = rig.lights.length >= RELIGHT_LIGHTS_MAX;
   const lightsRow = jsxs42("div", { className: "fw-light-lights", "data-testid": "fw-gen-lights", "data-selected": String(sel + 1), children: [
     jsxs42("div", { className: "fw-prow", children: [jsx49("span", { className: "fw-lbl", children: "Lights" }, "l"), jsxs42("div", { className: "fw-pctl", children: [
       jsx49("span", { className: "fw-grow" }, "g"),
       // + first, the reset last: it stands in the reset column of every row below.
-      jsx49(FwButton, { variant: "ghost", icon: "plus", "data-testid": "fw-gen-light-add", "aria-label": "Add light", title: full ? `At most ${RELIGHT_LIGHTS_MAX} lights` : "Add light", disabled: full, onClick: () => apply({ add: true }) }, "a"),
+      jsx49(FwButton, { variant: "ghost", icon: "plus", "data-testid": "fw-gen-light-add", "aria-label": "Add light", title: full2 ? `At most ${RELIGHT_LIGHTS_MAX} lights` : "Add light", disabled: full2, onClick: () => apply({ add: true }) }, "a"),
       resetBtn("Lights", "fw-gen-light-lights-reset", !rigIsDefault(rig), () => setRig((r) => ({ ...r, lights: [LIGHT_DEFAULT], sel: 0 })))
     ] }, "c")] }, "h"),
     jsx49("div", { className: "fw-light-list", role: "listbox", "aria-label": "Lights", children: rig.lights.map((l, i2) => jsxs42("div", { className: "fw-light-item" + (i2 === sel ? " is-sel" : "") + (l.on ? "" : " is-off"), role: "option", "aria-selected": i2 === sel, "data-testid": "fw-gen-light-item", "data-on": String(l.on), children: [
@@ -78794,13 +78853,13 @@ var thumbOf = (key, original, w, h) => {
   src.width = bw;
   src.height = bh;
   src.getContext("2d").putImageData(new ImageData(box, bw, bh), 0, 0);
-  const k = THUMB_PX / Math.max(bw, bh), out = document.createElement("canvas");
-  out.width = Math.max(1, Math.round(bw * k));
-  out.height = Math.max(1, Math.round(bh * k));
-  const g = out.getContext("2d");
+  const k = THUMB_PX / Math.max(bw, bh), out2 = document.createElement("canvas");
+  out2.width = Math.max(1, Math.round(bw * k));
+  out2.height = Math.max(1, Math.round(bh * k));
+  const g = out2.getContext("2d");
   g.imageSmoothingQuality = "high";
-  g.drawImage(src, 0, 0, out.width, out.height);
-  const url = out.toDataURL("image/png");
+  g.drawImage(src, 0, 0, out2.width, out2.height);
+  const url = out2.toDataURL("image/png");
   THUMBS2.set(key, url);
   while (THUMBS2.size > PATCHES_MAX * 2) THUMBS2.delete(THUMBS2.keys().next().value);
   return url;
@@ -78881,9 +78940,9 @@ var areaOf = (doc2, masks, area2, getPixels) => {
   if (!m || !m.components.length) return null;
   const px2 = getPixels ? getPixels() : null;
   const a = maskPlane(m, doc2.w, doc2.h, px2 ? () => logLuminance(px2, doc2.w, doc2.h) : null);
-  const out = new Uint8Array(a.length);
-  for (let i2 = 0; i2 < a.length; i2++) out[i2] = Math.round(Math.min(Math.max(a[i2], 0), 1) * 255);
-  return { mask: out, name: m.name };
+  const out2 = new Uint8Array(a.length);
+  for (let i2 = 0; i2 < a.length; i2++) out2[i2] = Math.round(Math.min(Math.max(a[i2], 0), 1) * 255);
+  return { mask: out2, name: m.name };
 };
 var EDIT_MODELS = { list: null, all: null, pending: null };
 var editFamilies = () => {
@@ -79013,13 +79072,13 @@ function useImageGenerative({ doc: doc2, dev, commit, gestureRef, endBefore, mod
   const liveRef = useRef(null);
   const masks = developMasks(dev);
   const [areaPick, setAreaPick] = useState(AREA_SEL);
-  const whole2 = (o) => LAYER_WHOLE_OPS.includes(o);
+  const whole3 = (o) => LAYER_WHOLE_OPS.includes(o);
   const skyArea = (a) => {
     const m = masks.find((x) => x.id === a);
     return Boolean(m && m.components.length && m.components.every((k) => k.kind === "sky"));
   };
-  const fallback = whole2(op) && doc2 && !selAny ? AREA_ALL : AREA_SEL;
-  const areaId = areaPick === AREA_ALL ? whole2(op) ? AREA_ALL : AREA_SEL : masks.some((m) => m.id === areaPick) ? areaPick : fallback;
+  const fallback = whole3(op) && doc2 && !selAny ? AREA_ALL : AREA_SEL;
+  const areaId = areaPick === AREA_ALL ? whole3(op) ? AREA_ALL : AREA_SEL : masks.some((m) => m.id === areaPick) ? areaPick : fallback;
   const areaRef = useRef({ key: "", n: 0 });
   const areaKey = doc2 ? JSON.stringify([areaId, areaId === AREA_SEL ? doc2.ver : masks.find((m) => m.id === areaId)]) + doc2.key : "";
   if (areaRef.current.key !== areaKey) {
@@ -79154,14 +79213,14 @@ function useImageGenerative({ doc: doc2, dev, commit, gestureRef, endBefore, mod
     const pct4 = typeof req.strength === "number" ? Math.round(req.strength * 100) : strengthPct(o);
     if (Number.isInteger(pct4) && pct4 < 100 && !st.takes && typeof req.strength === "number") return { ok: false, reason: st.why };
     const strength = st.takes && Number.isInteger(pct4) && pct4 >= 0 && pct4 <= 100 ? pct4 : null;
-    const aId = req.plane ? null : req.mask !== void 0 && req.mask !== null ? req.mask : whole2(o) || areaId !== AREA_ALL ? areaId : AREA_SEL;
+    const aId = req.plane ? null : req.mask !== void 0 && req.mask !== null ? req.mask : whole3(o) || areaId !== AREA_ALL ? areaId : AREA_SEL;
     const got2 = req.plane ? { mask: req.plane, name: req.area || "" } : areaOf(doc2, developMasks(devRef.current), aId, getPixels);
     const regen = Number.isInteger(req.regen) ? developLayers(devRef.current).find((l) => l.id === req.regen) || null : null;
     const lower = lowerDrawn(developLayers(devRef.current), regen ? regen.id : 0);
     if (!doc2 || !scope || !pictureJob || busy2) return { ok: false, reason: why || "Not ready" };
     if (lower.length && (!getPixels || !getPixels() || lower.some((l) => !PATCHES.has(layerKey(l))))) return { ok: false, reason: "Layers below still loading" };
     if (!got2 || !selArea(got2.mask)) return { ok: false, reason: aId === AREA_SEL ? "No area selected" : got2 ? "The mask covers nothing" : "There is no such mask" };
-    if (aId === AREA_ALL && !whole2(o)) return { ok: false, reason: "Only Restyle and Relight work on the whole picture" };
+    if (aId === AREA_ALL && !whole3(o)) return { ok: false, reason: "Only Restyle and Relight work on the whole picture" };
     if (o !== "remove" && !text2) return { ok: false, reason: promptWhy(o) };
     const seq2 = ++seqRef.current;
     const src = layerSrc(pictureJob, lower);
@@ -79339,13 +79398,13 @@ function useImageGenerative({ doc: doc2, dev, commit, gestureRef, endBefore, mod
   const start = (req = {}) => {
     const o = LAYER_OPS.includes(req.operation) ? req.operation : op;
     const text2 = typeof req.prompt === "string" ? req.prompt.trim() : o === "relight" ? light.prompt(lightMore) : o === "remove" ? "" : prompt.trim();
-    const aId = req.mask !== void 0 && req.mask !== null ? req.mask : whole2(o) || areaId !== AREA_ALL ? areaId : AREA_SEL;
+    const aId = req.mask !== void 0 && req.mask !== null ? req.mask : whole3(o) || areaId !== AREA_ALL ? areaId : AREA_SEL;
     const got2 = doc2 ? areaOf(doc2, developMasks(devRef.current), aId, getPixels) : null;
     const fam = typeof req.model === "string" && req.model ? req.model : o === op ? model : (familiesFor(EDIT_MODELS.all || [], [o])[0] || {}).id || model;
     const badModel = fam ? editModelWhy(fam, o) : "";
     const badStrength = badModel ? badModel : req.strength !== void 0 && (typeof req.strength !== "number" || !(req.strength >= 0 && req.strength <= 1)) ? "Strength must be between 0 and 1" : typeof req.strength === "number" && req.strength < 1 && o === "relight" ? "Relight has no Strength" : typeof req.strength === "number" && req.strength < 1 && !strengthFor(fam, o).takes ? strengthFor(fam, o).why : "";
     const badSky = req.sky && typeof req.sky === "object" ? skySettingsWhy(req.sky) : "";
-    const reason = badSky ? badSky : badStrength ? badStrength : !doc2 ? "No picture open" : !pictureJob || !scope ? "Generative edits need a picture from this project" : aId === AREA_ALL && !whole2(o) ? "Only Restyle and Relight work on the whole picture" : aId !== AREA_SEL && !got2 ? "There is no such mask" : !got2 || !selArea(got2.mask) ? aId === AREA_SEL ? "No area selected" : "The mask covers nothing" : busy2 ? "An edit is running" : layers.length >= LAYER_MAX ? `At most ${LAYER_MAX} layers` : o !== "remove" && !text2 ? promptWhy(o) : o === "relight" && req.live !== false && light.waitWhy ? light.waitWhy : loadingWhy();
+    const reason = badSky ? badSky : badStrength ? badStrength : !doc2 ? "No picture open" : !pictureJob || !scope ? "Generative edits need a picture from this project" : aId === AREA_ALL && !whole3(o) ? "Only Restyle and Relight work on the whole picture" : aId !== AREA_SEL && !got2 ? "There is no such mask" : !got2 || !selArea(got2.mask) ? aId === AREA_SEL ? "No area selected" : "The mask covers nothing" : busy2 ? "An edit is running" : layers.length >= LAYER_MAX ? `At most ${LAYER_MAX} layers` : o !== "remove" && !text2 ? promptWhy(o) : o === "relight" && req.live !== false && light.waitWhy ? light.waitWhy : loadingWhy();
     if (reason) return { ok: false, reason };
     run(req);
     const warning = fam ? editModelWarn(fam, o) : "";
@@ -79394,7 +79453,7 @@ function useImageGenerative({ doc: doc2, dev, commit, gestureRef, endBefore, mod
     job.refetch && (job.state === "failed" || job.state === "loading") ? jsx50(FwButton, { variant: "secondary", "data-testid": "fw-gen-job-refetch", title: "Load the result again", disabled: job.state === "loading", "aria-disabled": job.state === "loading" ? "true" : void 0, onClick: refetchResult, children: "Retry" }, "r") : null,
     job.state === "failed" ? jsx50(FwButton, { variant: "ghost", "data-testid": "fw-gen-job-close", title: "Dismiss", onClick: () => setJob2(null), children: "OK" }, "x") : null
   ] }, "job") : null;
-  const areaRow = jsxs43("div", { className: "fw-prow", "data-testid": "fw-gen-area", children: [jsx50("span", { className: "fw-lbl", children: "Area" }, "l"), jsx50("div", { className: "fw-pctl", title: "Where the edit goes: the selection, or a mask from Masks", children: jsx50(FwSelect, { label: "Area", value: String(areaId), options: [...whole2(op) ? [AREA_ALL] : [], AREA_SEL, ...masks.map((m) => String(m.id))], labels: { [AREA_ALL]: "Whole picture", [AREA_SEL]: "Selection", ...Object.fromEntries(masks.map((m) => [String(m.id), m.name])) }, onChange: (v) => setAreaPick(v === AREA_SEL || v === AREA_ALL ? v : Number(v)) }) }, "c")] }, "area");
+  const areaRow = jsxs43("div", { className: "fw-prow", "data-testid": "fw-gen-area", children: [jsx50("span", { className: "fw-lbl", children: "Area" }, "l"), jsx50("div", { className: "fw-pctl", title: "Where the edit goes: the selection, or a mask from Masks", children: jsx50(FwSelect, { label: "Area", value: String(areaId), options: [...whole3(op) ? [AREA_ALL] : [], AREA_SEL, ...masks.map((m) => String(m.id))], labels: { [AREA_ALL]: "Whole picture", [AREA_SEL]: "Selection", ...Object.fromEntries(masks.map((m) => [String(m.id), m.name])) }, onChange: (v) => setAreaPick(v === AREA_SEL || v === AREA_ALL ? v : Number(v)) }) }, "c")] }, "area");
   const pickRow = (label2, testid, value, options, labels, set) => jsxs43("div", { className: "fw-prow", "data-testid": testid, children: [jsx50("span", { className: "fw-lbl", children: label2 }, "l"), jsx50("div", { className: "fw-pctl", children: jsx50(FwSelect, { label: label2, value, options, labels, onChange: set }) }, "c")] }, testid);
   const modelRow = models.length > 1 ? jsxs43("div", { className: "fw-prow", "data-testid": "fw-gen-model", "data-off": offModels.length ? String(offModels.length) : void 0, children: [jsx50("span", { className: "fw-lbl", children: "Model" }, "l"), jsx50("div", { className: "fw-pctl", title: ["The edit model", ...warned2, ...offModels].join(" · "), children: jsx50(FwSelect, { label: "Model", value: model, options: opModels.map((m) => m.id), labels: Object.fromEntries(opModels.map((m) => [m.id, m.label + (editModelWarn(m.id, op) ? EDIT_WARN_MARK : "")])), onChange: setModel }) }, "c")] }, "model") : null;
   const stNow = strengthFor(model, op), stPct = strengthPct(op);
@@ -80236,7 +80295,7 @@ function createGpuKit(gl) {
   const free = (t2) => {
     if (t2 && owned.delete(t2)) gl.deleteTexture(t2);
   };
-  const run = (fs, ins, uni, out, w, h) => {
+  const run = (fs, ins, uni, out2, w, h) => {
     const p = program(fs);
     gl.useProgram(p.prog);
     let u = FIRST_UNIT;
@@ -80248,10 +80307,10 @@ function createGpuKit(gl) {
     }
     for (const [name2, [type, ...v]] of Object.entries(uni)) gl["uniform" + type](p.loc(name2), ...v);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, out, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, out2, 0);
     gl.viewport(0, 0, w, h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    return out;
+    return out2;
   };
   const gaussian2 = (src, tmp2, w, h, sigma) => {
     if (Number.isNaN(sigma) || sigma <= 0.3 || !w || !h) return src;
@@ -80261,12 +80320,12 @@ function createGpuKit(gl) {
     return cur;
   };
   const read2 = (t2, w, h) => {
-    const out = new Float32Array(w * h * 4);
+    const out2 = new Float32Array(w * h * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t2, 0);
-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, out);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, out2);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    return out;
+    return out2;
   };
   const done = () => gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   const dispose2 = () => {
@@ -80472,10 +80531,10 @@ function createGpuPlanes(kit, gl, srcTex, decTex) {
     tables.set(key, t2);
     return t2;
   };
-  const resize2 = (src, w, h, nw, nh, filter, mid, out) => {
+  const resize2 = (src, w, h, nw, nh, filter, mid, out2) => {
     if (w === nw && h === nh) return src;
     kit.run(RS_FS, { uIn: src, uW: table2(w, nw, filter) }, { uX: ["1i", 1] }, mid, nw, h);
-    return kit.run(RS_FS, { uIn: mid, uW: table2(h, nh, filter) }, { uX: ["1i", 0] }, out, nw, nh);
+    return kit.run(RS_FS, { uIn: mid, uW: table2(h, nh, filter) }, { uX: ["1i", 0] }, out2, nw, nh);
   };
   const coeffs = (p, w, h, sigma, eps, tag) => {
     const A = tgt(tag + "A", w, h, "rg"), B = tgt(tag + "B", w, h, "rg");
@@ -80483,7 +80542,7 @@ function createGpuPlanes(kit, gl, srcTex, decTex) {
     const ab = kit.run(AB_FS2, { uIn: m }, { uEps: ["1f", eps] }, m === A ? B : A, w, h);
     return kit.gaussian(ab, [ab === A ? B : A, ab], w, h, sigma);
   };
-  const guidedFast2 = (p, w, h, sigma, eps, out) => {
+  const guidedFast2 = (p, w, h, sigma, eps, out2) => {
     const s = Math.min(16, Math.max(1, Math.floor(sigma / 3)));
     let ab;
     if (s <= 1) ab = coeffs(p, w, h, sigma, eps, "g");
@@ -80493,11 +80552,11 @@ function createGpuPlanes(kit, gl, srcTex, decTex) {
       const lab = coeffs(lp, lw, lh, sigma / s, eps, "l");
       ab = resize2(lab, lw, lh, w, h, "bilinear", tgt("ux", w, lh, "rg"), tgt("gA", w, h, "rg"));
     }
-    return kit.run(Q_FS, { uP: p, uAB: ab }, {}, out, w, h);
+    return kit.run(Q_FS, { uP: p, uAB: ab }, {}, out2, w, h);
   };
-  const blurInto = (src, w, h, sigma, out) => {
+  const blurInto = (src, w, h, sigma, out2) => {
     const g = kit.gaussian(src, [tgt("t0", w, h), tgt("t1", w, h)], w, h, sigma);
-    return g === out ? out : kit.run(COPY_FS, { uIn: g }, {}, out, w, h);
+    return g === out2 ? out2 : kit.run(COPY_FS, { uIn: g }, {}, out2, w, h);
   };
   const linIns = (lin) => ({ uSrc: srcTex, uDec: decTex, uLin: lin || srcTex });
   const linUni = (wb, lin) => ({ ...wbUniforms(wb), uLinOn: ["1i", lin ? 1 : 0] });
@@ -80857,10 +80916,10 @@ function createDevelopEngine(canvas2, { gpu: useGpu2 = true } = {}) {
     },
     // RGBA8 of the last render, row 0 at the top (tests, export).
     read() {
-      const { w, h } = pic, raw = new Uint8Array(w * h * 4), out = new Uint8Array(w * h * 4);
+      const { w, h } = pic, raw = new Uint8Array(w * h * 4), out2 = new Uint8Array(w * h * 4);
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw);
-      for (let y = 0; y < h; y++) out.set(raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
-      return out;
+      for (let y = 0; y < h; y++) out2.set(raw.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+      return out2;
     },
     // Where the last noise reduction and the last built plane ran: 'gpu', 'cpu' or '' (none);
     // `gpu`: float targets usable.
@@ -80879,9 +80938,9 @@ function createDevelopEngine(canvas2, { gpu: useGpu2 = true } = {}) {
 // desktop/film-suite/src/image/module/parts/use-mask-finder.js
 var EMPTY_TEXT = { subject: "No subject found.", background: "No subject found.", sky: "No sky found.", object: "Nothing found there. Click inside the object or drag a box around it.", words: "Nothing found for these words." };
 var b64Bytes2 = (b643) => {
-  const s = atob(b643), out = new Uint8Array(s.length);
-  for (let i2 = 0; i2 < s.length; i2++) out[i2] = s.charCodeAt(i2);
-  return out;
+  const s = atob(b643), out2 = new Uint8Array(s.length);
+  for (let i2 = 0; i2 < s.length; i2++) out2[i2] = s.charCodeAt(i2);
+  return out2;
 };
 function useMaskFinder({ doc: doc2, masks, scope, pictureJob, bump: bump2, redraw }) {
   const [jobs, setJobs] = useState({});
@@ -80920,20 +80979,20 @@ function useMaskFinder({ doc: doc2, masks, scope, pictureJob, bump: bump2, redra
     }
     setJob2(key, { state: "running" });
     try {
-      const answer = await maskJob(maskJobBody(scope, pictureJob, maskAiRequest(k, d0.w, d0.h)));
-      if (answer.state === "failed") {
-        setJob2(key, { state: "failed", text: maskJobFailText(answer.error) });
+      const answer2 = await maskJob(maskJobBody(scope, pictureJob, maskAiRequest(k, d0.w, d0.h)));
+      if (answer2.state === "failed") {
+        setJob2(key, { state: "failed", text: maskJobFailText(answer2.error) });
         return;
       }
-      if (answer.state !== "done") {
+      if (answer2.state !== "done") {
         setJob2(key, { state: "failed", text: maskJobFailText({ code: "mask_job_timeout" }) });
         return;
       }
-      if (answer.empty || !answer.mask || !answer.mask.png_b64) {
+      if (answer2.empty || !answer2.mask || !answer2.mask.png_b64) {
         setJob2(key, { state: "failed", text: EMPTY_TEXT[k.kind], empty: true });
         return;
       }
-      const b643 = answer.mask.png_b64, sha2 = typeof answer.mask.sha256 === "string" && /^[0-9a-f]{64}$/.test(answer.mask.sha256) ? answer.mask.sha256 : sha256Bytes(b64Bytes2(b643));
+      const b643 = answer2.mask.png_b64, sha2 = typeof answer2.mask.sha256 === "string" && /^[0-9a-f]{64}$/.test(answer2.mask.sha256) ? answer2.mask.sha256 : sha256Bytes(b64Bytes2(b643));
       await segPut(sha2, b643);
       lostRef.current.delete(sha2);
       setJob2(key, null);
@@ -80987,15 +81046,15 @@ import { jsx as jsx52 } from "react/jsx-runtime";
 var BRUSH_KEY = "filmSuite.image.maskBrush";
 var MODES2 = [{ id: "add", label: "Add", title: "Paint the mask in (Alt erases)" }, { id: "erase", label: "Erase", title: "Paint the mask out (Alt adds)" }];
 var brushRead = () => {
-  const v = storageGet(BRUSH_KEY, null), out = { ...BRUSH_DEFAULT, mode: "add" };
+  const v = storageGet(BRUSH_KEY, null), out2 = { ...BRUSH_DEFAULT, mode: "add" };
   if (v && typeof v === "object") {
     for (const c of BRUSH_CONTROLS) {
       const n = Number(v[c.id]);
-      if (Number.isFinite(n)) out[c.id] = Math.min(c.max, Math.max(c.min, Math.round(n)));
+      if (Number.isFinite(n)) out2[c.id] = Math.min(c.max, Math.max(c.min, Math.round(n)));
     }
-    if (v.mode === "erase") out.mode = "erase";
+    if (v.mode === "erase") out2.mode = "erase";
   }
-  return out;
+  return out2;
 };
 function useMaskBrush({ doc: doc2, sel, comp, kAt, patchK, gestureRef, on }) {
   const [opts, setOptsState] = useState(brushRead);
@@ -81320,12 +81379,12 @@ function useMaskPins({ doc: doc2, masks, sel, kAt, on, source, select: select2 }
   };
   const list = () => {
     if (!on || !show2 || !doc2) return [];
-    const out = [];
+    const out2 = [];
     for (const m of masks) m.components.forEach((k, i2) => {
       const at2 = pinOf(k);
-      if (at2) out.push({ id: `pin:${m.id}:${i2}`, mask: m.id, k: i2, at: at2, current: Boolean(sel && m.id === sel.id && i2 === kAt), mine: Boolean(sel && m.id === sel.id), off: !m.on });
+      if (at2) out2.push({ id: `pin:${m.id}:${i2}`, mask: m.id, k: i2, at: at2, current: Boolean(sel && m.id === sel.id && i2 === kAt), mine: Boolean(sel && m.id === sel.id), off: !m.on });
     });
-    return out;
+    return out2;
   };
   const hit2 = (x, y, scale) => {
     let best = null, bd = PIN_HIT / scale;
@@ -81596,7 +81655,7 @@ function useImageMasks({ doc: doc2, dev, commit, gestureRef, endBefore, mode, sc
     }
     return Boolean(place2(op, maskComponentRead({ ...maskShapeNew(kind), kind }), MASK_KIND_LABEL[kind]));
   };
-  const add = (kind) => choose("new", kind);
+  const add2 = (kind) => choose("new", kind);
   const addComponent = (op, kind) => choose(op, kind);
   const wordsGo = () => {
     const text2 = words2 ? words2.text.trim() : "";
@@ -81850,15 +81909,15 @@ function useImageMasks({ doc: doc2, dev, commit, gestureRef, endBefore, mode, sc
         path();
         g.stroke();
       };
-      const dot2 = (p, big3) => {
-        const r = (big3 ? 5 : 4) * dpr;
+      const dot2 = (p, big4) => {
+        const r = (big4 ? 5 : 4) * dpr;
         g.setLineDash([]);
         g.beginPath();
         g.arc(fx(p[0]), fy(p[1]), r, 0, Math.PI * 2);
-        g.fillStyle = big3 ? "#fff" : "#111";
+        g.fillStyle = big4 ? "#fff" : "#111";
         g.fill();
         g.lineWidth = 1.5 * dpr;
-        g.strokeStyle = big3 ? "#111" : "#fff";
+        g.strokeStyle = big4 ? "#111" : "#fff";
         g.stroke();
       };
       const W3 = doc2.w, H3 = doc2.h;
@@ -81988,18 +82047,18 @@ function useImageMasks({ doc: doc2, dev, commit, gestureRef, endBefore, mode, sc
     if (st === "failed") return jsx55(FwButton, { variant: "ghost", icon: "restore", className: "fw-mask-st is-failed", "data-testid": "fw-mask-comp-retry", "aria-label": `Retry ${compLabel(k)}`, title: `${j.text} Click to retry.`, onClick: () => retry(k) }, "st");
     return null;
   };
-  const full = masks.length >= MASK_MAX;
+  const full2 = masks.length >= MASK_MAX;
   const listSection = doc2 ? jsxs47(FwSection, {
     id: "masks",
     testid: "fw-masks",
     title: masks.length ? `Masks · ${masks.length}` : "Masks",
     fixed: true,
-    action: jsx55(FwButton, { variant: "ghost", icon: "plus", "data-testid": "fw-mask-new", "aria-label": "New mask", "aria-expanded": menu === "new", title: full ? `${MASK_MAX} masks at most` : "New mask", disabled: full, onClick: () => {
+    action: jsx55(FwButton, { variant: "ghost", icon: "plus", "data-testid": "fw-mask-new", "aria-label": "New mask", "aria-expanded": menu === "new", title: full2 ? `${MASK_MAX} masks at most` : "New mask", disabled: full2, onClick: () => {
       if (menu !== "new") probe2();
       setMenu(menu === "new" ? null : "new");
     } }, "new"),
     children: [
-      menu === "new" ? kindMenu("fw-mask-new-menu", add) : null,
+      menu === "new" ? kindMenu("fw-mask-new-menu", add2) : null,
       masks.length ? jsx55("ul", { className: "fw-masks", children: masks.map((m) => {
         const n = maskChanged(m).length, cur = sel && m.id === sel.id;
         return jsxs47("li", { className: "fw-mask", children: [
@@ -82522,9 +82581,9 @@ var thumbOf2 = (b643, w, h) => new Promise((resolve) => {
   img.src = `data:image/png;base64,${b643}`;
 });
 var unb64 = (s) => {
-  const bin = atob(s), out = new Uint8Array(bin.length);
-  for (let i2 = 0; i2 < bin.length; i2++) out[i2] = bin.charCodeAt(i2);
-  return out;
+  const bin = atob(s), out2 = new Uint8Array(bin.length);
+  for (let i2 = 0; i2 < bin.length; i2++) out2[i2] = bin.charCodeAt(i2);
+  return out2;
 };
 function useImageOutpaint({ doc: doc2, dev = null, crop = null, shown = null, original = null, mode, scope, pictureJob, publish: publish2 }) {
   const [margins, setMargins] = useState(ZERO);
@@ -82993,9 +83052,9 @@ var PRESET_FILE_CHARS = 524288;
 var GROUP_IDS = DEVELOP_GROUPS.map((g) => g.id);
 var NAME_MAX = 40;
 function compactGroup(id, vals) {
-  const out = {};
-  for (const c of developItems(developGroup(id))) if (c.id in vals && JSON.stringify(vals[c.id]) !== JSON.stringify(c.def)) out[c.id] = vals[c.id];
-  return out;
+  const out2 = {};
+  for (const c of developItems(developGroup(id))) if (c.id in vals && JSON.stringify(vals[c.id]) !== JSON.stringify(c.def)) out2[c.id] = vals[c.id];
+  return out2;
 }
 function presetFileOf(list) {
   return { schema: PRESET_FILE_SCHEMA, develop: DEVELOP_SCHEMA, presets: list.map(([name2, e]) => ({ name: name2, groups: Object.fromEntries(Object.keys(e.groups).map((id) => [id, compactGroup(id, e.groups[id])])), ...e.off.length ? { off: [...e.off] } : {} })) };
@@ -83022,7 +83081,7 @@ function presetFileRead(text2, read2, max) {
   if (Object.keys(doc2).some((k) => !["schema", "develop", "presets"].includes(k))) return { ok: false, reason: "Not a preset file: unknown fields" };
   if (!Array.isArray(doc2.presets) || !doc2.presets.length) return { ok: false, reason: "The file holds no presets" };
   if (doc2.presets.length > max) return { ok: false, reason: `The file holds ${doc2.presets.length} presets; up to ${max} fit` };
-  const out = [];
+  const out2 = [];
   for (const [i2, p] of doc2.presets.entries()) {
     const label2 = isObj2(p) && typeof p.name === "string" ? `Preset “${p.name.slice(0, NAME_MAX)}”` : `Preset ${i2 + 1}`;
     if (!isObj2(p) || Object.keys(p).some((k) => !["name", "groups", "off"].includes(k))) return { ok: false, reason: `${label2}: unknown fields` };
@@ -83042,9 +83101,9 @@ function presetFileRead(text2, read2, max) {
     if (p.off !== void 0 && (!Array.isArray(p.off) || p.off.some((id) => !GROUP_IDS.includes(id) || !(id in p.groups)))) return { ok: false, reason: `${label2}: the switched-off groups are invalid` };
     const entry2 = read2({ groups: p.groups, off: p.off || [] });
     if (!entry2) return { ok: false, reason: `${label2}: no adjustment groups` };
-    out.push([name2, entry2]);
+    out2.push([name2, entry2]);
   }
-  return { ok: true, presets: out };
+  return { ok: true, presets: out2 };
 }
 function presetFileDownload(text2, name2) {
   const url = URL.createObjectURL(new Blob([text2], { type: "application/json" })), a = document.createElement("a");
@@ -83765,13 +83824,13 @@ function CurveEditor({ values: values2, onChange, onReset, hist, tat }) {
       if (read2) read2.style.display = on ? "" : "none";
       g.dataset.input = on ? (input * 255).toFixed(2) : "";
       if (!on) return;
-      const out = monotoneCurve(shownPtsRef.current || STRAIGHT2)(input), x = input * VIEW, y = (1 - out) * VIEW;
+      const out2 = monotoneCurve(shownPtsRef.current || STRAIGHT2)(input), x = input * VIEW, y = (1 - out2) * VIEW;
       const [line, dot2] = g.children;
       line.setAttribute("x1", x);
       line.setAttribute("x2", x);
       dot2.setAttribute("cx", x);
       dot2.setAttribute("cy", y);
-      if (read2) read2.textContent = `${byte(input)} → ${byte(out)}`;
+      if (read2) read2.textContent = `${byte(input)} → ${byte(out2)}`;
     };
     markAtRef.current.paint = paint;
     tat.register(paint);
@@ -84336,16 +84395,16 @@ function histogramOfCanvas(canvas2, w, h) {
 }
 function histogramOfPixels(px2, w, h) {
   const k = Math.max(1, Math.ceil(Math.max(w, h) / HIST_EDGE)), cols = Math.ceil(w / k), rows = Math.ceil(h / k);
-  const out = new Uint8Array(cols * rows * 4);
+  const out2 = new Uint8Array(cols * rows * 4);
   let o = 0;
   for (let y = 0; y < h; y += k) for (let x = 0; x < w; x += k) {
     const i2 = (y * w + x) * 4;
-    out[o] = px2[i2];
-    out[o + 1] = px2[i2 + 1];
-    out[o + 2] = px2[i2 + 2];
+    out2[o] = px2[i2];
+    out2[o + 1] = px2[i2 + 1];
+    out2[o + 2] = px2[i2 + 2];
     o += 4;
   }
-  return count(out.subarray(0, o), 4);
+  return count(out2.subarray(0, o), 4);
 }
 var CHANNELS = [["r", "rgba(214,72,72,0.8)"], ["g", "rgba(72,180,88,0.8)"], ["b", "rgba(72,112,230,0.8)"]];
 function paintHistogram(el, H3) {
@@ -84463,13 +84522,13 @@ function captureEdit(doc2, pixels, canvas2, rendered, edge, crop) {
     source.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength), doc2.w, doc2.h), 0, 0);
   }
   if (crop) source = cropRender(source, doc2.w, doc2.h, crop);
-  const out = document.createElement("canvas");
-  out.width = w;
-  out.height = h;
-  const g = out.getContext("2d");
+  const out2 = document.createElement("canvas");
+  out2.width = w;
+  out2.height = h;
+  const g = out2.getContext("2d");
   g.imageSmoothingQuality = "high";
   g.drawImage(source, crop ? 0 : r.x, crop ? 0 : r.y, r.w, r.h, 0, 0, w, h);
-  return { data_url: out.toDataURL("image/jpeg", 0.85), width: w, height: h };
+  return { data_url: out2.toDataURL("image/jpeg", 0.85), width: w, height: h };
 }
 var grainSeed = (sha2) => (typeof sha2 === "string" && /^[0-9a-f]{8}/.test(sha2) ? parseInt(sha2.slice(0, 8), 16) : 0) >>> 0;
 function useImageDevelop(ctx) {
@@ -84792,12 +84851,12 @@ function useImageDevelop(ctx) {
         let next = dev;
         const touched = DEVELOP_GROUPS.filter((g) => values2 && values2[g.id]);
         for (const g of touched) for (const [id, value] of Object.entries(values2[g.id])) next = developSet(next, g.id, id, value);
-        const out = (v) => Object.fromEntries(DEVELOP_GROUPS.map((g) => [g.id, developValues(v, g.id)]));
+        const out2 = (v) => Object.fromEntries(DEVELOP_GROUPS.map((g) => [g.id, developValues(v, g.id)]));
         const moved = touched.filter((g) => developGroupDiffers(next, dev, g.id));
-        if (!moved.length) return { changed: false, ...out(dev) };
+        if (!moved.length) return { changed: false, ...out2(dev) };
         gestureRef.current.id = "";
         commit(next, `${moved.map((g) => g.label).join(" + ")} (Hermes)`, false);
-        return { changed: true, ...out(next) };
+        return { changed: true, ...out2(next) };
       },
       reset: () => {
         const was = !neutral;
@@ -84867,12 +84926,12 @@ function useImageDevelop(ctx) {
       src.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength), doc2.w, doc2.h), 0, 0);
     }
     const r = cropPx(cr.crop, doc2.w, doc2.h) || { x: 0, y: 0, w: doc2.w, h: doc2.h };
-    const out = cropRender(src, doc2.w, doc2.h, cr.crop);
+    const out2 = cropRender(src, doc2.w, doc2.h, cr.crop);
     if (rendered) {
       e.at = 0;
       drawRef.current();
     }
-    const blob2 = await new Promise((resolve) => out.toBlob(resolve, "image/png"));
+    const blob2 = await new Promise((resolve) => out2.toBlob(resolve, "image/png"));
     if (!blob2) return null;
     const lightRecipe = gen.lightRecipe ? gen.lightRecipe() : null;
     const recipe = { adjusted: !developIsNeutral(shown), masks: developMasks(dev).length, layers: gen.recipe(), crop: cr.crop ? { ...r, ...cropGeom(cr.crop) || {} } : null, ...lightRecipe ? { light: lightRecipe } : {} };
@@ -84945,11 +85004,11 @@ function useImageDevelop(ctx) {
   const resetMixerField = (f2, l) => {
     if (!doc2) return;
     const next = developValues(dev, "mixer"), ids = Object.keys(next).filter((id) => id.endsWith(f2));
-    const out = ids.reduce((v, id) => developSet(v, "mixer", id, 0), dev);
-    if (!developGroupDiffers(out, dev, "mixer")) return;
+    const out2 = ids.reduce((v, id) => developSet(v, "mixer", id, 0), dev);
+    if (!developGroupDiffers(out2, dev, "mixer")) return;
     if (before) setBefore(false);
     gestureRef.current.id = "";
-    commit(out, `Reset ${l}`, false);
+    commit(out2, `Reset ${l}`, false);
   };
   const autoRow = jsxs54("div", { className: "fw-autorow", children: [
     jsx63("span", { className: "fw-lbl", children: "Tone" }, "l"),
@@ -85004,7 +85063,7 @@ var PREFER_ADD = "flux2-klein";
 var clamp5 = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function boxFamilies(caps) {
   const fams = caps && Array.isArray(caps.families) ? caps.families : [];
-  const out = [], seen = /* @__PURE__ */ new Set();
+  const out2 = [], seen = /* @__PURE__ */ new Set();
   for (const f2 of fams) {
     if (!f2 || typeof f2.family !== "string" || seen.has(f2.family)) continue;
     const box = f2.operations && f2.operations.box;
@@ -85013,9 +85072,9 @@ function boxFamilies(caps) {
     const native = box.method === "native_boxes";
     const ops = f2.operations || {};
     const intents = BOX_INTENTS.filter((i2) => i2 === "move" ? box.move === true : i2 === "keep" ? true : native ? true : Boolean(ops[MASK_OP[i2]] && ops[MASK_OP[i2]].available));
-    out.push({ target: typeof box.target_id === "string" ? box.target_id : "", method: typeof box.method === "string" ? box.method : "", id: f2.family, label: typeof f2.label === "string" && f2.label ? f2.label.replace(/ Edit$/, "") : f2.family, native, move: box.move === true, intents, variantsMax: Number.isInteger(box.variants_max) ? clamp5(box.variants_max, 1, 4) : 4 });
+    out2.push({ target: typeof box.target_id === "string" ? box.target_id : "", method: typeof box.method === "string" ? box.method : "", id: f2.family, label: typeof f2.label === "string" && f2.label ? f2.label.replace(/ Edit$/, "") : f2.family, native, move: box.move === true, intents, variantsMax: Number.isInteger(box.variants_max) ? clamp5(box.variants_max, 1, 4) : 4 });
   }
-  return out;
+  return out2;
 }
 function boxIntentsOffered(families) {
   return BOX_INTENTS.filter((i2) => families.some((f2) => f2.intents.includes(i2)));
@@ -85097,14 +85156,14 @@ function boxPatch(list, id, patch, size, prompt = "") {
   });
 }
 function boxRefs(text2, list) {
-  const out = [];
+  const out2 = [];
   const re = /<([A-Za-z_][A-Za-z0-9_]{0,31})>/g;
   let m;
   while (m = re.exec(text2)) {
     const n = list.findIndex((b) => b.id === m[1]);
-    if (n >= 0) out.push({ s: m.index, e: m.index + m[0].length, id: m[1], n: n + 1 });
+    if (n >= 0) out2.push({ s: m.index, e: m.index + m[0].length, id: m[1], n: n + 1 });
   }
-  return out;
+  return out2;
 }
 var boxWire = (b) => ({ id: b.id, intent: b.intent, desc: String(b.desc || "").trim(), bbox: b.bbox.slice(), ...b.intent === "move" && b.target_bbox ? { target_bbox: b.target_bbox.slice() } : {} });
 function boxRunWhy(list, family) {
@@ -85377,11 +85436,11 @@ function useImageBox(ctx) {
       if (!s || s.error) throw new Error(s && s.error && s.error.message || "No answer");
       const rows = Array.isArray(s.rows) ? s.rows : null;
       const listText = rows ? JSON.stringify(rows) : "";
-      const full = typeof s.final_prompt === "string" ? s.final_prompt : String(s.instruction || s.prompt || "");
-      const text2 = rows && full.endsWith(listText) ? full.slice(0, full.length - listText.length).trim() : full;
-      const out = { state: "done", text: text2, full, rows, model: family ? family.label : "", mask: s.mask || null, operation: s.operation || "box" };
-      setFinal(out);
-      return out;
+      const full2 = typeof s.final_prompt === "string" ? s.final_prompt : String(s.instruction || s.prompt || "");
+      const text2 = rows && full2.endsWith(listText) ? full2.slice(0, full2.length - listText.length).trim() : full2;
+      const out2 = { state: "done", text: text2, full: full2, rows, model: family ? family.label : "", mask: s.mask || null, operation: s.operation || "box" };
+      setFinal(out2);
+      return out2;
     } catch (error) {
       const text2 = String(error && error.message || error).replace(/^\d+:\s*/, "").slice(0, 200);
       setFinal({ state: "failed", text: text2 });
@@ -85886,9 +85945,9 @@ function useImageEditWorkspace(ctx) {
       try {
         const c = selCanvas(wPx, hPx), g = c.getContext("2d", { willReadFrequently: true });
         g.drawImage(img, 0, 0, wPx, hPx);
-        const d = g.getImageData(0, 0, wPx, hPx).data, out2 = new Uint8Array(wPx * hPx);
-        for (let i2 = 0, j = 0; i2 < out2.length; i2++, j += 4) out2[i2] = d[j];
-        resolve(out2);
+        const d = g.getImageData(0, 0, wPx, hPx).data, out3 = new Uint8Array(wPx * hPx);
+        for (let i2 = 0, j = 0; i2 < out3.length; i2++, j += 4) out3[i2] = d[j];
+        resolve(out3);
       } catch (error) {
         reject(error);
       }
@@ -85906,21 +85965,21 @@ function useImageEditWorkspace(ctx) {
     const stale = () => seq2 !== objectSeqRef.current;
     const fetchMask = (payload) => maskJob(payload, stale);
     try {
-      const answer = await fetchMask(body2);
-      if (!answer || stale()) return;
-      if (answer.state === "failed") {
-        setObjectJob({ state: "failed", text: maskJobFailText(answer.error, "Object selection"), req });
+      const answer2 = await fetchMask(body2);
+      if (!answer2 || stale()) return;
+      if (answer2.state === "failed") {
+        setObjectJob({ state: "failed", text: maskJobFailText(answer2.error, "Object selection"), req });
         return;
       }
-      if (answer.state !== "done") {
+      if (answer2.state !== "done") {
         setObjectJob({ state: "failed", text: maskJobFailText({ code: "mask_job_timeout" }, "Object selection"), req });
         return;
       }
-      if (answer.empty || !answer.mask || !answer.mask.bbox) {
+      if (answer2.empty || !answer2.mask || !answer2.mask.bbox) {
         setObjectJob({ state: "failed", empty: true, text: req.mode === "text" ? `Nothing found for “${req.body.text}”` : "Nothing found there", req });
         return;
       }
-      const mask = await decodeMask(answer.mask.png_b64, doc2.w, doc2.h);
+      const mask = await decodeMask(answer2.mask.png_b64, doc2.w, doc2.h);
       if (seq2 !== objectSeqRef.current) return;
       let next = req.invert ? selInvert(mask) : mask;
       let attached = 0;
@@ -85930,7 +85989,7 @@ function useImageEditWorkspace(ctx) {
           if (seq2 !== objectSeqRef.current) return;
           if (subj && subj.state === "done" && subj.mask && subj.mask.png_b64 && !subj.empty) {
             const sm2 = await decodeMask(subj.mask.png_b64, doc2.w, doc2.h);
-            const bb = answer.mask.bbox, r = Math.max(16, 0.08 * Math.hypot(bb[2], bb[3]));
+            const bb = answer2.mask.bbox, r = Math.max(16, 0.08 * Math.hypot(bb[2], bb[3]));
             const joined = selAttach(next, sm2, doc2.w, doc2.h, r);
             attached = selArea(joined) - selArea(next);
             next = joined;
@@ -85941,7 +86000,7 @@ function useImageEditWorkspace(ctx) {
       next = selCombine(req.base !== void 0 ? req.base : doc2.mask, next, req.selMode);
       selCommit(doc2, next, req.label + SEL_MODE_WORD[req.selMode]);
       ctx.selBump();
-      setObjectLast({ ms: typeof answer.ms === "number" ? answer.ms : Date.now() - started, prompt: answer.prompt_id || "", coverage: answer.mask.coverage_pct, label: req.label, attached });
+      setObjectLast({ ms: typeof answer2.ms === "number" ? answer2.ms : Date.now() - started, prompt: answer2.prompt_id || "", coverage: answer2.mask.coverage_pct, label: req.label, attached });
       setObjectJob(null);
     } catch (error) {
       if (seq2 !== objectSeqRef.current) return;
@@ -86036,7 +86095,7 @@ function useImageEditWorkspace(ctx) {
     if (!flat2) return { why: "The picture could not be drawn" };
     return { pixels: { png_b64: b64(flat2.bytes), sha256: await sha256(flat2.bytes), recipe: flat2.recipe } };
   };
-  const out = useImageOutput({
+  const out2 = useImageOutput({
     ownerScope: ctx.w.ownerScope,
     stageId: ctx.stageId,
     selDoc: ctx.selDoc,
@@ -86049,11 +86108,11 @@ function useImageEditWorkspace(ctx) {
       void label2;
     }
   });
-  if (ctx.w.developBridgeRef.current) ctx.w.developBridgeRef.current.output = out.agentApi;
+  if (ctx.w.developBridgeRef.current) ctx.w.developBridgeRef.current.output = out2.agentApi;
   const fileSection = ctx.editOn && !ctx.sm ? jsxs57(FwSection, { id: "file", testid: "fw-file", title: "File", fixed: true, children: [
-    jsxs57(FieldRow, { className: "fw-prow", children: [jsx66("span", { className: "fw-lbl", children: "Picture" }, "l"), jsx66("div", { className: "fw-pctl", children: out.exportButton }, "c")] }, "row"),
-    out.exportPanel,
-    out.upLine
+    jsxs57(FieldRow, { className: "fw-prow", children: [jsx66("span", { className: "fw-lbl", children: "Picture" }, "l"), jsx66("div", { className: "fw-pctl", children: out2.exportButton }, "c")] }, "row"),
+    out2.exportPanel,
+    out2.upLine
   ] }, "file") : null;
   const editKey = (event) => {
     if (ctx.view !== "edit") return false;
@@ -86557,7 +86616,7 @@ function useImageEditWorkspace(ctx) {
     editInfoPanel,
     editModes,
     editMode,
-    upscaleRail: ctx.editOn ? [out.railButton, out.railMenu] : null,
+    upscaleRail: ctx.editOn ? [out2.railButton, out2.railMenu] : null,
     boxFoot: box.on && !ctx.sm ? box.foot : null,
     devReset: develop.devReset,
     genFoot: develop.genFoot,
@@ -87072,15 +87131,15 @@ var OUTPAINT_CSS = `
 import { GlyphSpinner as GlyphSpinner10, cn as cn22 } from "@hermes/plugin-sdk";
 import { jsx as jsx70, jsxs as jsxs60 } from "react/jsx-runtime";
 function imageSessionTakes(seen, { runJobs = [], job = null, shownPicture = null, cells = [], prompt = "", isHermes = () => false }) {
-  const out = seen.slice();
-  const has4 = (id) => out.some((t2) => t2.jobId === id);
-  const add = (jobId, picture, spec, label2) => {
-    if (jobId && picture && picture.src && !has4(jobId)) out.push({ jobId, picture, spec: spec || null, prompt, label: label2 || "", ...isHermes(jobId) ? { by: "hermes" } : {} });
+  const out2 = seen.slice();
+  const has4 = (id) => out2.some((t2) => t2.jobId === id);
+  const add2 = (jobId, picture, spec, label2) => {
+    if (jobId && picture && picture.src && !has4(jobId)) out2.push({ jobId, picture, spec: spec || null, prompt, label: label2 || "", ...isHermes(jobId) ? { by: "hermes" } : {} });
   };
-  for (const item of runJobs) add(item.jobId, item.picture, item.spec);
-  if (job && job.image_producer_job_id && job.state === "published") add(job.image_producer_job_id, shownPicture, job.render_spec);
-  for (const cell of cells) if (cell.state === "done") add(cell.jobId, cell.picture, cell.spec, cell.label);
-  return out.length > 48 ? out.slice(out.length - 48) : out;
+  for (const item of runJobs) add2(item.jobId, item.picture, item.spec);
+  if (job && job.image_producer_job_id && job.state === "published") add2(job.image_producer_job_id, shownPicture, job.render_spec);
+  for (const cell of cells) if (cell.state === "done") add2(cell.jobId, cell.picture, cell.spec, cell.label);
+  return out2.length > 48 ? out2.slice(out2.length - 48) : out2;
 }
 function ImageTakesStrip({ takes, current: current2, onPick, hermes = [] }) {
   const own2 = new Set(takes.map((t2) => t2.jobId));
@@ -87783,7 +87842,7 @@ var FW_SORT_CSS = `
 // desktop/film-suite/src/shared/ui/components/pick-row.js
 import { cn as cn24 } from "@hermes/plugin-sdk";
 import { jsx as jsx73, jsxs as jsxs62 } from "react/jsx-runtime";
-function FwPickRow({ handle, on, onToggle, toggleLabel, pic, name: name2, nameTitle, sub, onRemove, removeLabel, ids = {}, rowProps, children, className }) {
+function FwPickRow({ handle, on, onToggle, toggleLabel, pic, name: name2, nameTitle, sub: sub2, onRemove, removeLabel, ids = {}, rowProps, children, className }) {
   return jsxs62("div", { ...rowProps, className: cn24("fw-pick", !on && "is-off", className), "data-testid": ids.row, "data-on": on ? "true" : "false", children: [
     jsxs62("div", { className: "fw-pick-top", children: [
       handle || jsx73("span", { className: "fw-pick-hgap", "aria-hidden": "true" }, "h"),
@@ -87791,7 +87850,7 @@ function FwPickRow({ handle, on, onToggle, toggleLabel, pic, name: name2, nameTi
       jsx73("div", { className: "fw-pick-pic", children: pic }, "p"),
       jsxs62("div", { className: "fw-pick-n", children: [
         jsx73("span", { className: "fw-pick-name", "data-testid": ids.name, title: nameTitle || name2, children: name2 }, "n"),
-        sub ? jsx73("span", { className: "fw-pick-sub", children: sub }, "s") : null
+        sub2 ? jsx73("span", { className: "fw-pick-sub", children: sub2 }, "s") : null
       ] }, "n"),
       jsx73(FwButton, { variant: "ghost", icon: "x", className: "fw-pick-x", "aria-label": removeLabel, title: "Remove", "data-testid": ids.remove, onClick: onRemove }, "x")
     ] }, "top"),
@@ -88355,7 +88414,7 @@ async function requestThumbs(ids, { cachedOnly = false } = {}) {
   const want = [...new Set(ids)].filter((id) => !thumbCache2.has(id) && !thumbPending.has(id) && !(now - (thumbFailed.get(id) || -Infinity) < STYLE_THUMB_RETRY_MS));
   const batches = [];
   for (let i2 = 0; i2 < want.length; i2 += STYLE_THUMB_BATCH) batches.push(want.slice(i2, i2 + STYLE_THUMB_BATCH));
-  const settle = () => {
+  const settle2 = () => {
     while (thumbCache2.size > STYLE_THUMB_CACHE_MAX) thumbCache2.delete(thumbCache2.keys().next().value);
     thumbListeners.forEach((listener) => listener());
   };
@@ -88370,7 +88429,7 @@ async function requestThumbs(ids, { cachedOnly = false } = {}) {
         thumbFailed.delete(id);
       }
       rest2 = batch.filter((id) => !thumbCache2.has(id));
-      if (rest2.length < batch.length) settle();
+      if (rest2.length < batch.length) settle2();
     } catch {
       rest2 = batch;
     }
@@ -88390,7 +88449,7 @@ async function requestThumbs(ids, { cachedOnly = false } = {}) {
       for (const id of rest2) thumbFailed.set(id, at2);
     } finally {
       batch.forEach((id) => thumbPending.delete(id));
-      settle();
+      settle2();
     }
   }));
 }
@@ -88486,19 +88545,19 @@ function editPromptText(area2, next, fallback) {
   if (!ok5 || area2.value !== next) fallback(next);
 }
 function dropWords(text2, words2) {
-  let out = String(text2 || "");
+  let out2 = String(text2 || "");
   for (const word of words2 || []) {
     if (!word) continue;
-    const at2 = out.indexOf(word);
+    const at2 = out2.indexOf(word);
     if (at2 < 0) continue;
-    let before = out.slice(0, at2), after = out.slice(at2 + word.length);
+    let before = out2.slice(0, at2), after = out2.slice(at2 + word.length);
     if (before.endsWith(", ")) before = before.slice(0, -2);
     else if (/[.;:] $/.test(before)) before = before.slice(0, -1);
     else if (!before.trim()) after = after.replace(/^,\s*/, "");
     else before = before.replace(/\s+$/, "");
-    out = before + after;
+    out2 = before + after;
   }
-  return out;
+  return out2;
 }
 var STYLE_SEP = "\n\n";
 var onOf = (styles) => styles.filter((item) => item.on);
@@ -88644,10 +88703,10 @@ function usePromptBlocks({ promptRef, typed, setTyped, styles, setStyles, scope 
     setStyles(tracked.styles);
   }, [typed, styles, scope]);
   const insertTriggers = (words2) => {
-    const add = (Array.isArray(words2) ? words2 : [words2]).filter((word) => word && !typed.includes(word));
-    if (!add.length) return;
+    const add2 = (Array.isArray(words2) ? words2 : [words2]).filter((word) => word && !typed.includes(word));
+    if (!add2.length) return;
     let joined = (parsed ? parsed.head : typed).replace(/\s+$/, "");
-    for (const word of add) joined = joined ? joined + (/[,.;:]$/.test(joined) ? " " : ", ") + word : word;
+    for (const word of add2) joined = joined ? joined + (/[,.;:]$/.test(joined) ? " " : ", ") + word : word;
     edit(parsed && on.length ? composePrompt(joined, on.map((item) => item.text)) : joined);
   };
   const insertTrigger = (word) => insertTriggers([word]);
@@ -88959,8 +89018,8 @@ function useImageTarget(modelCatalog, profile, ownerScope, touchedRef = null) {
   const values2 = Object.fromEntries((descriptor?.controls || []).map((c) => [c.id, explicit[c.id] ?? c.default]));
   const requestControls = Object.fromEntries((descriptor?.controls || []).filter((c) => Object.hasOwn(explicit, c.id)).map((c) => [c.id, explicit[c.id]]));
   let controlError = "";
-  if (targetId === "minimax-h3-image-create-v1" && Number.isInteger(values2.steps) && values2.steps >= 1) {
-    for (const id of ["switch_at", "second_pass_start"]) {
+  if (Number.isInteger(values2.steps) && values2.steps >= 1) {
+    for (const id of descriptor?.run?.before_last_step || []) {
       if (!Object.hasOwn(requestControls, id)) values2[id] = Math.min(values2[id], values2.steps - 1);
       else if (requestControls[id] >= values2.steps && !controlError) {
         const label2 = descriptor.controls.find((c) => c.id === id)?.label || "Setting";
@@ -89184,9 +89243,9 @@ function useImageState(ctx) {
   const [stylesByScope, setStylesByScope] = useState(() => {
     const saved = storageGet(IMAGE_STYLES_KEY, null);
     if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
-    const out = {};
-    for (const [scope, list] of Object.entries(saved)) if (Array.isArray(list)) out[scope] = list.map(styleItem).filter(Boolean).slice(0, IMAGE_STYLES_MAX);
-    return out;
+    const out2 = {};
+    for (const [scope, list] of Object.entries(saved)) if (Array.isArray(list)) out2[scope] = list.map(styleItem).filter(Boolean).slice(0, IMAGE_STYLES_MAX);
+    return out2;
   });
   const styles = stylesByScope[ownerScope] || NO_STYLES;
   const setStyles = useCallback((next) => setStylesByScope((current2) => {
@@ -89526,8 +89585,8 @@ function useImageState(ctx) {
       for (const row2 of missing) {
         if (cancelled) return;
         try {
-          const full = await fetchPicture(row2.jobId);
-          const small = await shrinkPicture(full.src, KEPT_THUMB_PX);
+          const full2 = await fetchPicture(row2.jobId);
+          const small = await shrinkPicture(full2.src, KEPT_THUMB_PX);
           if (!cancelled) setThumbs((current2) => ({ ...current2, [row2.jobId]: small }));
         } catch {
           if (!cancelled) setThumbs((current2) => ({ ...current2, [row2.jobId]: "missing" }));
@@ -90609,9 +90668,9 @@ function imageBridgeSnapshot(live2) {
 var PANEL_SEED_MODES = ["fixed", "increment", "decrement", "random"];
 function panelSnapshot(pn) {
   if (!pn) return null;
-  const out = { seed_mode: pn.seedMode };
-  if (pn.runSize && pn.sizeNow) out.size = { format: pn.runSize.format, width: pn.sizeNow.width, height: pn.sizeNow.height, mp: pn.mpNow, batch: pn.runSize.batch, aspect_lock: Boolean(pn.aspectLock) };
-  return out;
+  const out2 = { seed_mode: pn.seedMode };
+  if (pn.runSize && pn.sizeNow) out2.size = { format: pn.runSize.format, width: pn.sizeNow.width, height: pn.sizeNow.height, mp: pn.mpNow, batch: pn.runSize.batch, aspect_lock: Boolean(pn.aspectLock) };
+  return out2;
 }
 async function panelBridgeAction(name2, p, pn, refuse5) {
   if (!pn) return refuse5("image_panel_unavailable", "The Generate controls are not shown (open the Generate tab).");
@@ -90671,13 +90730,13 @@ function modelLabel(target) {
   return String([fam, v.label].filter(Boolean).join(" ") || target.targetId || "").slice(0, 120);
 }
 function fieldOf2(c, value) {
-  const out = { id: String(c.id).slice(0, 64), label: String(c.label || c.id).slice(0, 120), kind: String(c.kind || "number").slice(0, 16) };
-  if (typeof value === "number" || typeof value === "boolean") out.value = value;
-  else out.value = String(value ?? "").slice(0, 400);
-  if (Number.isFinite(c.min)) out.min = c.min;
-  if (Number.isFinite(c.max)) out.max = Math.min(c.max, Number.MAX_SAFE_INTEGER);
-  if (Array.isArray(c.options)) out.options = c.options.slice(0, 64).map((o) => String(o).slice(0, 120));
-  return out;
+  const out2 = { id: String(c.id).slice(0, 64), label: String(c.label || c.id).slice(0, 120), kind: String(c.kind || "number").slice(0, 16) };
+  if (typeof value === "number" || typeof value === "boolean") out2.value = value;
+  else out2.value = String(value ?? "").slice(0, 400);
+  if (Number.isFinite(c.min)) out2.min = c.min;
+  if (Number.isFinite(c.max)) out2.max = Math.min(c.max, Number.MAX_SAFE_INTEGER);
+  if (Array.isArray(c.options)) out2.options = c.options.slice(0, 64).map((o) => String(o).slice(0, 120));
+  return out2;
 }
 var controlOf = (target, id) => target.descriptor.controls.find((c) => c.id === id) || null;
 var SAMPLING_FIELDS2 = { steps: "steps", cfg: "cfg", sampler: "sampler", scheduler: "scheduler", negative: "negative" };
@@ -91276,9 +91335,9 @@ function useImageBridge(ctx) {
       case "set_canvas": {
         const view = canvasBridgeRef.current;
         if (!view) return refuse5("image_nothing_to_open", "There is no picture on the canvas.");
-        const out = view.apply(p);
-        if (!out.ok) return refuse5("image_canvas_refused", out.reason);
-        return { ok: true, applied: out.applied, note: "canvas view set" };
+        const out2 = view.apply(p);
+        if (!out2.ok) return refuse5("image_canvas_refused", out2.reason);
+        return { ok: true, applied: out2.applied, note: "canvas view set" };
       }
       case "start_fresh":
         live2.startFresh();
@@ -91337,9 +91396,9 @@ function useImageBridge(ctx) {
       case "survey": {
         const surface = canvasBridgeRef.current && canvasBridgeRef.current.compare;
         if (!surface) return refuse5("image_compare_unavailable", "The Image canvas is not on screen.");
-        const out = await surface[action.action].apply(p);
-        if (!out.ok) return refuse5(action.action === "compare" ? "image_compare_refused" : "image_survey_refused", bridgeText(out.reason, 240));
-        return { ok: true, applied: out.applied, note: out.note };
+        const out2 = await surface[action.action].apply(p);
+        if (!out2.ok) return refuse5(action.action === "compare" ? "image_compare_refused" : "image_survey_refused", bridgeText(out2.reason, 240));
+        return { ok: true, applied: out2.applied, note: out2.note };
       }
       default:
         return refuse5("image_action_unsupported", "This Image action is not supported.");
@@ -91437,9 +91496,9 @@ var HERMES_STEP = {
   accept_edit: () => ({ what: "Edit · Accept", kind: "edit" })
 };
 function noteHermesStep(scope, action, result) {
-  const make = HERMES_STEP[action.action];
-  if (!make) return;
-  const step2 = make(action.payload || {}, result.applied || {});
+  const make2 = HERMES_STEP[action.action];
+  if (!make2) return;
+  const step2 = make2(action.payload || {}, result.applied || {});
   recordImageStep(scope, "hermes", step2.what, { kind: step2.kind, ...step2.jobId ? { jobId: step2.jobId } : {} });
 }
 var AGENT_WORDS = /\bstate\.|\bfollow\b|\brecorded\b|\bOK\b|[a-z]+_[a-z_]+|;|\bread the state\b/;
@@ -92736,7 +92795,7 @@ function TriggerChips({ words: words2, typed, onInsert, testid = "fim-lora-trigg
   }) });
 }
 var LORA_AUTO_TRIED = /* @__PURE__ */ new Set();
-function LoraDetail({ row: row2, added, full, onAdd, onRemove, typed, onInsert, onInfo }) {
+function LoraDetail({ row: row2, added, full: full2, onAdd, onRemove, typed, onInsert, onInfo }) {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState("");
   const [fetching, setFetching] = useState(false);
@@ -92816,7 +92875,7 @@ function LoraDetail({ row: row2, added, full, onAdd, onRemove, typed, onInsert, 
     ] }, "b"),
     jsxs69("div", { className: "stb-detail-f", children: [
       added ? jsx82(FwButton, { variant: "secondary", icon: "x", "data-testid": "lrb-remove", onClick: () => onRemove(row2), children: "Remove" }, "r") : null,
-      jsx82(FwButton, { variant: "primary", "data-testid": "lrb-add", disabled: added || !installed2 || full, title: added ? "Added" : !installed2 ? "Not installed" : full ? `Up to ${LORA_MAX} LoRAs` : "Add this LoRA", onClick: () => onAdd(row2), children: added ? "Added" : "Add LoRA" }, "a")
+      jsx82(FwButton, { variant: "primary", "data-testid": "lrb-add", disabled: added || !installed2 || full2, title: added ? "Added" : !installed2 ? "Not installed" : full2 ? `Up to ${LORA_MAX} LoRAs` : "Add this LoRA", onClick: () => onAdd(row2), children: added ? "Added" : "Add LoRA" }, "a")
     ] }, "f")
   ] });
 }
@@ -92861,8 +92920,8 @@ function LoraBrowser({ lib, catalogOptions, addedKeys, onAdd, onRemove, onClose,
     setSelected((lastAdded || items[0]).name);
   }, [itemsKey]);
   const current2 = items.find((row2) => row2.name === selected) || null;
-  const full = addedKeys.length >= LORA_MAX;
-  const add = (row2) => {
+  const full2 = addedKeys.length >= LORA_MAX;
+  const add2 = (row2) => {
     if (row2 && row2.installed !== false && !addedKeys.includes(row2.keyId)) onAdd(row2);
   };
   const move2 = (delta) => {
@@ -92959,7 +93018,7 @@ function LoraBrowser({ lib, catalogOptions, addedKeys, onAdd, onRemove, onClose,
               move2(-cols());
             } else if (event.key === "Enter" && current2) {
               event.preventDefault();
-              add(current2);
+              add2(current2);
             }
           },
           children: [
@@ -92975,7 +93034,7 @@ function LoraBrowser({ lib, catalogOptions, addedKeys, onAdd, onRemove, onClose,
                 title: row2.installed === false ? `${row2.label} · Not installed` : row2.label,
                 tabIndex: -1,
                 onClick: () => setSelected(row2.name),
-                onDoubleClick: () => add(row2),
+                onDoubleClick: () => add2(row2),
                 children: [
                   jsxs69("div", { style: { position: "relative" }, children: [
                     jsx82(LoraThumb, { row: row2 }, "i"),
@@ -92989,7 +93048,7 @@ function LoraBrowser({ lib, catalogOptions, addedKeys, onAdd, onRemove, onClose,
             lib.state === "loading" && !rows.length ? jsx82("div", { className: "stb-wait", children: jsx82(GlyphSpinner13, { ariaLabel: "Loading LoRAs" }) }, "w") : !items.length ? jsx82("div", { className: "stb-empty", "data-testid": "lrb-empty", children: "No LoRA matches" }, "e") : null
           ]
         }, "grid"),
-        jsx82(LoraDetail, { row: current2, added: current2 ? addedKeys.includes(current2.keyId) : false, full, onAdd: add, onRemove, typed, onInsert, onInfo: lib.patchRow }, "detail")
+        jsx82(LoraDetail, { row: current2, added: current2 ? addedKeys.includes(current2.keyId) : false, full: full2, onAdd: add2, onRemove, typed, onInsert, onInfo: lib.patchRow }, "detail")
       ]
     }, "dlg")
   ] });
@@ -93114,13 +93173,13 @@ var CMP_SKIP = ["batch_index", "schema"];
 function cmpFlat(spec) {
   if (!spec || typeof spec !== "object") return null;
   if (spec.controls && typeof spec.controls === "object") {
-    const out2 = { target_id: spec.target_id };
-    for (const [id, value] of Object.entries(spec.controls)) out2["control:" + id] = value;
-    return out2;
+    const out3 = { target_id: spec.target_id };
+    for (const [id, value] of Object.entries(spec.controls)) out3["control:" + id] = value;
+    return out3;
   }
-  const out = { ...spec };
-  for (const key of CMP_SKIP) delete out[key];
-  return out;
+  const out2 = { ...spec };
+  for (const key of CMP_SKIP) delete out2[key];
+  return out2;
 }
 function cmpValue(field, spec, prompt) {
   const key = labelKey(field);
@@ -93152,16 +93211,16 @@ function compareDiffN(items) {
   const prompts = items.map((item) => item.prompt == null ? null : String(item.prompt).trim());
   const known = prompts.every((p) => p != null);
   const fields = varyDiffFields(flat2.map((spec, i2) => ({ spec, prompt: known ? prompts[i2] : "" })));
-  const out = { recorded: true, fields: [], parts: items.map(() => []) };
+  const out2 = { recorded: true, fields: [], parts: items.map(() => []) };
   let sized = false;
   for (const field of fields) {
     const size = field === "Width" || field === "Height";
     if (size && sized) continue;
     if (size) sized = true;
-    out.fields.push(size ? "Size" : field);
-    flat2.forEach((spec, i2) => out.parts[i2].push(cmpValue(field, spec, prompts[i2])));
+    out2.fields.push(size ? "Size" : field);
+    flat2.forEach((spec, i2) => out2.parts[i2].push(cmpValue(field, spec, prompts[i2])));
   }
-  return out;
+  return out2;
 }
 function compareDiff(a, b) {
   const d = compareDiffN([a, b]);
@@ -93429,9 +93488,9 @@ function useImageCompare(ctx) {
     const L = liveRef.current;
     if (!L.ready) return current2;
     const next = fn(current2[side], L.panes[side], L.nat[side]);
-    const out = { ...current2, [side]: next };
-    if (L.linkedShown) out[cmpOther(side)] = match(next, side, cmpOther(side), L);
-    return out;
+    const out2 = { ...current2, [side]: next };
+    if (L.linkedShown) out2[cmpOther(side)] = match(next, side, cmpOther(side), L);
+    return out2;
   });
   const activeShown = mode === "slider" ? "a" : active;
   const zoomBy = (side, factor, cursor) => applyTo(side, (v, p, n) => cmpZoomAt(v, v.z * factor, cursor, p, n));
@@ -93892,7 +93951,7 @@ import { jsx as jsx87, jsxs as jsxs73 } from "react/jsx-runtime";
 // desktop/film-suite/src/shared/api/dependencies.js
 var WAITING = /^(Preparing the Audio engine, or restart Hermes|Preparing picture import, or restart Hermes|Preparing the Audio engine|Preparing picture import|Audio engine installed \u00b7 active after a Hermes restart|Picture import installed \u00b7 active after a Hermes restart)$/;
 function dependencyWaiting(text2) {
-  return WAITING.test(String(text2 || ""));
+  return WAITING.test(String(text2 || "")) || text2 === "Picture import needs Python packages that this Hermes has not set up. Hermes Desktop sets up plugin packages when it starts.";
 }
 
 // desktop/film-suite/src/image/module/film-suite-image-module.js
@@ -94039,10 +94098,10 @@ function FilmSuiteImageModule({ visible, onOpenLarge, onOpenMedia, onOpenJobs, o
     const area2 = promptRef.current;
     if (!area2) return;
     area2.style.height = "auto";
-    const full = area2.scrollHeight;
-    const h = promptH != null ? promptH : Math.min(full, FIM_PROMPT_OPEN_PX);
+    const full2 = area2.scrollHeight;
+    const h = promptH != null ? promptH : Math.min(full2, FIM_PROMPT_OPEN_PX);
     area2.style.height = h + "px";
-    area2.style.overflowY = full > h + 1 ? "auto" : "hidden";
+    area2.style.overflowY = full2 > h + 1 ? "auto" : "hidden";
   }, [typed, promptH, controlsOpen, sheet, inspTab]);
   const gripDown = (event) => {
     const area2 = promptRef.current;
@@ -95288,7 +95347,7 @@ function FilmSuiteImageModule({ visible, onOpenLarge, onOpenMedia, onOpenJobs, o
             }, children: [
               // B7/D5: plain Generate, its shortcut lives in the tooltip.
               jsx87("span", { children: busy2 ? "Starting…" : "Generate" }, "l"),
-              queued ? jsx87("span", { className: "fw-kbd fim-queued", "data-testid": "fim-queued", children: `${queued} queued` }, "q") : null
+              queued ? jsx87("span", { className: "fw-kbd fim-queued", "data-testid": "fim-queued", children: `${queued} waiting` }, "q") : null
             ] }, "g"),
             w.imageTarget.descriptor ? jsx87(TargetBatchPicker, { target: w.imageTarget }, "batch") : batchSpec && batchSpec.max > 1 ? jsx87("div", { className: "fw-box-n-sel fim-batch-n", "data-testid": "fim-batch-n", title: `Pictures per Generate (${batchSpec.min}–${batchSpec.max})`, children: jsx87("select", { className: "fw-select", "aria-label": "Pictures", value: String(w.runSize.batch), onChange: (e) => w.setRunSize({ batch: Number(e.target.value) }), children: Array.from({ length: batchSpec.max - batchSpec.min + 1 }, (_, i2) => batchSpec.min + i2).map((n) => jsx87("option", { value: String(n), children: `× ${n}` }, n)) }) }, "batch") : null
           ]
@@ -95602,18 +95661,18 @@ function duckOps(params) {
 var unduckOps = (track) => ({ ops: [{ op: "clear_volume_keys", track: track.id, auto_only: true }], label: `Ducking off on ${track.id}` });
 function duckedSpans(clip3, fps) {
   const keys = keysOf2(clip3, fps);
-  const out = [];
+  const out2 = [];
   let open = null;
   for (let i2 = 0; i2 < keys.length; i2 += 1) {
     const k = keys[i2];
     if (k.db < 0 && open === null) open = i2 > 0 ? keys[i2 - 1].at : clip3.start;
     if (k.db >= 0 && open !== null) {
-      out.push([open, k.at]);
+      out2.push([open, k.at]);
       open = null;
     }
   }
-  if (open !== null) out.push([open, clip3.end]);
-  return out.map(([a, b]) => [Math.max(clip3.start, a), Math.min(clip3.end, b)]).filter(([a, b]) => b > a);
+  if (open !== null) out2.push([open, clip3.end]);
+  return out2.map(([a, b]) => [Math.max(clip3.start, a), Math.min(clip3.end, b)]).filter(([a, b]) => b > a);
 }
 
 // desktop/film-suite/src/timeline/view/sel-look.js
@@ -95833,8 +95892,8 @@ function useSoundPeaks(project, model) {
     void (async () => {
       for (const ref of todo) {
         peaksCache2.set(pid + "|" + ref, null);
-        const out = await rest("/projects/timeline/peaks", { method: "POST", body: { project_ref: projectRef, ref, buckets_per_second: PEAKS_PER_SECOND }, timeoutMs: 12e4 }).catch(() => null);
-        if (out && Array.isArray(out.peaks)) peaksCache2.set(pid + "|" + ref, { peaks: out.peaks, bucketsPerSecond: out.buckets_per_second, samples: out.samples, sampleRate: out.sample_rate, channels: out.channels });
+        const out2 = await rest("/projects/timeline/peaks", { method: "POST", body: { project_ref: projectRef, ref, buckets_per_second: PEAKS_PER_SECOND }, timeoutMs: 12e4 }).catch(() => null);
+        if (out2 && Array.isArray(out2.peaks)) peaksCache2.set(pid + "|" + ref, { peaks: out2.peaks, bucketsPerSecond: out2.buckets_per_second, samples: out2.samples, sampleRate: out2.sample_rate, channels: out2.channels });
         else peaksCache2.delete(pid + "|" + ref);
         if (live2) setVersion((v) => v + 1);
       }
@@ -95993,7 +96052,7 @@ function SoundAdd({ model, edit, project, playhead }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const sound2 = model.tracks.filter((t2) => t2.role === "sound");
-  const full = sound2.length >= 3;
+  const full2 = sound2.length >= 3;
   useEffect(() => {
     if (!open) return void 0;
     const down = (e) => {
@@ -96030,7 +96089,7 @@ function SoundAdd({ model, edit, project, playhead }) {
       "aria-haspopup": "menu",
       "aria-expanded": open,
       "aria-label": "Sound",
-      title: full ? "Add sound files to A1-A3" : "Add a sound track (A1-A3) or sound files",
+      title: full2 ? "Add sound files to A1-A3" : "Add a sound track (A1-A3) or sound files",
       onPointerDown: (e) => e.stopPropagation(),
       onClick: () => setOpen((o) => !o),
       children: [jsx91(FwIcon, { name: "plus" }, "p"), jsx91(FwIcon, { name: "vol" }, "v")]
@@ -96053,10 +96112,10 @@ function SoundAdd({ model, edit, project, playhead }) {
         role: "menuitem",
         className: "fw-menu-i",
         "data-cmd": "track:" + role,
-        "aria-disabled": full ? "true" : void 0,
-        title: full ? "A cut holds three sound tracks (A1-A3)" : `A new ${SOUND_ROLES[role]} track`,
+        "aria-disabled": full2 ? "true" : void 0,
+        title: full2 ? "A cut holds three sound tracks (A1-A3)" : `A new ${SOUND_ROLES[role]} track`,
         onClick: () => {
-          if (!full) addTrack2(role);
+          if (!full2) addTrack2(role);
         },
         children: SOUND_ROLES[role]
       }, "t" + role))
@@ -96067,13 +96126,13 @@ async function addSoundFiles(project, { paths, role, track, at: at2, expectedRev
   const projectRef = musicProjectRef(project);
   if (!projectRef) throw new Error("No project open");
   const place2 = { expected_revision: expectedRevision, at_frame: Math.max(0, Math.round(at2 || 0)), by: "artist", ...track ? { track } : { role: role || "dialogue" } };
-  const out = await rest("/projects/timeline/audio/add", { method: "POST", body: { project_ref: projectRef, paths, place: place2 }, timeoutMs: 3e5 });
-  if (!out || out.error) {
-    const e = new Error(out && out.error && out.error.message || "The sound could not be added.");
-    e.code = out && out.error && out.error.code;
+  const out2 = await rest("/projects/timeline/audio/add", { method: "POST", body: { project_ref: projectRef, paths, place: place2 }, timeoutMs: 3e5 });
+  if (!out2 || out2.error) {
+    const e = new Error(out2 && out2.error && out2.error.message || "The sound could not be added.");
+    e.code = out2 && out2.error && out2.error.code;
     throw e;
   }
-  return out;
+  return out2;
 }
 var SOUND_CSS2 = MUTE_SOLO_CSS + `
 .tlv-shead{position:relative;display:flex;flex-direction:column;justify-content:center;gap:1px;min-width:0;width:100%}
@@ -96207,14 +96266,14 @@ async function readMediaMarks(scope) {
   if (next.state === "ok" || reading === ticket || cur.scope !== scope) applyRead(next);
 }
 function applyChange(items, change) {
-  const out = { ...items };
-  const mark = { ...out[change.item_id] || {} };
+  const out2 = { ...items };
+  const mark = { ...out2[change.item_id] || {} };
   for (const key of ["rating", "rejected", "kept", "tags"]) if (key in change) mark[key] = change[key];
   if ("kept" in change) mark.kept_at = change.kept ? Date.now() / 1e3 : null;
   const clean3 = Object.fromEntries(Object.entries(mark).filter(([, v]) => !(v === null || v === false || v === 0 || Array.isArray(v) && !v.length)));
-  if (Object.keys(clean3).length) out[change.item_id] = clean3;
-  else delete out[change.item_id];
-  return out;
+  if (Object.keys(clean3).length) out2[change.item_id] = clean3;
+  else delete out2[change.item_id];
+  return out2;
 }
 function otherFailures(cur, scope, list) {
   if (!cur || cur.scope !== scope || !cur.failed) return null;
@@ -96292,12 +96351,12 @@ function useMediaMarks(scope) {
 function withMarks(item, marks2) {
   if (!item || !marks2 || marks2.state !== "ok") return item;
   const mark = marks2.items[item.id] || {};
-  const out = { ...item, rating: Number.isInteger(mark.rating) ? mark.rating : 0, rejected: mark.rejected === true, tags: Array.isArray(mark.tags) ? mark.tags : [] };
+  const out2 = { ...item, rating: Number.isInteger(mark.rating) ? mark.rating : 0, rejected: mark.rejected === true, tags: Array.isArray(mark.tags) ? mark.tags : [] };
   if (item.kind === "video" || item.kind === "audio") {
-    out.kept = mark.kept === true;
-    out.keptAt = mark.kept && Number(mark.kept_at) > 0 ? mark.kept_at * 1e3 : null;
+    out2.kept = mark.kept === true;
+    out2.keptAt = mark.kept && Number(mark.kept_at) > 0 ? mark.kept_at * 1e3 : null;
   }
-  return out;
+  return out2;
 }
 function markKeyChanges(event, targets) {
   if (!targets.length || event.ctrlKey || event.metaKey || event.altKey) return null;
@@ -96423,14 +96482,14 @@ function useRequestOrder(key) {
 var same2 = (a, b) => JSON.stringify(a === void 0 ? null : a) === JSON.stringify(b === void 0 ? null : b);
 function planTouches(changes, board2, before, after) {
   const rec = (doc2, id) => (doc2 && doc2.shots || {})[id] || {};
-  const out = [];
+  const out2 = [];
   for (const c of changes || []) {
     const a = rec(before, c.shot), b = rec(after, c.shot);
-    for (const k of Object.keys(c.details || {})) if (!same2((a.details || {})[k], (b.details || {})[k])) out.push(`${k} of the shot`);
-    for (const k of ["pictures", "elements", "camera"]) if (k in c && !same2(a[k], b[k])) out.push(`${k} of the shot`);
+    for (const k of Object.keys(c.details || {})) if (!same2((a.details || {})[k], (b.details || {})[k])) out2.push(`${k} of the shot`);
+    for (const k of ["pictures", "elements", "camera"]) if (k in c && !same2(a[k], b[k])) out2.push(`${k} of the shot`);
   }
-  if (board2 && !same2((before && before.board_order || {})[board2.scene], (after && after.board_order || {})[board2.scene])) out.push("the board order");
-  return out;
+  if (board2 && !same2((before && before.board_order || {})[board2.scene], (after && after.board_order || {})[board2.scene])) out2.push("the board order");
+  return out2;
 }
 var conflictAnswer = (code2, what) => ({
   ok: false,
@@ -96441,6 +96500,10 @@ var conflictAnswer = (code2, what) => ({
 function ConflictNotice() {
   const notice = useValue18($planNotice);
   return notice ? jsx93("div", { className: "fpl-conflict", role: "status", "data-testid": "plan-conflict", children: notice }) : null;
+}
+function MarksWarning({ plan }) {
+  const w = plan && plan.warning;
+  return w && w.message ? jsx93("div", { className: "fpl-conflict", role: "status", "data-testid": "plan-marks-warning", "data-code": w.code || void 0, children: w.message }) : null;
 }
 
 // desktop/film-suite/src/planning/elements-ui.js
@@ -96457,13 +96520,13 @@ function useElements(projectRef, visible = true) {
   const read2 = async () => {
     if (!pid) return null;
     const t2 = order.ticket();
-    const out = await rest("/projects/elements/read", { method: "POST", body: { project_ref: projectRef }, timeoutMs: 2e4 }).catch(() => null);
+    const out2 = await rest("/projects/elements/read", { method: "POST", body: { project_ref: projectRef }, timeoutMs: 2e4 }).catch(() => null);
     if (!order.live(t2)) return null;
-    if (out && out.ok && order.show(t2)) {
-      ref.current = out;
-      setDoc(out);
+    if (out2 && out2.ok && order.show(t2)) {
+      ref.current = out2;
+      setDoc(out2);
     }
-    return out;
+    return out2;
   };
   useEffect(() => {
     ref.current = EMPTY_ELS;
@@ -96483,20 +96546,24 @@ function useElements(projectRef, visible = true) {
     for (let attempt = 0; attempt < 3; attempt++) {
       if (!list) return null;
       const t2 = order.ticket();
-      const out = await rest("/projects/elements/write", { method: "POST", body: { project_ref: projectRef, expected_revision: ref.current.revision || 0, changes: list, remove: remove2 }, timeoutMs: 2e4 }).catch(() => null);
+      const out2 = await rest("/projects/elements/write", { method: "POST", body: { project_ref: projectRef, expected_revision: ref.current.revision || 0, changes: list, remove: remove2 }, timeoutMs: 2e4 }).catch(() => null);
       if (!order.live(t2)) return { ok: false, reason_code: "project_changed", message: "Another project is open now; nothing was saved." };
-      if (out && out.ok) {
+      if (out2 && out2.ok) {
         if (order.show(t2)) {
-          ref.current = out;
-          setDoc(out);
+          ref.current = out2;
+          setDoc(out2);
         }
         $planNotice.set("");
-        return out;
+        return out2;
       }
-      if (!out || out.reason_code !== "elements_conflict") return out;
+      if (out2 && out2.reason_code !== "elements_conflict") {
+        if (out2.message) $planNotice.set(out2.message);
+        return out2;
+      }
+      if (!out2) return out2;
       const before = ref.current;
       const fresh = await read2();
-      if (!fresh || !fresh.ok) return out;
+      if (!fresh || !fresh.ok) return out2;
       if (derive) {
         list = derive(fresh);
         continue;
@@ -96504,9 +96571,9 @@ function useElements(projectRef, visible = true) {
       const named = [...list.map((c) => c.id || c.key), ...remove2];
       const moved = named.filter((n) => !same2(elementOf(before, n), elementOf(fresh, n)));
       if (moved.length) {
-        const answer = conflictAnswer("elements_conflict", moved.map((n) => (elementOf(fresh, n) || { name: n }).name));
-        $planNotice.set(answer.message);
-        return answer;
+        const answer2 = conflictAnswer("elements_conflict", moved.map((n) => (elementOf(fresh, n) || { name: n }).name));
+        $planNotice.set(answer2.message);
+        return answer2;
       }
     }
     return { ok: false, reason_code: "elements_conflict", message: "The elements kept changing; nothing was saved." };
@@ -96769,13 +96836,13 @@ function stillsOfClips(items) {
     const s = stemOf(item, CLIP_NAME);
     if (s && !clips.has(s)) clips.set(s, item.id);
   }
-  const out = /* @__PURE__ */ new Map();
-  if (!clips.size) return out;
+  const out2 = /* @__PURE__ */ new Map();
+  if (!clips.size) return out2;
   for (const item of items) if (item && item.kind === "image") {
     const s = stemOf(item, PICTURE_NAME2);
-    if (s && clips.has(s)) out.set(item.id, clips.get(s));
+    if (s && clips.has(s)) out2.set(item.id, clips.get(s));
   }
-  return out;
+  return out2;
 }
 function stillsUnderClips(items, map) {
   if (!map.size) return items;
@@ -96785,13 +96852,13 @@ function stillsUnderClips(items, map) {
     if (!after.has(k)) after.set(k, []);
     after.get(k).push(item);
   }
-  const out = [];
+  const out2 = [];
   for (const item of items) {
     if (map.has(item.id)) continue;
-    out.push(item);
-    if (after.has(item.id)) out.push(...after.get(item.id));
+    out2.push(item);
+    if (after.has(item.id)) out2.push(...after.get(item.id));
   }
-  return out;
+  return out2;
 }
 
 // desktop/film-suite/src/media/feed/media-library.js
@@ -96949,9 +97016,9 @@ function useCutRefs(project, visible) {
   const query = useQuery7({
     queryKey: [ID, "film-suite", "media-column-refs", projectId],
     queryFn: async () => {
-      const out = await rest("/projects/timeline/refs", { method: "POST", body: { project_ref: { project_id: projectId }, resolve: true }, timeoutMs: 3e4 });
-      const refs = out && Array.isArray(out.refs) ? out.refs.map((r) => r && r.ref).filter((ref) => typeof ref === "string") : [];
-      const sources = out && Array.isArray(out.sources) ? out.sources.filter((f2) => f2 && refs.includes(f2.ref)) : [];
+      const out2 = await rest("/projects/timeline/refs", { method: "POST", body: { project_ref: { project_id: projectId }, resolve: true }, timeoutMs: 3e4 });
+      const refs = out2 && Array.isArray(out2.refs) ? out2.refs.map((r) => r && r.ref).filter((ref) => typeof ref === "string") : [];
+      const sources = out2 && Array.isArray(out2.sources) ? out2.sources.filter((f2) => f2 && refs.includes(f2.ref)) : [];
       const files2 = sources.map((f2) => [f2.ref, cutItemOf(f2)]).filter(([, item]) => item && item.source === "file");
       return { refs, items: sources.map(cutItemOf).filter(Boolean), files: files2 };
     },
@@ -96975,8 +97042,8 @@ function useRejected(ownerScope, on, revision) {
   const query = useQuery7({
     queryKey: [ID, "film-suite", "media-column-rejected", ownerScope, revision],
     queryFn: async () => {
-      const out = await rest("/media/feed", { method: "POST", body: { schema: "studio.media-feed/1", owner_scope: ownerScope, mark: "rejected", limit: 500 }, timeoutMs: 3e4 });
-      return out && Array.isArray(out.items) ? out.items.map(normalizeMediaItem).filter(Boolean) : [];
+      const out2 = await rest("/media/feed", { method: "POST", body: { schema: "studio.media-feed/1", owner_scope: ownerScope, mark: "rejected", limit: 500 }, timeoutMs: 3e4 });
+      return out2 && Array.isArray(out2.items) ? out2.items.map(normalizeMediaItem).filter(Boolean) : [];
     },
     enabled: Boolean(rest && ownerScope && on)
   });
@@ -96987,8 +97054,8 @@ function useServerBinCounts(ownerScope, revision) {
   const query = useQuery7({
     queryKey: [ID, "film-suite", "media-column-bin-counts", ownerScope, revision],
     queryFn: async () => {
-      const out = await rest("/media/feed", { method: "POST", body: { schema: "studio.media-feed/1", owner_scope: ownerScope, limit: 1 }, timeoutMs: 3e4 });
-      const counts = out && out.bin_counts && typeof out.bin_counts === "object" ? out.bin_counts : null;
+      const out2 = await rest("/media/feed", { method: "POST", body: { schema: "studio.media-feed/1", owner_scope: ownerScope, limit: 1 }, timeoutMs: 3e4 });
+      const counts = out2 && out2.bin_counts && typeof out2.bin_counts === "object" ? out2.bin_counts : null;
       return counts && SERVER_BINS.every((b) => Number.isInteger(counts[b]) && counts[b] >= 0) ? counts : null;
     },
     enabled: Boolean(rest && ownerScope)
@@ -97090,7 +97157,7 @@ function useMediaColumn({ ownerScope, feed, page, project, jobs = [], narrow, on
   const withFiles = !sounds && (folderSounds.length > 0 || page === "timeline" && Boolean(refs.items && refs.items.some((item) => item.source === "file")));
   const openSong = useValue22($audioOpenSong);
   const base2 = useMemo(() => {
-    const seen = /* @__PURE__ */ new Set(), out = [];
+    const seen = /* @__PURE__ */ new Set(), out2 = [];
     const feedIds = new Set(feed.items.map((raw) => raw && raw.id));
     const cutItems = page === "timeline" && refs.items ? refs.items : [];
     for (const raw of [...folderSounds, ...feed.items, ...rejectedOn ? rejected : [], ...cutItems]) {
@@ -97099,9 +97166,9 @@ function useMediaColumn({ ownerScope, feed, page, project, jobs = [], narrow, on
       seen.add(raw.id);
       const item = raw.source === "file" && raw.takeId ? { ...withMarks({ ...raw, id: raw.takeId }, marks2), id: raw.id } : withMarks(raw, marks2);
       if (item.rejected && !rejectedOn) continue;
-      out.push({ ...item, inCut: refs.has(item.id) });
+      out2.push({ ...item, inCut: refs.has(item.id) });
     }
-    return out;
+    return out2;
   }, [feed.items, rejected, rejectedOn, marks2, refs, folderSounds, sounds, page]);
   const inBin = (item, bin2) => bin2 === "kept" ? item.kept : bin2 === "cut" ? item.inCut : bin2 === "uncut" ? !item.inCut : bin2 === "imported" ? item.targetId === IMPORT_TARGET_ID2 : bin2 === "rejected" ? item.rejected : JOB_BINS.includes(bin2) ? false : !item.rejected || view.showRejected;
   const jobList = (Array.isArray(jobs) ? jobs : []).filter((job) => job && !base2.some((item) => item.id === job.jobId));
@@ -97718,19 +97785,19 @@ function useShotPlan(projectRef, visible = true) {
   const ref = useRef(EMPTY2);
   const pid = projectRef && projectRef.project_id;
   const order = useRequestOrder(pid || "");
-  const show2 = (t2, out) => {
+  const show2 = (t2, out2) => {
     if (!order.show(t2)) return false;
-    ref.current = out;
-    setPlan(out);
+    ref.current = out2;
+    setPlan(out2);
     return true;
   };
   const read2 = async () => {
     if (!pid) return null;
     const t2 = order.ticket();
-    const out = await rest("/projects/shot-plan/read", { method: "POST", body: { project_ref: projectRef }, timeoutMs: 2e4 }).catch(() => null);
+    const out2 = await rest("/projects/shot-plan/read", { method: "POST", body: { project_ref: projectRef }, timeoutMs: 2e4 }).catch(() => null);
     if (!order.live(t2)) return null;
-    if (out && out.ok) show2(t2, out);
-    return out;
+    if (out2 && out2.ok) show2(t2, out2);
+    return out2;
   };
   useEffect(() => {
     ref.current = EMPTY2;
@@ -97749,27 +97816,31 @@ function useShotPlan(projectRef, visible = true) {
       const t2 = order.ticket();
       const body2 = { project_ref: projectRef, expected_revision: ref.current.revision || 0, changes: list || [] };
       if (board2) body2.board = board2;
-      const out = await rest("/projects/shot-plan/write", { method: "POST", body: body2, timeoutMs: 2e4 }).catch((e) => ({ ok: false, reason_code: "unreachable", message: String(e && e.message || e) }));
+      const out2 = await rest("/projects/shot-plan/write", { method: "POST", body: body2, timeoutMs: 2e4 }).catch((e) => ({ ok: false, reason_code: "unreachable", message: String(e && e.message || e) }));
       if (!order.live(t2)) return changed;
-      if (out && out.ok) {
-        show2(t2, out);
+      if (out2 && out2.ok) {
+        show2(t2, out2);
         $planNotice.set("");
-        return out;
+        return out2;
       }
-      if (!out || out.reason_code !== "plan_conflict") return out;
+      if (out2 && out2.retryable && out2.message) {
+        $planNotice.set(out2.message);
+        return out2;
+      }
+      if (!out2 || out2.reason_code !== "plan_conflict") return out2;
       const before = ref.current;
       const fresh = await read2();
       if (!order.live(t2)) return changed;
-      if (!fresh || !fresh.ok) return out;
+      if (!fresh || !fresh.ok) return out2;
       if (derive) {
         list = derive(fresh);
         continue;
       }
       const what = planTouches(list, board2, before, fresh);
       if (what.length) {
-        const answer = conflictAnswer("plan_conflict", what);
-        $planNotice.set(answer.message);
-        return answer;
+        const answer2 = conflictAnswer("plan_conflict", what);
+        $planNotice.set(answer2.message);
+        return answer2;
       }
     }
     return { ok: false, reason_code: "plan_conflict", message: "The plan kept changing; nothing was saved." };
@@ -97820,8 +97891,8 @@ function placeActLabels(strip2) {
 // desktop/film-suite/src/script/page/script-strip.js
 function eighthsText(n) {
   if (typeof n !== "number" || n <= 0) return "";
-  const whole2 = Math.floor(n / 8), rest2 = n % 8;
-  return [whole2 ? String(whole2) : "", rest2 ? `${rest2}/8` : ""].filter(Boolean).join(" ");
+  const whole3 = Math.floor(n / 8), rest2 = n % 8;
+  return [whole3 ? String(whole3) : "", rest2 ? `${rest2}/8` : ""].filter(Boolean).join(" ");
 }
 function placeOf(heading2) {
   return String(heading2 || "").replace(/^(?:INT\.?\/EXT|EXT\.?\/INT|I\/E|INT|EXT|EST)\.?\s+/i, "").replace(/\s+-\s+[^-]*$/, "").trim();
@@ -97850,9 +97921,9 @@ function stripWidths(groups2, room2) {
     if (!under.length) break;
     for (const c of under) fixed.add(c.id);
   }
-  const out = {};
-  for (const c of cells) out[c.id] = fixed.has(c.id) ? STRIP_MIN_CELL : Math.max(STRIP_MIN_CELL, Math.floor(Math.max(1, c.eighths || 0) * scale * 100) / 100);
-  return out;
+  const out2 = {};
+  for (const c of cells) out2[c.id] = fixed.has(c.id) ? STRIP_MIN_CELL : Math.max(STRIP_MIN_CELL, Math.floor(Math.max(1, c.eighths || 0) * scale * 100) / 100);
+  return out2;
 }
 function SceneStrip({ rows, shots, items, ownerScope, onJump, onMove, current: current2, plan = null }) {
   const stripRef = useRef(null);
@@ -97991,8 +98062,8 @@ function useNumbersLock({ data, editorRef, ownRest, projectRef, query, own: own2
     try {
       if (editorRef.current) await editorRef.current.flush();
       const current2 = Math.max(data.revision, editorRef.current ? editorRef.current.sync().revision : 0);
-      const out = await ownRest("/projects/script/numbers", { method: "POST", body: { project_ref: projectRef, expected_revision: current2, by: "artist", locked: want }, timeoutMs: 2e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-      if (!out || out.error) {
+      const out2 = await ownRest("/projects/script/numbers", { method: "POST", body: { project_ref: projectRef, expected_revision: current2, by: "artist", locked: want }, timeoutMs: 2e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+      if (!out2 || out2.error) {
         onError(want ? "The scene numbers were not locked; the script changed meanwhile." : "The scene numbers were not unlocked; the script changed meanwhile.");
         return;
       }
@@ -98164,7 +98235,7 @@ function boardScenes(data, plan) {
   const numbers = derived.numbers || {};
   const order = data.state && data.state.order || [];
   const shots = derived.shots || [];
-  const out = [];
+  const out2 = [];
   for (const sid of order) {
     const scene = data.state.scenes[sid];
     if (!scene || scene.omitted || !numbers[sid]) continue;
@@ -98173,9 +98244,9 @@ function boardScenes(data, plan) {
     const known = new Set(mine.map((s) => s.id));
     const ids = saved.filter((id) => known.has(id)).concat(mine.map((s) => s.id).filter((id) => !saved.includes(id)));
     const heading2 = String(scene.text || "").split("\n").find((l) => l.trim()) || "";
-    out.push({ sid, number: numbers[sid], heading: heading2.trim(), shots: ids.map((id) => mine.find((s) => s.id === id)) });
+    out2.push({ sid, number: numbers[sid], heading: heading2.trim(), shots: ids.map((id) => mine.find((s) => s.id === id)) });
   }
-  return out;
+  return out2;
 }
 function ShotCard({ shot, plan, items, ownerScope, fallback, selected, onSelect, onDropPicture, onMoveCard }) {
   const [drop2, setDrop] = useState(false);
@@ -98235,7 +98306,7 @@ function ShotCard({ shot, plan, items, ownerScope, fallback, selected, onSelect,
 }
 function ShotBoard({ data, plan, items, ownerScope, fallback, selected, onSelect, onDropPicture, onMove, onAddShot, hidden: hidden3, line = false }) {
   const scenes = boardScenes(data, plan);
-  return jsx100("div", { className: cn34("fpl-board", line && "has-line"), hidden: hidden3, "data-testid": "plan-board", "aria-label": "Board", children: scenes.map((scene) => {
+  return jsxs83("div", { className: cn34("fpl-board", line && "has-line"), hidden: hidden3, "data-testid": "plan-board", "aria-label": "Board", children: [jsx100(MarksWarning, { plan }, "marks"), ...scenes.map((scene) => {
     const total = scene.shots.reduce((sum2, s) => sum2 + (Number(shotOf(plan, s.id).details.dur) || 0), 0);
     const move2 = (from, to) => {
       const ids = scene.shots.map((s) => s.id);
@@ -98261,7 +98332,7 @@ function ShotBoard({ data, plan, items, ownerScope, fallback, selected, onSelect
         ] }, "add")
       ] }, "g")
     ] }, scene.sid);
-  }) });
+  })] });
 }
 
 // desktop/film-suite/src/planning/shot-details.js
@@ -98438,8 +98509,8 @@ function ShotTitle({ shot, onRename }) {
       setDraft(shot.text);
       return;
     }
-    const out = onRename ? await onRename(shot, next) : null;
-    if (!out || !out.ok) {
+    const out2 = onRename ? await onRename(shot, next) : null;
+    if (!out2 || !out2.ok) {
       setBad(true);
       setDraft(shot.text);
     }
@@ -98489,6 +98560,7 @@ function ShotTab({ shot, sceneNumber, plan, items, ownerScope, onWrite, elements
   const pane = (children) => jsx102("div", { className: "fw-insp-b fw-ins-b fss2-insp-pane", role: "tabpanel", "data-testid": "plan-shot-tab", "data-shot": shot.id, children });
   return pane([
     jsx102(ConflictNotice, {}, "conflict"),
+    jsx102(MarksWarning, { plan }, "marks"),
     jsx102(InspectorHead, { testid: "plan-shot-head", name: jsxs85("span", { className: "fss2-insp-t fpl-title-row", title: `${shot.number} ${shot.text}`, children: [jsx102("span", { className: "fss2-insp-num", children: shot.number }, "n"), jsx102(ShotTitle, { shot, onRename }, "t")] }), meta: sceneNumber ? `Scene ${sceneNumber}` : null }, "h"),
     jsx102(FwSection, {
       id: "pictures",
@@ -98544,8 +98616,8 @@ async function renameShotLine({ shot, text: text2, editorRef, query, ownRest, pr
   const index = lines.findIndex((l) => l.trim() === mine[at2].text && ++seen === same3);
   if (index < 0) return refuse("script_shot_unknown", "The shot line was not found in its scene.");
   lines[index] = lines[index].replace(mine[at2].text, next);
-  const out = await ownRest("/projects/script/scene/write", { method: "POST", body: { project_ref: projectRef, expected_revision: fresh.revision, by: "artist", scene: shot.scene, text: lines.join("\n") }, timeoutMs: 2e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-  if (!out || out.error) return refuse("script_conflict", "The scene changed meanwhile.");
+  const out2 = await ownRest("/projects/script/scene/write", { method: "POST", body: { project_ref: projectRef, expected_revision: fresh.revision, by: "artist", scene: shot.scene, text: lines.join("\n") }, timeoutMs: 2e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+  if (!out2 || out2.error) return refuse("script_conflict", "The scene changed meanwhile.");
   await query.refetch();
   if (editorRef.current) {
     await editorRef.current.reload();
@@ -98645,13 +98717,13 @@ function usePreviz(projectRef, scene, visible) {
   const read2 = async () => {
     if (!pid || !scene) return null;
     const t2 = order.ticket();
-    const out = await rest("/projects/previz/read", { method: "POST", body: { project_ref: projectRef, scene }, timeoutMs: 2e4 }).catch(() => null);
+    const out2 = await rest("/projects/previz/read", { method: "POST", body: { project_ref: projectRef, scene }, timeoutMs: 2e4 }).catch(() => null);
     if (!order.live(t2)) return null;
-    if (out && out.ok && order.show(t2)) {
-      ref.current = out;
-      setDoc(out);
+    if (out2 && out2.ok && order.show(t2)) {
+      ref.current = out2;
+      setDoc(out2);
     }
-    return out;
+    return out2;
   };
   useEffect(() => {
     ref.current = null;
@@ -98663,14 +98735,14 @@ function usePreviz(projectRef, scene, visible) {
   });
   const call3 = async (path, body2) => {
     const t2 = order.ticket();
-    const out = await rest(`/projects/previz/${path}`, { method: "POST", body: { project_ref: projectRef, ...body2 }, timeoutMs: 3e4 }).catch((e) => ({ ok: false, reason_code: "unreachable", message: String(e && e.message || e) }));
+    const out2 = await rest(`/projects/previz/${path}`, { method: "POST", body: { project_ref: projectRef, ...body2 }, timeoutMs: 3e4 }).catch((e) => ({ ok: false, reason_code: "unreachable", message: String(e && e.message || e) }));
     if (!order.live(t2)) return { ok: false, reason_code: "project_changed", message: "Another project or scene is open now." };
-    if (out && out.ok && order.show(t2)) {
-      ref.current = out;
-      setDoc(out);
+    if (out2 && out2.ok && order.show(t2)) {
+      ref.current = out2;
+      setDoc(out2);
       $planNotice.set("");
     }
-    return out;
+    return out2;
   };
   const setOf = (d) => d && d.scenes ? d.scenes[scene] : null;
   const writeSet = async (patch) => {
@@ -98678,20 +98750,20 @@ function usePreviz(projectRef, scene, visible) {
     let body2 = derive ? derive(setOf(ref.current)) : patch;
     for (let attempt = 0; attempt < 3; attempt++) {
       if (!body2) return null;
-      const out = await call3("write", { expected_revision: ref.current && ref.current.revision || 0, scene, set: body2 });
-      if (!out || out.reason_code !== "previz_conflict") return out;
+      const out2 = await call3("write", { expected_revision: ref.current && ref.current.revision || 0, scene, set: body2 });
+      if (!out2 || out2.reason_code !== "previz_conflict") return out2;
       const before = setOf(ref.current);
       const fresh = await read2();
-      if (!fresh || !fresh.ok) return out;
+      if (!fresh || !fresh.ok) return out2;
       if (derive) {
         body2 = derive(setOf(fresh));
         continue;
       }
       const moved = ["floor", "boxes", "figures"].filter((k) => k in body2 && !same2(before && before[k], setOf(fresh) && setOf(fresh)[k]));
       if (moved.length) {
-        const answer = conflictAnswer("previz_conflict", moved.map((k) => `the set's ${k}`));
-        $planNotice.set(answer.message);
-        return answer;
+        const answer2 = conflictAnswer("previz_conflict", moved.map((k) => `the set's ${k}`));
+        $planNotice.set(answer2.message);
+        return answer2;
       }
     }
     return { ok: false, reason_code: "previz_conflict", message: "The set kept changing; nothing was saved." };
@@ -98722,9 +98794,9 @@ function PvCanvas({ draw, deps, className, testid, width, height, onReady, child
     if (!c) return void 0;
     void loadRender().then((R3) => {
       if (gone2) return;
-      const out = draw(R3, c);
+      const out2 = draw(R3, c);
       c.dataset.drawn = String((Number(c.dataset.drawn) || 0) + 1);
-      if (onReady) onReady(out);
+      if (onReady) onReady(out2);
     }).catch(() => {
       if (c) c.dataset.drawn = "error";
     });
@@ -98801,13 +98873,13 @@ function PrevizView({ data, plan, scene, pv, active, onActive, playT, setPlayT, 
         "aria-label": `Shot ${shot.number} previz`,
         deps: [sig, size.w, size.h, playT],
         draw: (R3, c) => R3.viewInto(c, set, { id: shot.id, camera: shot.camera }, playT),
-        onReady: (out) => {
-          setKit(out && out.kit || "");
-          setRect(out && out.rect);
-          setHorizon(out && out.horizon || null);
-          setFace(out && out.face || null);
-          setFigs(out && out.figures || []);
-          setLightId(out && out.light || "");
+        onReady: (out2) => {
+          setKit(out2 && out2.kit || "");
+          setRect(out2 && out2.rect);
+          setHorizon(out2 && out2.horizon || null);
+          setFace(out2 && out2.face || null);
+          setFigs(out2 && out2.figures || []);
+          setLightId(out2 && out2.light || "");
         }
       }, "c") : null,
       // w23-pvlook (b) (Blender passepartout, Unreal Constrain Aspect Ratio): an opaque matte outside the gate, its
@@ -99012,17 +99084,17 @@ function PrevizInspector({ data, plan, scene, pv, shot: shotId, ownerScope, keyN
   const key = keyName3 === "end" && moving2 ? "end" : "start";
   const k = key === "end" ? cam.end || cam.start : cam.start;
   const writeCam = async (next) => {
-    const out = await pv.call("camera", { shot: shot.id, camera: next, expected_revision: Math.max(pv.doc && pv.doc.shot_plan_revision || 0, plan && plan.revision || 0) });
-    if (out && out.ok === false) {
-      setNote(out.message || "Not saved");
-      if (out.reason_code === "previz_conflict") void pv.read();
+    const out2 = await pv.call("camera", { shot: shot.id, camera: next, expected_revision: Math.max(pv.doc && pv.doc.shot_plan_revision || 0, plan && plan.revision || 0) });
+    if (out2 && out2.ok === false) {
+      setNote(out2.message || "Not saved");
+      if (out2.reason_code === "previz_conflict") void pv.read();
     }
-    return out;
+    return out2;
   };
   const writeFig = async (figure) => {
-    const out = await pv.call("figure", { scene, shot: shot.id, figure });
-    if (out && out.ok === false) setNote(out.message || "Not saved");
-    return out;
+    const out2 = await pv.call("figure", { scene, shot: shot.id, figure });
+    if (out2 && out2.ok === false) setNote(out2.message || "Not saved");
+    return out2;
   };
   const setKey = (patch) => {
     const nk = { pos: patch.pos || k.pos, at: patch.at || k.at };
@@ -99040,8 +99112,8 @@ function PrevizInspector({ data, plan, scene, pv, shot: shotId, ownerScope, keyN
   const keep = async () => {
     setBusy(true);
     try {
-      const out = await keepFrame({ set, shot, ownerScope, plan, pv, onPlanWrite });
-      setNote(out.ok ? "" : out.message || "Not kept");
+      const out2 = await keepFrame({ set, shot, ownerScope, plan, pv, onPlanWrite });
+      setNote(out2.ok ? "" : out2.message || "Not kept");
     } finally {
       setBusy(false);
     }
@@ -99049,8 +99121,8 @@ function PrevizInspector({ data, plan, scene, pv, shot: shotId, ownerScope, keyN
   const blockout = async () => {
     setBusy(true);
     try {
-      const out = await onBlockout(shot.id);
-      setNote(out && out.ok ? "" : out && out.message || "Not sent to Video");
+      const out2 = await onBlockout(shot.id);
+      setNote(out2 && out2.ok ? "" : out2 && out2.message || "Not sent to Video");
     } finally {
       setBusy(false);
     }
@@ -99206,9 +99278,9 @@ async function keepFrame({ set, shot, ownerScope, plan, pv, onPlanWrite }) {
   const w = 1280, h = Math.round(w / frame.camera.aspect / 2) * 2;
   const png = R3.shotPng(set, { id: shot.id, camera: shot.camera }, w, h, 0, false);
   const op = "imgop_" + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-  const out = await rest("/projects/image-producer/import", { method: "POST", timeoutMs: 12e4, body: { schema: "studio.image-import-request/1", owner_scope: ownerScope, operation_id: op, data_b64: png, file_name: `Previz ${shot.number}.png` } }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-  if (!out || out.error || !out.image_producer_job_id) return { ok: false, reason_code: "previz_keep_failed", message: out && out.error && out.error.message || "The frame was not kept." };
-  const item = out.image_producer_job_id;
+  const out2 = await rest("/projects/image-producer/import", { method: "POST", timeoutMs: 12e4, body: { schema: "studio.image-import-request/1", owner_scope: ownerScope, operation_id: op, data_b64: png, file_name: `Previz ${shot.number}.png` } }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+  if (!out2 || out2.error || !out2.image_producer_job_id) return { ok: false, reason_code: "previz_keep_failed", message: out2 && out2.error && out2.error.message || "The frame was not kept." };
+  const item = out2.image_producer_job_id;
   const old = set.kept && set.kept[shot.id] ? set.kept[shot.id].item : null;
   const ops = [...old && old !== item ? [{ op: "remove", item: old }] : [], { op: "add", item, role: "previz" }, { op: "role", item, role: "previz" }];
   const saved = await onPlanWrite([{ shot: shot.id, pictures_ops: ops }]);
@@ -99239,7 +99311,7 @@ function tagAt(f2, rect, name2) {
   return { x: clampX(above.x), y: rect.y - 6 - h, place: "off" };
 }
 function placeTags(list, rect) {
-  const h = 16, gap = 4, m = 8, done = [], out = /* @__PURE__ */ new Map();
+  const h = 16, gap = 4, m = 8, done = [], out2 = /* @__PURE__ */ new Map();
   const W3 = (name2) => String(name2 || "").length * 7 + 10;
   const box = (c, w) => ({ x0: c.x, x1: c.x + w, y0: c.y, y1: c.y + h });
   const hit2 = (a, b) => a.x0 < b.x1 + gap && b.x0 < a.x1 + gap && a.y0 < b.y1 + gap && b.y0 < a.y1 + gap;
@@ -99270,9 +99342,9 @@ function placeTags(list, rect) {
     };
     const pick = cands.find(ok5) || cands.find((c) => !done.some((d) => hit2(box(c, w), d))) || base2;
     done.push(box(pick, w));
-    out.set(f2.id, pick);
+    out2.set(f2.id, pick);
   }
-  return out;
+  return out2;
 }
 var autoLight = (heading2) => {
   const h = String(heading2 || "").toUpperCase(), ext = /^\s*(EXT|E\/I)\b/.test(h) && !/INT\.?\s*\/\s*EXT/.test(h), t2 = /(DAWN|SUNRISE)/.test(h) ? "Dawn" : /(DUSK|SUNSET|EVENING|MAGIC)/.test(h) ? "Dusk" : /NIGHT/.test(h) ? "Night" : /(DAY|NOON|MORNING|AFTERNOON)/.test(h) ? "Day" : ext ? "Day" : "Night";
@@ -99352,12 +99424,12 @@ async function referencesTarget() {
   return null;
 }
 function blockoutRefusal({ on, shot, set }) {
-  if (!on) return refuse2("script_previz_closed", "Previz is not open. Open the Script page in the Previz view (script_view {view: previz}) first.");
+  if (!on) return refuse2("script_previz_closed", "Previz is not open. The script_view {view: previz} action opens it on the Script page.");
   if (!shot || !set) return refuse2("script_shot_unknown", "No such shot in the scene Previz shows.");
-  if (!shot.stored || !shot.camera) return refuse2("previz_no_camera", `This shot has no camera. Set the camera of ${shot.number || "the shot"} in the Previz inspector first.`);
+  if (!shot.stored || !shot.camera) return refuse2("previz_no_camera", `This shot has no camera. You can set one for ${shot.number || "the shot"} in the Previz inspector.`);
   const kept = set.kept && set.kept[shot.id];
-  if (!kept || !kept.item) return refuse2("previz_no_kept_frame", `Keep a frame first: Keep frame (K) on ${shot.number || "the shot"} makes the keyframe of the take.`);
-  if (kept.sig !== frameSignature(set, { id: shot.id, camera: shot.camera })) return refuse2("previz_kept_frame_stale", `The kept frame of ${shot.number || "the shot"} no longer shows its camera: Update frame first.`);
+  if (!kept || !kept.item) return refuse2("previz_no_kept_frame", `No frame kept for ${shot.number || "the shot"}. Keep frame (K) sets the keyframe for this take.`);
+  if (kept.sig !== frameSignature(set, { id: shot.id, camera: shot.camera })) return refuse2("previz_kept_frame_stale", `The kept frame for ${shot.number || "the shot"} no longer matches the camera. Update frame captures the current view.`);
   return null;
 }
 async function useAsBlockout({ on, shot, set, projectRef, ownerScope, renderNormalClip: renderNormalClip2 }) {
@@ -99372,10 +99444,10 @@ async function useAsBlockout({ on, shot, set, projectRef, ownerScope, renderNorm
   const still = await stageOpeningFrame(ownerScope, set.kept[shot.id].item);
   if (still.error) return refuse2("previz_kept_frame_unavailable", `The kept frame cannot be used: ${still.error}`);
   const label2 = `Blockout ${shot.number || ""}`.trim();
-  let settle = () => {
+  let settle2 = () => {
   };
   const placed = new Promise((resolve) => {
-    settle = resolve;
+    settle2 = resolve;
     setTimeout(() => resolve(null), PLACED_WAIT_MS);
   });
   $shootControlRequest.set({
@@ -99393,7 +99465,7 @@ async function useAsBlockout({ on, shot, set, projectRef, ownerScope, renderNorm
     note: plan.note,
     holdsShot: plan.holds_shot,
     blockouts: Array.isArray(clip3.camera_references) ? clip3.camera_references : [],
-    settle,
+    settle: settle2,
     n: Date.now()
   });
   const slot = await placed;
@@ -99452,9 +99524,9 @@ function usePrevizWire({ data, plan, live: live2, view, shotSel, setShotSel, car
     setBusy(true);
     setError("");
     try {
-      const out = await pv.call("review", { action, proposal: proposal.id });
-      if (!out || !out.ok) setError(out && out.message || "Not undone.");
-      return out && out.ok ? ok3({ proposal: proposal.id, state: out.state }) : refuse3(out && out.reason_code || "previz_review_failed", out && out.message || "Not undone.");
+      const out2 = await pv.call("review", { action, proposal: proposal.id });
+      if (!out2 || !out2.ok) setError(out2 && out2.message || "Not undone.");
+      return out2 && out2.ok ? ok3({ proposal: proposal.id, state: out2.state }) : refuse3(out2 && out2.reason_code || "previz_review_failed", out2 && out2.message || "Not undone.");
     } finally {
       setBusy(false);
     }
@@ -99493,7 +99565,7 @@ function previzCommands(live2, refuse5) {
     { id: "previz_keep", agent: true, run: (p) => byShot(live2.previzKeep, p) },
     // VID-214: Use as blockout, the same handler as Previz > More > Use as blockout. Without the Previz view the live
     // handler is not set, so the answer says what is missing in the artist's words.
-    { id: "previz_blockout", agent: true, run: (p) => typeof p.shot !== "string" ? refuse5("script_bad_payload", SHOT_PAYLOAD) : live2.previzBlockout ? live2.previzBlockout(p.shot) : refuse5("script_previz_closed", "Previz is not open. Open the Script page in the Previz view (script_view {view: previz}) first.") }
+    { id: "previz_blockout", agent: true, run: (p) => typeof p.shot !== "string" ? refuse5("script_bad_payload", SHOT_PAYLOAD) : live2.previzBlockout ? live2.previzBlockout(p.shot) : refuse5("script_previz_closed", "Previz is not open. The script_view {view: previz} action opens it on the Script page.") }
   ];
 }
 
@@ -99518,11 +99590,11 @@ function useHermesDid({ data, projectRef, ownRest, editorRef, own: own2, query, 
   const pid = projectRef.project_id;
   const fetchRecord = async () => {
     const n = ++asked.current, ep = handEpoch.current, during = handPending.current > 0;
-    const out = await rest("/projects/script/review", { method: "POST", body: { project_ref: projectRef }, timeoutMs: 2e4 }).catch(() => null);
-    if (!(out && out.scenes && typeof out.scenes === "object")) return out;
-    if (n === asked.current && ep === handEpoch.current && !during && handPending.current === 0) setRecord(out);
+    const out2 = await rest("/projects/script/review", { method: "POST", body: { project_ref: projectRef }, timeoutMs: 2e4 }).catch(() => null);
+    if (!(out2 && out2.scenes && typeof out2.scenes === "object")) return out2;
+    if (n === asked.current && ep === handEpoch.current && !during && handPending.current === 0) setRecord(out2);
     else stale.current = true;
-    return out;
+    return out2;
   };
   useEffect(() => {
     setRecord(null);
@@ -99543,18 +99615,18 @@ function useHermesDid({ data, projectRef, ownRest, editorRef, own: own2, query, 
   const post2 = async (body2, hand = null) => {
     const n = ++asked.current, ep = hand ? hand.ep : handEpoch.current, during = !hand && handPending.current > 0;
     const e = editorRef.current, base2 = body2.baselines && e && e.sync ? { base_revision: body2.base_revision === void 0 ? e.sync().revision : body2.base_revision } : {};
-    const out = await ownRest("/projects/script/review", { method: "POST", body: { project_ref: projectRef, ...body2, ...base2 }, timeoutMs: 3e4 }).catch((e2) => ({ error: { code: e2 && e2.body && e2.body.error && e2.body.error.code || "", message: String(e2 && e2.message || e2), details: e2 && e2.body && e2.body.error && e2.body.error.details || null } }));
-    if (!(out && !out.error && out.scenes)) return out;
+    const out2 = await ownRest("/projects/script/review", { method: "POST", body: { project_ref: projectRef, ...body2, ...base2 }, timeoutMs: 3e4 }).catch((e2) => ({ error: { code: e2 && e2.body && e2.body.error && e2.body.error.code || "", message: String(e2 && e2.message || e2), details: e2 && e2.body && e2.body.error && e2.body.error.details || null } }));
+    if (!(out2 && !out2.error && out2.scenes)) return out2;
     const ok5 = hand ? ep === handEpoch.current : n === asked.current && ep === handEpoch.current && !during && handPending.current === 0;
-    if (ok5) setRecord(out);
+    if (ok5) setRecord(out2);
     else stale.current = true;
-    return out;
+    return out2;
   };
   const hermesRev = (rec) => rec && typeof rec.hermes_revision === "number" ? rec.hermes_revision : 0;
-  const conflict = (out) => Boolean(out && out.error && out.error.code === "review_conflict");
-  const staleBase = (out) => Boolean(out && out.error && out.error.code === "review_stale_base");
-  const conflictRev = (out) => {
-    const now = out && out.error && out.error.details && out.error.details.current;
+  const conflict = (out2) => Boolean(out2 && out2.error && out2.error.code === "review_conflict");
+  const staleBase = (out2) => Boolean(out2 && out2.error && out2.error.code === "review_stale_base");
+  const conflictRev = (out2) => {
+    const now = out2 && out2.error && out2.error.details && out2.error.details.current;
     return now && typeof now.hermes_revision === "number" ? now.hermes_revision : null;
   };
   live2.onHermesEdit = async ({ before, after }) => {
@@ -99567,8 +99639,8 @@ function useHermesDid({ data, projectRef, ownRest, editorRef, own: own2, query, 
     const baselines = {};
     for (const s of after) if (s.scene && was.has(s.scene) && was.get(s.scene) !== s.text && !(s.scene in known)) baselines[s.scene] = was.get(s.scene);
     if (!Object.keys(baselines).length) return;
-    const out = await post2({ baselines, expected_hermes_revision: hermesRev(record) });
-    if (conflict(out) || staleBase(out)) void fetchRecord();
+    const out2 = await post2({ baselines, expected_hermes_revision: hermesRev(record) });
+    if (conflict(out2) || staleBase(out2)) void fetchRecord();
   };
   live2.onHandEdit = (ids) => {
     const ed2 = editorRef.current;
@@ -99583,17 +99655,17 @@ function useHermesDid({ data, projectRef, ownRest, editorRef, own: own2, query, 
     const decided = hermesRev(record);
     handPending.current++;
     handChain.current = handChain.current.then(async () => {
-      const out = await post2({ baselines, expected_hermes_revision: decided }, hand);
-      if (staleBase(out)) {
-        const now2 = out.error.details && out.error.details.current ? out.error.details.current.revision : null, from = editorRef.current ? editorRef.current.sync().revision : null;
+      const out2 = await post2({ baselines, expected_hermes_revision: decided }, hand);
+      if (staleBase(out2)) {
+        const now2 = out2.error.details && out2.error.details.current ? out2.error.details.current.revision : null, from = editorRef.current ? editorRef.current.sync().revision : null;
         const ownOnly = typeof now2 === "number" && typeof from === "number" && Array.from({ length: Math.max(0, now2 - from) }, (_, k) => from + 1 + k).every((r) => own2.current.revisions.has(r));
-        const again2 = ownOnly ? await post2({ baselines, expected_hermes_revision: decided, base_revision: now2 }, hand) : out;
+        const again2 = ownOnly ? await post2({ baselines, expected_hermes_revision: decided, base_revision: now2 }, hand) : out2;
         if (!ownOnly || staleBase(again2) || conflict(again2)) stale.current = true;
         return;
       }
-      if (!conflict(out)) return;
-      const now = conflictRev(out);
-      const again = now === null ? out : await post2({ baselines, expected_hermes_revision: now }, hand);
+      if (!conflict(out2)) return;
+      const now = conflictRev(out2);
+      const again = now === null ? out2 : await post2({ baselines, expected_hermes_revision: now }, hand);
       if (conflict(again) || staleBase(again) || now === null) stale.current = true;
     }).catch(() => null).then(() => {
       handPending.current--;
@@ -99634,13 +99706,13 @@ function useHermesDid({ data, projectRef, ownRest, editorRef, own: own2, query, 
     const others = changes.filter((x) => x.scene === c2.scene && x.id !== c2.id).map((x) => x.id);
     const base2 = others.length ? e.actions.reviewText(c2.scene, { keepIds: [c2.id] }) : null;
     await e.flush();
-    const out = await post2({ baselines: { [c2.scene]: base2 }, expected_hermes_revision: hermesRev(record) });
-    if (conflict(out) || staleBase(out)) await fetchRecord();
-    if (staleBase(out)) {
+    const out2 = await post2({ baselines: { [c2.scene]: base2 }, expected_hermes_revision: hermesRev(record) });
+    if (conflict(out2) || staleBase(out2)) await fetchRecord();
+    if (staleBase(out2)) {
       setError("Changed since");
       return { ok: false, reason_code: "review_stale_base", message: "The scene changed in another window; nothing was accepted." };
     }
-    if (!out || out.error) {
+    if (!out2 || out2.error) {
       setError("Not accepted");
       return { ok: false, reason_code: "script_hermes_not_accepted", message: "The script changed meanwhile; nothing was accepted." };
     }
@@ -99652,19 +99724,19 @@ function useHermesDid({ data, projectRef, ownRest, editorRef, own: own2, query, 
     await e.flush();
     const text2 = e.actions.reviewText(c2.scene, { undoIds: [c2.id] });
     const expected = Math.max(data.revision, e.sync().revision);
-    const out = await post2({ undo: [{ scene: c2.scene, text: text2 }], expected_revision: expected, by });
-    if (!out || out.error) {
+    const out2 = await post2({ undo: [{ scene: c2.scene, text: text2 }], expected_revision: expected, by });
+    if (!out2 || out2.error) {
       setError("Changed since");
       return { ok: false, reason_code: "script_hermes_changed_since", message: "The scene changed after Hermes; nothing was undone." };
     }
     await refreshEditor();
-    return { ok: true, reason_code: null, message: null, applied: { undone: c2.id, revision: out.revision } };
+    return { ok: true, reason_code: null, message: null, applied: { undone: c2.id, revision: out2.revision } };
   });
   const acceptAll = () => run("accept", async () => {
     if (!changes.length && !(record && Object.keys(record.scenes).length)) return nothing("accept");
-    const out = await post2({ clear: true, expected_hermes_revision: hermesRev(record) });
-    if (conflict(out)) await fetchRecord();
-    if (!out || out.error) {
+    const out2 = await post2({ clear: true, expected_hermes_revision: hermesRev(record) });
+    if (conflict(out2)) await fetchRecord();
+    if (!out2 || out2.error) {
       setError("Not accepted");
       return { ok: false, reason_code: "script_hermes_not_accepted", message: "Nothing was accepted." };
     }
@@ -99675,13 +99747,13 @@ function useHermesDid({ data, projectRef, ownRest, editorRef, own: own2, query, 
     if (!e || !record || !Object.keys(record.scenes).length) return nothing("undo");
     await e.flush();
     const undo2 = Object.entries(record.scenes).map(([scene, text2]) => ({ scene, text: text2 }));
-    const out = await post2({ undo: undo2, expected_revision: Math.max(data.revision, e.sync().revision), by });
-    if (!out || out.error) {
+    const out2 = await post2({ undo: undo2, expected_revision: Math.max(data.revision, e.sync().revision), by });
+    if (!out2 || out2.error) {
       setError("Changed since");
       return { ok: false, reason_code: "script_hermes_changed_since", message: "The script changed after Hermes; nothing was undone." };
     }
     await refreshEditor();
-    return { ok: true, reason_code: null, message: null, applied: { undone: undo2.length, revision: out.revision } };
+    return { ok: true, reason_code: null, message: null, applied: { undone: undo2.length, revision: out2.revision } };
   });
   const go = (step2) => {
     const e = editorRef.current;
@@ -99717,10 +99789,10 @@ var iconBtn = (testid, label2, icon, onClick, disabled = false, extra = {}) => j
 function HermesDidLine({ entry: entry2, busy: busy2, error, onUndoAll, onAcceptAll, onGo }) {
   const where = entry2.scenes.length > 1 ? `${entry2.scenes.length} scenes` : `Scene ${entry2.number}`;
   const what = `${entry2.count} ${entry2.count === 1 ? "change" : "changes"}`;
-  const full = [`Hermes ${entry2.at} · ${entry2.label}`, `${where} · ${what}`, `${entry2.current + 1}/${entry2.count}: ${entry2.change.before || "—"} → ${entry2.change.after || "—"}`].join("\n");
+  const full2 = [`Hermes ${entry2.at} · ${entry2.label}`, `${where} · ${what}`, `${entry2.current + 1}/${entry2.count}: ${entry2.change.before || "—"} → ${entry2.change.after || "—"}`].join("\n");
   return jsxs87("div", { className: "fss2-hd", role: "status", "data-testid": "script-hermes", "data-count": String(entry2.count), children: [
     jsx105(HermesMark, { decorative: true, className: "fss2-hd-mark" }, "h"),
-    jsxs87("span", { className: "fss2-hd-text", "data-testid": "script-hermes-text", title: full, children: [
+    jsxs87("span", { className: "fss2-hd-text", "data-testid": "script-hermes-text", title: full2, children: [
       jsx105("span", { className: "fss2-hd-at", children: `Hermes ${entry2.at}` }, "a"),
       jsx105("span", { children: ` · ${where} · ${what}` }, "l")
     ] }, "t"),
@@ -99843,16 +99915,16 @@ function labelForms(label2, phrases = null) {
     });
   }
   const words2 = text2.split(" ");
-  const out = [text2];
-  for (let k = words2.length - 1; k >= 1; k -= 1) out.push(words2.slice(0, k).join(" ").replace(/[,;:·–-]+$/, "") + "…");
-  return out;
+  const out2 = [text2];
+  for (let k = words2.length - 1; k >= 1; k -= 1) out2.push(words2.slice(0, k).join(" ").replace(/[,;:·–-]+$/, "") + "…");
+  return out2;
 }
 function lineForms(head2, label2, segments = [], phrases = null) {
-  const segs = segments.filter(Boolean), n = segs.length, out = [];
-  for (let k = n; k >= 1; k -= 1) out.push(`${head2}${label2}: ${segs.slice(0, k).join(" · ")}${k < n ? ` · +${n - k} more change${n - k === 1 ? "" : "s"}` : ""}`);
-  for (const form of labelForms(label2, phrases)) out.push(head2 + form);
-  if (head2) out.push(head2.replace(/\s*·\s*$/, ""));
-  return out;
+  const segs = segments.filter(Boolean), n = segs.length, out2 = [];
+  for (let k = n; k >= 1; k -= 1) out2.push(`${head2}${label2}: ${segs.slice(0, k).join(" · ")}${k < n ? ` · +${n - k} more change${n - k === 1 ? "" : "s"}` : ""}`);
+  for (const form of labelForms(label2, phrases)) out2.push(head2 + form);
+  if (head2) out2.push(head2.replace(/\s*·\s*$/, ""));
+  return out2;
 }
 var canvas = null;
 var widthOf = (el, text2) => {
@@ -99903,11 +99975,11 @@ function TwoLines({ text: text2, className }) {
   useLayoutEffect(() => {
     const el = ref.current, node = el && el.firstChild;
     if (!node || node.nodeType !== 3) return;
-    const full = String(text2 || "");
-    node.data = full;
+    const full2 = String(text2 || "");
+    node.data = full2;
     const max = 2 * parseFloat(getComputedStyle(el).lineHeight) + 1;
     if (el.scrollHeight <= max) return;
-    const words2 = full.split(/\s+/);
+    const words2 = full2.split(/\s+/);
     let lo = 1, hi = words2.length - 1;
     while (lo < hi) {
       const mid = Math.ceil((lo + hi) / 2);
@@ -100116,13 +100188,13 @@ async function runScriptAction(action, payload = {}) {
     ed.actions.isolate();
   }
   try {
-    const out = await cmd2.run(p);
-    if (writes && out && out.ok) {
+    const out2 = await cmd2.run(p);
+    if (writes && out2 && out2.ok) {
       ed.actions.isolate();
       const now = ed.fountain();
       if (JSON.stringify(now) !== JSON.stringify(before) && live.onHermesEdit) live.onHermesEdit({ label: writes, before, after: now, depth: ed.undoDepth(), text: now.map((s) => s.text).join("\n") });
     }
-    return out;
+    return out2;
   } catch (e) {
     return refuse4("script_action_failed", String(e && e.message || e).slice(0, 240));
   }
@@ -100568,9 +100640,9 @@ function ScriptWrite({ project, projectRef, query, title, titleSource = "", visi
     const writes = url !== "/projects/script/read";
     if (writes) own2.current.inflight += 1;
     try {
-      const out = await rest(url, opts);
-      if (writes && out && out.saved && typeof out.revision === "number") own2.current.revisions.add(out.revision);
-      return out;
+      const out2 = await rest(url, opts);
+      if (writes && out2 && out2.saved && typeof out2.revision === "number") own2.current.revisions.add(out2.revision);
+      return out2;
     } finally {
       if (writes) own2.current.inflight -= 1;
     }
@@ -100643,8 +100715,8 @@ function ScriptWrite({ project, projectRef, query, title, titleSource = "", visi
     const have = editor.fountain().map((s) => s.scene).filter(Boolean);
     if (JSON.stringify(want) === JSON.stringify(have) || editor.sync().held().length) await editor.refresh();
     else {
-      const out = await editor.reload();
-      if (out && out.kept && o.seen === revision) o.seen = before;
+      const out2 = await editor.reload();
+      if (out2 && out2.kept && o.seen === revision) o.seen = before;
     }
   };
   useEffect(() => {
@@ -100665,8 +100737,8 @@ function ScriptWrite({ project, projectRef, query, title, titleSource = "", visi
     try {
       if (editorRef.current) await editorRef.current.flush();
       const current2 = Math.max(data.revision, editorRef.current ? editorRef.current.sync().revision : 0);
-      const out = await ownRest("/projects/script/page-size", { method: "POST", body: { project_ref: projectRef, expected_revision: current2, by: "artist", size }, timeoutMs: 2e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-      if (!out || out.error) {
+      const out2 = await ownRest("/projects/script/page-size", { method: "POST", body: { project_ref: projectRef, expected_revision: current2, by: "artist", size }, timeoutMs: 2e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+      if (!out2 || out2.error) {
         onError("The page size was not changed; the script changed meanwhile.");
         return;
       }
@@ -100719,13 +100791,13 @@ function ScriptWrite({ project, projectRef, query, title, titleSource = "", visi
   }, [typewriter]);
   const exportAs = async (format) => {
     setExporting(false);
-    const out = await rest("/projects/script/export", { method: "POST", body: { project_ref: projectRef, format }, timeoutMs: 6e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-    if (!out || out.error) {
-      onError(out && out.error && out.error.message || "The export did not work.");
+    const out2 = await rest("/projects/script/export", { method: "POST", body: { project_ref: projectRef, format }, timeoutMs: 6e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+    if (!out2 || out2.error) {
+      onError(out2 && out2.error && out2.error.message || "The export did not work.");
       return refuse4("script_export_failed", "The export did not work.");
     }
-    setNote(`${EXPORT_LABEL[format]} exported${out.pages ? ` · ${out.pages} ${out.pages === 1 ? "page" : "pages"}` : ""}`);
-    return ok4({ file: out.file, format, pages: out.pages ?? null, revision: out.revision });
+    setNote(`${EXPORT_LABEL[format]} exported${out2.pages ? ` · ${out2.pages} ${out2.pages === 1 ? "page" : "pages"}` : ""}`);
+    return ok4({ file: out2.file, format, pages: out2.pages ?? null, revision: out2.revision });
   };
   live.exportAs = exportAs;
   useEffect(() => {
@@ -100768,8 +100840,8 @@ function ScriptWrite({ project, projectRef, query, title, titleSource = "", visi
   useEffect(() => {
     if (tab2 !== "history") return void 0;
     let gone2 = false;
-    void rest("/projects/script/revisions", { method: "POST", body: { project_ref: projectRef }, timeoutMs: 2e4 }).then((out) => {
-      if (!gone2) setHistory(out && Array.isArray(out.revisions) ? out.revisions : []);
+    void rest("/projects/script/revisions", { method: "POST", body: { project_ref: projectRef }, timeoutMs: 2e4 }).then((out2) => {
+      if (!gone2) setHistory(out2 && Array.isArray(out2.revisions) ? out2.revisions : []);
     }).catch(() => {
       if (!gone2) setHistory([]);
     });
@@ -100783,8 +100855,8 @@ function ScriptWrite({ project, projectRef, query, title, titleSource = "", visi
     try {
       if (editorRef.current) await editorRef.current.flush();
       const current2 = Math.max(data.revision, editorRef.current ? editorRef.current.sync().revision : 0);
-      const out = await ownRest("/projects/script/restore", { method: "POST", body: { project_ref: projectRef, expected_revision: current2, by: "artist", revision: target }, timeoutMs: 3e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-      if (!out || out.error) {
+      const out2 = await ownRest("/projects/script/restore", { method: "POST", body: { project_ref: projectRef, expected_revision: current2, by: "artist", revision: target }, timeoutMs: 3e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+      if (!out2 || out2.error) {
         onError("That version could not be brought back; the script changed meanwhile.");
         return;
       }
@@ -100815,12 +100887,12 @@ function ScriptWrite({ project, projectRef, query, title, titleSource = "", visi
   const move2 = async (sids, at2) => {
     if (editorRef.current) await editorRef.current.flush();
     const before = Math.max(data.revision, editorRef.current ? editorRef.current.sync().revision : 0);
-    const out = await ownRest("/projects/script/move", { method: "POST", body: { project_ref: projectRef, expected_revision: before, by: "artist", items: Array.isArray(sids) ? sids : [sids], at: at2 }, timeoutMs: 2e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-    if (!out || out.error) {
+    const out2 = await ownRest("/projects/script/move", { method: "POST", body: { project_ref: projectRef, expected_revision: before, by: "artist", items: Array.isArray(sids) ? sids : [sids], at: at2 }, timeoutMs: 2e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+    if (!out2 || out2.error) {
       onError("The scene could not be moved; the script changed meanwhile.");
       return;
     }
-    setMoveUndo(out.saved && typeof out.revision === "number" ? { before, after: out.revision } : null);
+    setMoveUndo(out2.saved && typeof out2.revision === "number" ? { before, after: out2.revision } : null);
     await query.refetch();
     if (editorRef.current) {
       await editorRef.current.reload();
@@ -100831,8 +100903,8 @@ function ScriptWrite({ project, projectRef, query, title, titleSource = "", visi
     const step2 = moveUndo;
     if (!step2) return false;
     setMoveUndo(null);
-    const out = await ownRest("/projects/script/restore", { method: "POST", body: { project_ref: projectRef, expected_revision: step2.after, by: "artist", revision: step2.before }, timeoutMs: 3e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-    if (!out || out.error) {
+    const out2 = await ownRest("/projects/script/restore", { method: "POST", body: { project_ref: projectRef, expected_revision: step2.after, by: "artist", revision: step2.before }, timeoutMs: 3e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+    if (!out2 || out2.error) {
       onError("The move could not be undone; the script changed meanwhile.");
       return false;
     }
@@ -100848,8 +100920,8 @@ function ScriptWrite({ project, projectRef, query, title, titleSource = "", visi
     const fresh = (await query.refetch()).data || data;
     const scene = fresh.state && fresh.state.scenes[sid];
     if (!scene) return null;
-    const out = await ownRest("/projects/script/scene/write", { method: "POST", body: { project_ref: projectRef, expected_revision: fresh.revision, by: "artist", scene: sid, text: scene.text.replace(/\s+$/, "") + "\n\nANGLE ON\n" }, timeoutMs: 2e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-    if (!out || out.error) {
+    const out2 = await ownRest("/projects/script/scene/write", { method: "POST", body: { project_ref: projectRef, expected_revision: fresh.revision, by: "artist", scene: sid, text: scene.text.replace(/\s+$/, "") + "\n\nANGLE ON\n" }, timeoutMs: 2e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+    if (!out2 || out2.error) {
       onError("The shot was not added; the scene changed meanwhile.");
       return null;
     }
@@ -100873,8 +100945,8 @@ function ScriptWrite({ project, projectRef, query, title, titleSource = "", visi
   };
   live.selectShot = (id) => (data.derived && data.derived.shots || []).some((s) => s.id === id) ? (selectShot(id), ok4({ shot: id })) : refuse4("script_shot_unknown", "No such shot in the script (continuo_script_read derived.shots).");
   const synopsis = async (sid, text2) => {
-    const out = await ownRest("/projects/script/scene/write", { method: "POST", body: { project_ref: projectRef, expected_revision: Math.max(data.revision, editorRef.current ? editorRef.current.sync().revision : 0), by: "artist", scene: sid, synopsis: text2 }, timeoutMs: 2e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-    if (!out || out.error) {
+    const out2 = await ownRest("/projects/script/scene/write", { method: "POST", body: { project_ref: projectRef, expected_revision: Math.max(data.revision, editorRef.current ? editorRef.current.sync().revision : 0), by: "artist", scene: sid, synopsis: text2 }, timeoutMs: 2e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+    if (!out2 || out2.error) {
       onError("The summary was not saved; the scene changed meanwhile.");
       return;
     }
@@ -101137,8 +101209,8 @@ function ScriptPage({ project, query, onOpenProject = null, visible = true }) {
     setBusy(kind);
     setError("");
     try {
-      const out = await work2();
-      if (!out || out.error) throw new Error(out && out.error && out.error.message || "That did not work.");
+      const out2 = await work2();
+      if (!out2 || out2.error) throw new Error(out2 && out2.error && out2.error.message || "That did not work.");
       await query.refetch();
     } catch (e) {
       setError(String(e && e.message || e));
@@ -101165,9 +101237,9 @@ function ScriptPage({ project, query, onOpenProject = null, visible = true }) {
       const text2 = await readTextFile(file);
       const fresh = exists ? (await query.refetch()).data || data : data;
       const before = fresh ? fresh.revision || 0 : 0;
-      const out = await rest("/projects/script/import", { method: "POST", timeoutMs: 6e4, body: { project_ref: ref, expected_revision: before, by: "artist", format, text: text2, name: name2 } });
-      if (out && out.saved && typeof out.revision === "number" && before > 0) setImportUndo({ before, after: out.revision });
-      return out;
+      const out2 = await rest("/projects/script/import", { method: "POST", timeoutMs: 6e4, body: { project_ref: ref, expected_revision: before, by: "artist", format, text: text2, name: name2 } });
+      if (out2 && out2.saved && typeof out2.revision === "number" && before > 0) setImportUndo({ before, after: out2.revision });
+      return out2;
     });
   };
   const importScript = async (from = "file") => {
@@ -101270,7 +101342,7 @@ function scriptShots(data) {
   const state = data && data.state;
   if (!state || !state.scenes || !Array.isArray(state.order)) return [];
   const numbers = data.derived && data.derived.numbers || {};
-  const out = [];
+  const out2 = [];
   for (const entry2 of state.order) {
     if (typeof entry2 !== "string") continue;
     const scene = state.scenes[entry2];
@@ -101280,9 +101352,9 @@ function scriptShots(data) {
     const number2 = String(numbers[entry2] || "");
     const listed = (data.derived && data.derived.shots || []).filter((s) => s.scene === entry2);
     const shots = listed.map((s) => ({ id: s.id, n: s.n, number: s.number, text: s.text, label: `${s.number} · ${s.text}`, tag: shotTag(s.id) }));
-    out.push({ id: entry2, number: number2, heading: heading2, shots });
+    out2.push({ id: entry2, number: number2, heading: heading2, shots });
   }
-  return out;
+  return out2;
 }
 function useProjectScript(project) {
   const query = useScript(project, false);
@@ -101411,8 +101483,8 @@ var reading2 = /* @__PURE__ */ new Map();
 async function readRemovedTakes(ownerScope) {
   if (!ownerScope) return;
   if (reading2.has(ownerScope)) return reading2.get(ownerScope);
-  const run = rest("/takes/removed", { method: "POST", body: { owner_scope: ownerScope }, timeoutMs: 15e3 }).catch(() => null).then((out) => {
-    if (out && Array.isArray(out.take_ids)) $removedTakes.set({ ...$removedTakes.get(), [ownerScope]: out.take_ids });
+  const run = rest("/takes/removed", { method: "POST", body: { owner_scope: ownerScope }, timeoutMs: 15e3 }).catch(() => null).then((out2) => {
+    if (out2 && Array.isArray(out2.take_ids)) $removedTakes.set({ ...$removedTakes.get(), [ownerScope]: out2.take_ids });
   }).finally(() => reading2.delete(ownerScope));
   reading2.set(ownerScope, run);
   return run;
@@ -101460,9 +101532,9 @@ async function planFor(ownerScope, takeId) {
   return rest("/takes/delete/plan", { method: "POST", body: { owner_scope: ownerScope, take_id: takeId }, timeoutMs: 6e4 }).catch((error) => ({ ok: false, reason_code: "unavailable", message: /\b404\b/.test(String(error && error.message)) ? "This Continuo backend cannot delete takes." : String(error && error.message || error) }));
 }
 async function runTakeDelete(ownerScope, takeId) {
-  const out = await rest("/takes/delete", { method: "POST", body: { owner_scope: ownerScope, take_id: takeId }, timeoutMs: 18e4 }).catch((error) => ({ ok: false, reason_code: "unavailable", message: String(error && error.message || error) }));
-  if (!out || !out.ok) return { ok: false, code: out && out.reason_code || "unavailable", message: out && out.message || "The take cannot be deleted." };
-  return { ok: true, left: Array.isArray(out.left) ? out.left : [], notes: Array.isArray(out.notes) ? out.notes.filter((note) => typeof note === "string") : [] };
+  const out2 = await rest("/takes/delete", { method: "POST", body: { owner_scope: ownerScope, take_id: takeId }, timeoutMs: 18e4 }).catch((error) => ({ ok: false, reason_code: "unavailable", message: String(error && error.message || error) }));
+  if (!out2 || !out2.ok) return { ok: false, code: out2 && out2.reason_code || "unavailable", message: out2 && out2.message || "The take cannot be deleted." };
+  return { ok: true, left: Array.isArray(out2.left) ? out2.left : [], notes: Array.isArray(out2.notes) ? out2.notes.filter((note) => typeof note === "string") : [] };
 }
 function usedLines(used, labels) {
   if (!used) return [];
@@ -101475,6 +101547,8 @@ function usedLines(used, labels) {
     used.comparisons ? { key: "cmp", text: `In ${plural4(used.comparisons, "comparison", "comparisons")}${used.decided ? ` · ${used.decided} decided` : ""} (kept as history)` } : null,
     ...(used.references || []).map((ref, i2) => ({ key: "ref:" + i2, text: `Named ${ref}` })),
     ...(used.chains || []).map((chain, i2) => ({ key: "chain:" + i2, text: `In the shot chain “${chain}”` })),
+    // 1.3.0 takes per place: a place job's result that is not among its place's takes yet, a place job asked for while it played.
+    ...(used.place_jobs || []).map((job, i2) => ({ key: "place-job:" + i2, text: job.role === "result" ? `A new take for “${job.place}” in Cut, still to join its takes (once deleted it is not added)` : `A new take for “${job.place}” in Cut was asked for while this take played there (that take still arrives)` })),
     // What could not be looked at is said as it is (a project whose cuts could not be read).
     ...(used.unchecked || []).map((fact, i2) => ({ key: "unchecked:" + i2, text: `Not checked: ${fact}`, unchecked: true }))
   ].filter(Boolean);
@@ -101502,18 +101576,18 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
   useEffect(() => {
     let live2 = true;
     void (async () => {
-      const answer = await planFor(ownerScope, take.id);
+      const answer2 = await planFor(ownerScope, take.id);
       if (!live2) return;
-      if (!answer.ok && answer.reason_code === "take_removed") {
+      if (!answer2.ok && answer2.reason_code === "take_removed") {
         markTakeRemoved(ownerScope, take.id);
         onDeleted(take.id);
         tell2(true, "deleted", null, null, { left: [], already: true });
         close();
         return;
       }
-      setPlan(answer);
-      if (!answer.ok) tell2(false, "refused", answer.reason_code || "unavailable", answer.message);
-      else if (answer.blocked) tell2(false, "refused", answer.blocked.reason_code, answer.blocked.message);
+      setPlan(answer2);
+      if (!answer2.ok) tell2(false, "refused", answer2.reason_code || "unavailable", answer2.message);
+      else if (answer2.blocked) tell2(false, "refused", answer2.blocked.reason_code, answer2.blocked.message);
     })();
     const cancel = ref.current && ref.current.querySelector('[data-testid="take-delete-cancel"]');
     if (cancel) cancel.focus();
@@ -101535,21 +101609,21 @@ function TakeDeleteDialog({ ownerScope, take, onClose, onDeleted, returnTo = nul
   const run = async () => {
     setBusy(true);
     setIssue2("");
-    const out = await runTakeDelete(ownerScope, take.id);
+    const out2 = await runTakeDelete(ownerScope, take.id);
     setBusy(false);
-    if (!out.ok) {
-      setIssue2(out.message);
-      tell2(false, "refused", out.code, out.message);
+    if (!out2.ok) {
+      setIssue2(out2.message);
+      tell2(false, "refused", out2.code, out2.message);
       setPlan(await planFor(ownerScope, take.id));
       return;
     }
     markTakeRemoved(ownerScope, take.id);
     $mediaFeedStale.set($mediaFeedStale.get() + 1);
     onDeleted(take.id);
-    tell2(true, "deleted", null, null, { left: out.left, notes: out.notes });
-    if (out.left.length || out.notes.length) {
-      setLeft(out.left);
-      setNotes(out.notes);
+    tell2(true, "deleted", null, null, { left: out2.left, notes: out2.notes });
+    if (out2.left.length || out2.notes.length) {
+      setLeft(out2.left);
+      setNotes(out2.notes);
       return;
     }
     close();
@@ -101672,9 +101746,9 @@ async function readReferences(projectId) {
     return;
   }
   try {
-    const out = await rest("/projects/references/read", { method: "POST", body: { project_ref: { project_id: projectId } }, timeoutMs: 15e3 });
-    if (out && out.ok) $references.set({ projectId, revision: out.revision, references: Array.isArray(out.references) ? out.references : [], issue: "" });
-    else $references.set({ ...$references.get(), projectId, issue: out && out.message || "The references could not be read." });
+    const out2 = await rest("/projects/references/read", { method: "POST", body: { project_ref: { project_id: projectId } }, timeoutMs: 15e3 });
+    if (out2 && out2.ok) $references.set({ projectId, revision: out2.revision, references: Array.isArray(out2.references) ? out2.references : [], issue: "" });
+    else $references.set({ ...$references.get(), projectId, issue: out2 && out2.message || "The references could not be read." });
   } catch (error) {
     $references.set({ ...$references.get(), projectId, issue: "The references could not be read." });
   }
@@ -101697,20 +101771,20 @@ function namesOf(references, item) {
   return id ? references.filter((r) => (r.items || []).some((i2) => i2.id === id)).map((r) => r.name) : [];
 }
 async function useAsReference(projectId, item, name2) {
-  const out = await rest("/projects/references/use", { method: "POST", body: { project_ref: { project_id: projectId }, name: name2, item: { id: referenceIdOf(item), kind: referenceKindOf(item), label: String(item.keptName || item.label || "").slice(0, 200) } }, timeoutMs: 15e3 });
-  if (out && out.ok) $references.set({ projectId, revision: out.revision, references: out.references || [], issue: "" });
-  return out;
+  const out2 = await rest("/projects/references/use", { method: "POST", body: { project_ref: { project_id: projectId }, name: name2, item: { id: referenceIdOf(item), kind: referenceKindOf(item), label: String(item.keptName || item.label || "").slice(0, 200) } }, timeoutMs: 15e3 });
+  if (out2 && out2.ok) $references.set({ projectId, revision: out2.revision, references: out2.references || [], issue: "" });
+  return out2;
 }
 function suggestionsFor(text2, references, characters2) {
   const want = keyOf2(text2);
-  const seen = /* @__PURE__ */ new Set(), out = [];
+  const seen = /* @__PURE__ */ new Set(), out2 = [];
   for (const [name2, from] of [...references.map((r) => [r.name, "reference"]), ...characters2.map((c) => [c, "script"])]) {
     const key = keyOf2(name2);
     if (!key || seen.has(key) || want && !key.includes(want)) continue;
     seen.add(key);
-    out.push({ name: name2, from });
+    out2.push({ name: name2, from });
   }
-  return out.slice(0, 8);
+  return out2.slice(0, 8);
 }
 var scriptCharacters = (data) => (data && data.derived && data.derived.characters || []).map((c) => c && c.name).filter((n) => typeof n === "string" && n);
 function ReferenceNamer({ at: at2, item, project, script, onClose, onNamed }) {
@@ -101735,18 +101809,18 @@ function ReferenceNamer({ at: at2, item, project, script, onClose, onNamed }) {
     if (!name2 || busy2) return;
     setBusy(true);
     setIssue2("");
-    let out = null;
+    let out2 = null;
     try {
-      out = await useAsReference(project.project_id, item, name2);
+      out2 = await useAsReference(project.project_id, item, name2);
     } catch (error) {
-      out = null;
+      out2 = null;
     }
     setBusy(false);
-    if (!out || !out.ok) {
-      setIssue2(out && out.message || "The name could not be saved.");
+    if (!out2 || !out2.ok) {
+      setIssue2(out2 && out2.message || "The name could not be saved.");
       return;
     }
-    onNamed(out.reference && out.reference.name || name2);
+    onNamed(out2.reference && out2.reference.name || name2);
   };
   const onKeyDown = (event) => {
     event.stopPropagation();
@@ -101895,8 +101969,8 @@ function useOfflineRoots(project, ...again) {
       return void 0;
     }
     let live2 = true;
-    rest("/projects/state", { method: "POST", body: { project_ref: { project_id: projectId } }, timeoutMs: 15e3 }).then((out) => {
-      if (live2) setState({ projectId, roots: out && Array.isArray(out.offline_roots) ? out.offline_roots.filter((r) => typeof r === "string" && r) : [] });
+    rest("/projects/state", { method: "POST", body: { project_ref: { project_id: projectId } }, timeoutMs: 15e3 }).then((out2) => {
+      if (live2) setState({ projectId, roots: out2 && Array.isArray(out2.offline_roots) ? out2.offline_roots.filter((r) => typeof r === "string" && r) : [] });
     }).catch(() => {
       if (live2) setState((current2) => current2.projectId === projectId ? current2 : { projectId, roots: [] });
     });
@@ -101963,11 +102037,11 @@ function mediaProbeFile(path) {
   $mediaProbes.set({ ...$mediaProbes.get(), [path]: { state: "checking" } });
   const folders = $shootMediaFolders.get();
   const roots = folders && Array.isArray(folders.roots) ? folders.roots : [];
-  const settle = (value) => $mediaProbes.set({ ...$mediaProbes.get(), [path]: value });
+  const settle2 = (value) => $mediaProbes.set({ ...$mediaProbes.get(), [path]: value });
   Promise.resolve().then(() => rest("/media/probe", { method: "POST", body: { path, ...requestContext(roots) }, timeoutMs: 6e4 })).then((payload) => {
     const seconds2 = payload && !payload.error ? Number(payload.duration) : NaN;
-    settle(Number.isFinite(seconds2) && seconds2 > 0 ? { state: "known", duration: seconds2, bytes: Number(payload.bytes) || void 0 } : { state: "failed" });
-  }).catch(() => settle({ state: "failed" }));
+    settle2(Number.isFinite(seconds2) && seconds2 > 0 ? { state: "known", duration: seconds2, bytes: Number(payload.bytes) || void 0 } : { state: "failed" });
+  }).catch(() => settle2({ state: "failed" }));
 }
 function useProbedFile(file) {
   const probes = useValue25($mediaProbes);
@@ -102041,19 +102115,19 @@ async function mediaThumbSrc(path) {
   if (mediaThumbRoute.state === "unknown") mediaThumbRoute.pending = asking.then(() => {
     mediaThumbRoute.pending = null;
   });
-  const answer = await asking;
-  if (answer.kind === "ok") {
+  const answer2 = await asking;
+  if (answer2.kind === "ok") {
     mediaThumbRoute.state = "yes";
     mediaThumbRoute.misses = 0;
-    cacheThumb(key, answer.url);
-    return answer.url;
+    cacheThumb(key, answer2.url);
+    return answer2.url;
   }
-  if (answer.kind === "route") {
+  if (answer2.kind === "route") {
     mediaThumbRoute.state = "no";
     return fallback();
   }
-  if (answer.kind === "denied") return "";
-  if (answer.kind === "file" && !clip3 && mediaThumbRoute.state !== "yes") {
+  if (answer2.kind === "denied") return "";
+  if (answer2.kind === "file" && !clip3 && mediaThumbRoute.state !== "yes") {
     mediaThumbRoute.misses += 1;
     if (mediaThumbRoute.misses >= 3) mediaThumbRoute.state = "no";
   }
@@ -102267,24 +102341,24 @@ async function restoreTimelineState(project, { revision, expectedRevision, label
 async function applyTimelineOps(project, { expectedRevision, ops, label: label2 }) {
   const projectRef = musicProjectRef(project);
   if (!projectRef) throw new Error("No project open");
-  const out = await rest("/projects/timeline/apply", { method: "POST", body: { project_ref: projectRef, expected_revision: expectedRevision, ops, label: String(label2 || "").slice(0, 120), by: "artist" }, timeoutMs: 3e4 });
-  if (!isObj3(out) || out.error || !Number.isInteger(out.revision)) {
-    const error = new Error(errorText2(out, "The edit was not applied."));
-    error.code = out && isObj3(out.error) && typeof out.error.code === "string" ? out.error.code : "failed";
+  const out2 = await rest("/projects/timeline/apply", { method: "POST", body: { project_ref: projectRef, expected_revision: expectedRevision, ops, label: String(label2 || "").slice(0, 120), by: "artist" }, timeoutMs: 3e4 });
+  if (!isObj3(out2) || out2.error || !Number.isInteger(out2.revision)) {
+    const error = new Error(errorText2(out2, "The edit was not applied."));
+    error.code = out2 && isObj3(out2.error) && typeof out2.error.code === "string" ? out2.error.code : "failed";
     throw error;
   }
-  return { revision: out.revision, label: typeof out.label === "string" ? out.label : "", results: Array.isArray(out.results) ? out.results : [] };
+  return { revision: out2.revision, label: typeof out2.label === "string" ? out2.label : "", results: Array.isArray(out2.results) ? out2.results : [] };
 }
 async function writeTimelineState(project, { expectedRevision, state, label: label2 }) {
   const projectRef = musicProjectRef(project);
   if (!projectRef) throw new Error("No project open");
-  const out = await rest("/projects/timeline/write", { method: "POST", body: { project_ref: projectRef, expected_revision: expectedRevision, state, label: String(label2 || "").slice(0, 120), by: "artist" }, timeoutMs: 3e4 });
-  if (!isObj3(out) || out.error || !Number.isInteger(out.revision)) {
-    const error = new Error(errorText2(out, "The change was not saved."));
-    error.code = isObj3(out) && isObj3(out.error) && typeof out.error.code === "string" ? out.error.code : "failed";
+  const out2 = await rest("/projects/timeline/write", { method: "POST", body: { project_ref: projectRef, expected_revision: expectedRevision, state, label: String(label2 || "").slice(0, 120), by: "artist" }, timeoutMs: 3e4 });
+  if (!isObj3(out2) || out2.error || !Number.isInteger(out2.revision)) {
+    const error = new Error(errorText2(out2, "The change was not saved."));
+    error.code = isObj3(out2) && isObj3(out2.error) && typeof out2.error.code === "string" ? out2.error.code : "failed";
     throw error;
   }
-  return { revision: out.revision, state };
+  return { revision: out2.revision, state };
 }
 function clipStreamUrl(clip3) {
   if (!clip3 || clip3.still || clip3.offline) return "";
@@ -102317,9 +102391,9 @@ async function readMusicLane(project, music2) {
 async function addFootage(project, paths) {
   const projectRef = musicProjectRef(project);
   if (!projectRef) throw new Error("No project open");
-  const out = await rest("/projects/timeline/footage/add", { method: "POST", body: { project_ref: projectRef, paths }, timeoutMs: 12e4 });
-  if (!isObj3(out) || out.error || !Array.isArray(out.footage)) throw new Error(errorText2(out, "The files could not be added."));
-  return { footage: out.footage.filter(isObj3), errors: Array.isArray(out.errors) ? out.errors.filter(isObj3) : [] };
+  const out2 = await rest("/projects/timeline/footage/add", { method: "POST", body: { project_ref: projectRef, paths }, timeoutMs: 12e4 });
+  if (!isObj3(out2) || out2.error || !Array.isArray(out2.footage)) throw new Error(errorText2(out2, "The files could not be added."));
+  return { footage: out2.footage.filter(isObj3), errors: Array.isArray(out2.errors) ? out2.errors.filter(isObj3) : [] };
 }
 
 // desktop/film-suite/src/media/column/media-cuts.js
@@ -102331,9 +102405,9 @@ function useProjectCuts(project, on) {
   const query = useQuery9({
     queryKey: [ID, "film-suite", "media-cuts", projectId],
     queryFn: async () => {
-      const out = await rest("/projects/timeline/read", { method: "POST", body: { project_ref: projectRef, detail: "cuts" }, timeoutMs: 3e4 });
-      if (!out || out.error || !Array.isArray(out.cuts)) return { revision: 0, cuts: [] };
-      return { revision: Number.isInteger(out.revision) ? out.revision : 0, cuts: out.cuts };
+      const out2 = await rest("/projects/timeline/read", { method: "POST", body: { project_ref: projectRef, detail: "cuts" }, timeoutMs: 3e4 });
+      if (!out2 || out2.error || !Array.isArray(out2.cuts)) return { revision: 0, cuts: [] };
+      return { revision: Number.isInteger(out2.revision) ? out2.revision : 0, cuts: out2.cuts };
     },
     refetchInterval: every == null ? false : every,
     enabled: Boolean(rest && projectId && on)
@@ -103289,6 +103363,64 @@ var MEDIA_COLUMN_CSS = `${JOB_NAME_CSS}
 .fmc-dropnote{margin:4px 8px}
 `;
 
+// desktop/film-suite/src/page/window-controls-room.js
+var BLOCK = "[data-window-controls]";
+var COMPACT_PX = 640;
+function windowControlsBox(doc2 = document) {
+  const root = doc2.documentElement;
+  if (!root || !root.hasAttribute("data-window-controls-end")) return null;
+  const el = doc2.querySelector(BLOCK);
+  if (el) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  }
+  if (root.getAttribute("data-shell") !== "portal") return null;
+  const view = doc2.defaultView;
+  const rem = parseFloat(view.getComputedStyle(root).fontSize) || 16;
+  const right = view.innerWidth - (0.375 * rem + 1), top2 = 0.375 * rem + 1;
+  return { left: right - 3 * 2.875 * rem, right, top: top2, bottom: top2 + 3 * rem };
+}
+var MIN_OVERLAP_PX = 1;
+function measureRoom(node) {
+  const box = windowControlsBox(node.ownerDocument);
+  const r = node.getBoundingClientRect();
+  const overlapY = box ? Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top) : 0;
+  const overlapX = box ? Math.min(r.right, box.right) - Math.max(r.left, box.left) : 0;
+  const meets = Boolean(box && r.width > 0 && r.height > 0 && overlapY >= MIN_OVERLAP_PX && overlapX >= MIN_OVERLAP_PX);
+  if (!meets) {
+    if (node.hasAttribute("data-wc-room")) {
+      node.removeAttribute("data-wc-room");
+      node.style.removeProperty("--fsp-wc-top");
+      node.style.removeProperty("--fsp-wc-right");
+    }
+    return;
+  }
+  node.style.setProperty("--fsp-wc-top", Math.ceil(box.bottom - r.top) + "px");
+  node.style.setProperty("--fsp-wc-right", Math.ceil(r.right - box.left) + "px");
+  node.setAttribute("data-wc-room", r.width < COMPACT_PX ? "below" : "side");
+}
+function useWindowControlsRoom(ref, ready = true) {
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof window === "undefined") return void 0;
+    const update = () => measureRoom(node);
+    update();
+    const html = new MutationObserver(update);
+    html.observe(node.ownerDocument.documentElement, { attributes: true, attributeFilter: ["data-window-controls-end", "data-shell", "style"] });
+    const size = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    if (size) size.observe(node);
+    window.addEventListener("resize", update);
+    return () => {
+      html.disconnect();
+      if (size) size.disconnect();
+      window.removeEventListener("resize", update);
+      node.removeAttribute("data-wc-room");
+      node.style.removeProperty("--fsp-wc-top");
+      node.style.removeProperty("--fsp-wc-right");
+    };
+  }, [ref, ready]);
+}
+
 // desktop/film-suite/src/shoot/takes/fsh-takes-limit.js
 import { cn as cn41, relativeTime as relativeTime5, useQuery as useQuery10 } from "@hermes/plugin-sdk";
 import { jsx as jsx116, jsxs as jsxs97 } from "react/jsx-runtime";
@@ -103426,9 +103558,9 @@ function useFshPoster(ownerScope, id, file = null) {
   const fallback = useQuery10({
     queryKey: ["film-suite", "shoot", "take-frame0", path],
     queryFn: async () => {
-      const out = await rest("/media/frame", { method: "POST", body: { path, frame: 0, fps: Number(file.fps) || FSH_FPS_ASSUMED, width: 320, ...requestContext(file.roots) }, timeoutMs: 6e4 });
-      if (!out || out.error || typeof out.data_url !== "string") throw new Error("unavailable");
-      return out.data_url;
+      const out2 = await rest("/media/frame", { method: "POST", body: { path, frame: 0, fps: Number(file.fps) || FSH_FPS_ASSUMED, width: 320, ...requestContext(file.roots) }, timeoutMs: 6e4 });
+      if (!out2 || out2.error || typeof out2.data_url !== "string") throw new Error("unavailable");
+      return out2.data_url;
     },
     enabled: Boolean(rest) && Boolean(path) && (!enabled || thumb.isError),
     retry: false,
@@ -103742,7 +103874,7 @@ function SourceMonitor({ source, clip: clip3, src = "", at: at2 = 0, fps, rate: 
   };
   const range = marks2.in !== null || marks2.out !== null ? { in: marks2.in === null ? 0 : marks2.in, out: marks2.out === null ? last2 : marks2.out } : null;
   const length = range ? range.out - range.in + 1 : total;
-  const add = () => {
+  const add2 = () => {
     const picked = range && total ? { ...source, in_frame: range.in, out_frame: range.out, rate } : { ...source };
     if (onAdd) onAdd([picked], { where: place2 && place2.where === "playhead" ? where : "end" });
   };
@@ -103793,7 +103925,7 @@ function SourceMonitor({ source, clip: clip3, src = "", at: at2 = 0, fps, rate: 
       return true;
     }
     if (k === "Enter") {
-      add();
+      add2();
       return true;
     }
     return false;
@@ -103873,7 +104005,7 @@ function SourceMonitor({ source, clip: clip3, src = "", at: at2 = 0, fps, rate: 
         jsx117("button", { type: "button", className: "fw-srcmon-btn", "aria-pressed": where === "playhead", "data-where": "playhead", title: place2.title.replace("Add to cut: ", "Insert: "), onClick: () => setWhere("playhead"), children: place2.tc ? `Insert at ${place2.tc}` : "Insert at playhead" }, "p"),
         jsx117("button", { type: "button", className: "fw-srcmon-btn", "aria-pressed": where === "end", "data-where": "end", title: `Append at the end of ${place2.track}`, onClick: () => setWhere("end"), children: "Append" }, "e")
       ] }, "w") : null,
-      jsx117("button", { type: "button", className: "fsp-m-btn is-cut is-primary fsp-m-addcut fw-srcmon-btn", "data-testid": "lb-add-cut", "data-ref": source.ref || void 0, title: addTitle, onClick: add, children: range ? "Add IN–OUT to cut" : "Add to cut" }, "a")
+      jsx117("button", { type: "button", className: "fsp-m-btn is-cut is-primary fsp-m-addcut fw-srcmon-btn", "data-testid": "lb-add-cut", "data-ref": source.ref || void 0, title: addTitle, onClick: add2, children: range ? "Add IN–OUT to cut" : "Add to cut" }, "a")
     ] }, "add")
   ] });
 }
@@ -103979,6 +104111,7 @@ function FilmSuiteLightbox({ ownerScope, feed, request, onClose, onUseSettings, 
   const [playFailed, setPlayFailed] = useState(false);
   const now = useNow(true, 3e4);
   const dialogRef = useRef(null);
+  useWindowControlsRoom(dialogRef, Boolean(item));
   const openerRef = useRef(request.returnTo || null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -104851,6 +104984,7 @@ function ControlViewer({ ownerScope, layer: layer2, source, onClose, marks: mark
       window.removeEventListener("resize", place2);
     };
   }, []);
+  useWindowControlsRoom(dialogRef, frame ? `${frame.left},${frame.top},${frame.width},${frame.height}` : "none");
   useEffect(() => {
     const node = dialogRef.current;
     if (node) node.focus();
@@ -105007,8 +105141,9 @@ function ControlViewer({ ownerScope, layer: layer2, source, onClose, marks: mark
   ] });
 }
 var VIEWER_CSS = `
-.fsp-ctl-viewer{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--ui-bg-chrome,#15171a);color:var(--ui-text-primary);outline:none}
+.fsp-ctl-viewer{--fsp-ctl-pad:12px;position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;gap:8px;padding:var(--fsp-ctl-pad);background:var(--ui-bg-chrome,#15171a);color:var(--ui-text-primary);outline:none}
 .fsp-ctl-vbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-height:var(--fw-ctl-h,1.5rem)}
+.fsp-ctl-viewer[data-wc-room] .fsp-ctl-vbar{padding-right:max(0px,calc(var(--fsp-wc-right) - var(--fsp-ctl-pad)));min-height:max(var(--fw-ctl-h,1.5rem),calc(var(--fsp-wc-top) - var(--fsp-ctl-pad)))}
 .fsp-ctl-vtitle{font-size:var(--fw-fs-title,.875rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40ch}
 .fsp-ctl-op{display:inline-flex;align-items:center;gap:6px;font-size:var(--fw-fs,.75rem);color:var(--ui-text-secondary)}
 .fsp-ctl-op input{width:120px}
@@ -106865,9 +107000,21 @@ function normalizeSubtitles(payload) {
     present: cues.length > 0
   };
 }
-function refusalText(out, fallback) {
-  if (isObj4(out) && typeof out.message === "string" && out.message) return out.message;
-  if (isObj4(out) && isObj4(out.error) && typeof out.error.message === "string") return out.error.message;
+function bindingChanged(out2) {
+  const changed2 = "subtitle_binding_changed";
+  if (out2?.reason_code === changed2 || out2?.error?.code === changed2 || out2?.code === changed2) return true;
+  const match = /^\d{3}:\s*([\s\S]*)$/.exec(out2?.message || "");
+  if (!match) return false;
+  try {
+    const body2 = JSON.parse(match[1]);
+    return body2?.reason_code === changed2 || body2?.error?.code === changed2;
+  } catch {
+    return false;
+  }
+}
+function refusalText(out2, fallback) {
+  if (isObj4(out2) && typeof out2.message === "string" && out2.message) return out2.message;
+  if (isObj4(out2) && isObj4(out2.error) && typeof out2.error.message === "string") return out2.error.message;
   return fallback;
 }
 function stateAt(data, frame) {
@@ -106877,96 +107024,168 @@ function stateAt(data, frame) {
 function useSubtitles(project, timelineId, visible) {
   const projectRef = musicProjectRef(project);
   const projectId = project && project.project_id ? project.project_id : "";
+  const opening = useProjectOpening(projectId);
+  const bound = () => Boolean(opening.binding && opening.current());
+  const [dismissedEpoch, setDismissedEpoch] = useState(null);
+  const reopen = visible && projectRef && opening.current() && !opening.binding && dismissedEpoch !== opening.epoch;
+  const identity = [projectId, opening.epoch, opening.generation, timelineId || ""];
   const every = usePollInterval(POLL_MS4, SAFETY_MS, { visible });
   const query = useQuery12({
-    queryKey: [ID, "film-suite", "subtitles", projectId, timelineId || ""],
-    queryFn: async () => normalizeSubtitles(await rest("/projects/subtitles/read", { method: "POST", body: { project_ref: projectRef, ...timelineId ? { timeline_id: timelineId } : {} }, timeoutMs: 3e4 })),
-    enabled: Boolean(rest && projectRef && visible),
+    queryKey: [ID, "film-suite", "subtitles", ...identity],
+    queryFn: async () => {
+      if (!bound() || !projectRef) return null;
+      try {
+        const out2 = await rest("/projects/subtitles/read", { method: "POST", body: { project_ref: projectRef, subtitle_binding: opening.binding, ...timelineId ? { timeline_id: timelineId } : {} }, timeoutMs: 3e4 }, bound);
+        if (bindingChanged(out2)) opening.invalidate();
+        return bound() ? normalizeSubtitles(out2) : null;
+      } catch (error) {
+        if (!bindingChanged(error)) throw error;
+        opening.invalidate();
+        return null;
+      }
+    },
+    enabled: Boolean(rest && projectRef && visible && bound()),
     retry: false,
     // Like the timeline document: the event is the fast path, a slow poll the safety net (a Hermes call in another
     // process, e.g. a cron or a second gateway, sends no event to this window).
     refetchInterval: visible && every != null ? every : false
   });
   usePluginEvent("subtitles.changed", (payload) => {
-    if (!payload || !payload.project_id || payload.project_id === projectId) void query.refetch();
+    if (bound() && (!payload || !payload.project_id || payload.project_id === projectId)) void query.refetch();
   });
   const [busy2, setBusy] = useState(false);
   const [note, setNote] = useState(null);
-  const live2 = useRef(null);
-  live2.current = query.data || null;
+  const scope = JSON.stringify([...identity, query.data?.timelineId || ""]);
+  const lane = useMemo(() => ({ active: false, tail: null, confirmed: null, styleFrom: null }), [scope]);
+  useLayoutEffect(() => {
+    lane.active = true;
+    setBusy(false);
+    setNote(null);
+    return () => {
+      lane.active = false;
+    };
+  }, [lane]);
+  const data = query.data && lane.confirmed?.revision > query.data.revision ? lane.confirmed : query.data || null;
+  const current2 = () => lane.active && bound();
   const apply = async (ops, label2) => {
-    const data = live2.current;
-    if (!data || !projectRef) return null;
+    if (!current2() || !data || !projectRef || timelineId && timelineId !== data.timelineId) return null;
+    const previous = lane.tail;
     setBusy(true);
-    try {
-      const out = await rest("/projects/subtitles/apply", { method: "POST", body: { project_ref: projectRef, expected_revision: data.revision, ops, ...timelineId ? { timeline_id: timelineId } : {} }, timeoutMs: 3e4 });
-      if (!isObj4(out) || out.ok !== true) {
-        const conflict = isObj4(out) && out.reason_code === "subtitles_conflict";
-        setNote({ kind: "error", text: `${label2}: ${conflict ? "not changed, the subtitles changed meanwhile (shown as they are now)" : refusalText(out, "not changed")}` });
-        if (conflict) void query.refetch();
+    const send = async () => {
+      if (previous && !await previous) return null;
+      if (!current2()) return null;
+      const style = ops.length === 1 && ops[0].op === "set_track" && isObj4(ops[0].style) && Object.keys(ops[0]).length === 2;
+      const follow2 = style && lane.styleFrom !== null && lane.styleFrom <= data.revision && lane.confirmed.revision > data.revision;
+      const expected = follow2 ? lane.confirmed.revision : data.revision;
+      const target = timelineId || data.timelineId;
+      try {
+        const out2 = await rest("/projects/subtitles/apply", { method: "POST", body: { project_ref: projectRef, subtitle_binding: opening.binding, expected_revision: expected, ops, ...target ? { timeline_id: target } : {} }, timeoutMs: 3e4 }, current2);
+        if (bindingChanged(out2)) {
+          opening.invalidate();
+          return null;
+        }
+        if (!current2()) return null;
+        const next = normalizeSubtitles(out2);
+        if (!next || next.revision !== expected + 1 || next.timelineId !== data.timelineId) {
+          const conflict = isObj4(out2) && out2.reason_code === "subtitles_conflict";
+          setNote({ kind: "error", text: `${label2}: ${conflict ? "not changed, the subtitles changed meanwhile (shown as they are now)" : refusalText(out2, "save not confirmed")}` });
+          void query.refetch();
+          return null;
+        }
+        if (!style || lane.confirmed?.revision !== expected || lane.styleFrom === null) lane.styleFrom = style ? expected : null;
+        lane.confirmed = next;
+        setNote({ kind: "info", text: label2 });
+        void query.refetch();
+        return { next, results: Array.isArray(out2.results) ? out2.results : [] };
+      } catch (error) {
+        if (bindingChanged(error)) {
+          opening.invalidate();
+          return null;
+        }
+        if (current2()) {
+          setNote({ kind: "error", text: `${label2}: ${error && error.message || "save not confirmed"}` });
+          void query.refetch();
+        }
         return null;
       }
-      setNote({ kind: "info", text: label2 });
-      const next = normalizeSubtitles(out);
-      if (next) {
-        live2.current = next;
-        query.refetch();
-      }
-      return { next, results: Array.isArray(out.results) ? out.results : [] };
-    } catch (error) {
-      setNote({ kind: "error", text: `${label2}: ${error && error.message || "not changed"}` });
-      return null;
+    };
+    const pending = lane.tail = send();
+    try {
+      return await pending;
     } finally {
-      setBusy(false);
+      if (lane.active && lane.tail === pending) {
+        lane.tail = null;
+        setBusy(false);
+      }
     }
   };
   const transcribe = async ({ source = "dialogue", preset = null, range = null } = {}) => {
-    if (!projectRef) return null;
+    if (!current2() || !projectRef) return null;
     setBusy(true);
     const key = "local-subtitles-" + Date.now().toString(36);
     const startedAt = Date.now();
     const report = (state, extra = {}) => putFrameJob({ key, module: "timeline", jobId: key, state, label: "Subtitles from audio", startedAt, finishedAt: state === "running" ? null : Date.now(), error: null, progress: null, cancel: null, ...extra });
+    const failed2 = (out2) => {
+      const changed2 = bindingChanged(out2);
+      const text2 = changed2 ? "Subtitles are unavailable until you reopen the project." : refusalText(out2, "The transcription failed.");
+      report("failed", { error: text2 });
+      if (current2()) {
+        if (changed2) opening.invalidate();
+        else setNote({ kind: "error", text: `Subtitles from audio: ${text2}` });
+      }
+      return null;
+    };
     report("running");
     try {
-      let out = await rest("/projects/subtitles/transcribe", { method: "POST", body: { project_ref: projectRef, source, wait_ms: WAIT_MS, ...preset ? { preset } : {}, ...range ? { range } : {}, ...timelineId ? { timeline_id: timelineId } : {} }, timeoutMs: WAIT_MS + 3e4 });
-      while (isObj4(out) && out.state === "running" && typeof out.job_id === "string") {
-        report("running", { progress: typeof out.progress === "number" ? out.progress : null });
-        out = await rest("/projects/subtitles/transcribe/status", { method: "POST", body: { job_id: out.job_id, wait_ms: WAIT_MS }, timeoutMs: WAIT_MS + 3e4 });
+      let out2 = await rest("/projects/subtitles/transcribe", { method: "POST", body: { project_ref: projectRef, subtitle_binding: opening.binding, source, wait_ms: WAIT_MS, ...preset ? { preset } : {}, ...range ? { range } : {}, ...timelineId ? { timeline_id: timelineId } : {} }, timeoutMs: WAIT_MS + 3e4 }, current2);
+      while (isObj4(out2) && !bindingChanged(out2) && out2.state === "running" && typeof out2.job_id === "string") {
+        report("running", { progress: typeof out2.progress === "number" ? out2.progress : null });
+        out2 = await rest("/projects/subtitles/transcribe/status", { method: "POST", body: { job_id: out2.job_id, wait_ms: WAIT_MS }, timeoutMs: WAIT_MS + 3e4 });
       }
-      if (!isObj4(out) || out.state !== "done") {
-        const text2 = isObj4(out) && isObj4(out.error) ? out.error.message : refusalText(out, "The transcription failed.");
-        report("failed", { error: text2 });
-        setNote({ kind: "error", text: `Subtitles from audio: ${text2}` });
-        return null;
-      }
+      if (!isObj4(out2) || bindingChanged(out2) || out2.state !== "done") return failed2(out2);
       report("done");
-      const r = out.result || {};
+      if (!current2()) return null;
+      const r = out2.result || {};
       setNote({ kind: "info", text: `Subtitles from audio · ${r.cues} ${r.cues === 1 ? "line" : "lines"} · ${r.words} words${r.kept_edited ? ` · ${r.kept_edited} edited kept` : ""}` });
       await query.refetch();
       return r;
     } catch (error) {
-      report("failed", { error: String(error && error.message || error) });
-      setNote({ kind: "error", text: `Subtitles from audio: ${error && error.message || "failed"}` });
-      return null;
+      return failed2(error);
     } finally {
-      setBusy(false);
+      if (current2()) setBusy(false);
     }
   };
-  return { data: query.data || null, apply, transcribe, busy: busy2, note, say: (text2) => setNote(text2 ? { kind: "info", text: text2 } : null), dismiss: () => setNote(null), refetch: () => void query.refetch() };
+  const dismiss = () => {
+    if (reopen) setDismissedEpoch(opening.epoch);
+    else setNote(null);
+  };
+  const canWrite = Boolean(projectRef && bound());
+  return {
+    data: opening.binding ? data : null,
+    scope,
+    apply,
+    transcribe,
+    busy: canWrite && busy2,
+    canWrite,
+    note: reopen ? { kind: "info", text: "Subtitles are unavailable until you reopen the project." } : note,
+    say: (text2) => setNote(text2 ? { kind: "info", text: text2 } : null),
+    dismiss,
+    refetch: () => void query.refetch()
+  };
 }
 var frameCache = /* @__PURE__ */ new Map();
-async function subtitleFrame(project, timelineId, revision, cue, active) {
-  const key = `${project && project.project_id}/${timelineId}/${revision}/${cue}/${active === null || active === void 0 ? "-" : active}`;
+async function subtitleFrame(project, timelineId, revision, cue, active, scope) {
+  const key = `${scope}/${timelineId}/${revision}/${cue}/${active === null || active === void 0 ? "-" : active}`;
   if (frameCache.has(key)) return frameCache.get(key);
-  const promise = rest("/projects/subtitles/frame", { method: "POST", body: { project_ref: musicProjectRef(project), cue, ...Number.isInteger(active) ? { active } : {}, ...timelineId ? { timeline_id: timelineId } : {} }, timeoutMs: 3e4 }).then((out) => isObj4(out) && out.ok === true && typeof out.png_base64 === "string" ? { url: "data:image/png;base64," + out.png_base64, key: String(out.key || "") } : null, () => null);
+  const promise = rest("/projects/subtitles/frame", { method: "POST", body: { project_ref: musicProjectRef(project), cue, ...Number.isInteger(active) ? { active } : {}, ...timelineId ? { timeline_id: timelineId } : {} }, timeoutMs: 3e4 }).then((out2) => isObj4(out2) && out2.ok === true && typeof out2.png_base64 === "string" ? { url: "data:image/png;base64," + out2.png_base64, key: String(out2.key || "") } : null, () => null);
   frameCache.set(key, promise);
   if (frameCache.size > 400) frameCache.delete(frameCache.keys().next().value);
   return promise;
 }
 async function exportSubtitles(project, timelineId, format) {
-  const out = await rest("/projects/subtitles/export", { method: "POST", body: { project_ref: musicProjectRef(project), format, ...timelineId ? { timeline_id: timelineId } : {} }, timeoutMs: 3e4 });
-  if (!isObj4(out) || out.ok !== true) throw new Error(refusalText(out, "The file could not be written."));
-  return out;
+  const out2 = await rest("/projects/subtitles/export", { method: "POST", body: { project_ref: musicProjectRef(project), format, ...timelineId ? { timeline_id: timelineId } : {} }, timeoutMs: 3e4 });
+  if (!isObj4(out2) || out2.ok !== true) throw new Error(refusalText(out2, "The file could not be written."));
+  return out2;
 }
 
 // desktop/film-suite/src/timeline/subtitles/subtitles-track.js
@@ -106991,14 +107210,14 @@ function fit3(ctx, text2, max) {
 }
 function fitLines(ctx, text2, max, lines) {
   if (max <= 8) return [];
-  const words2 = text2.split(/\s+/).filter(Boolean), out = [];
+  const words2 = text2.split(/\s+/).filter(Boolean), out2 = [];
   let i2 = 0;
-  while (i2 < words2.length && out.length < lines) {
+  while (i2 < words2.length && out2.length < lines) {
     let line = words2[i2];
     if (ctx.measureText(line).width > max) {
-      out.push(fit3(ctx, line, max));
+      out2.push(fit3(ctx, line, max));
       i2 += 1;
-      if (out.length === lines && i2 < words2.length && !out[out.length - 1].endsWith("…")) out[out.length - 1] = fit3(ctx, out[out.length - 1] + "…", max);
+      if (out2.length === lines && i2 < words2.length && !out2[out2.length - 1].endsWith("…")) out2[out2.length - 1] = fit3(ctx, out2[out2.length - 1] + "…", max);
       continue;
     }
     i2 += 1;
@@ -107006,10 +107225,10 @@ function fitLines(ctx, text2, max, lines) {
       line += " " + words2[i2];
       i2 += 1;
     }
-    out.push(line);
+    out2.push(line);
   }
-  if (i2 < words2.length && out.length) out[out.length - 1] = fit3(ctx, out[out.length - 1] + " " + words2.slice(i2).join(" "), max);
-  return out.filter(Boolean);
+  if (i2 < words2.length && out2.length) out2[out2.length - 1] = fit3(ctx, out2[out2.length - 1] + " " + words2.slice(i2).join(" "), max);
+  return out2.filter(Boolean);
 }
 var shownCue = (cue, preview2) => preview2 && preview2.id === cue.id ? { ...cue, start: preview2.start, end: preview2.end } : cue;
 function drawSubtitleRow(ctx, row2, { C: C4, view, width, selected = null, preview: preview2 = null, stats = null }) {
@@ -107110,12 +107329,12 @@ function startSubDrag(g, event, hit2) {
   };
   const tc3 = (f2) => formatTimecode(g.model.startTc + f2, g.model.rate);
   const move2 = (e) => {
-    const out = compute2(e);
-    if (!out) return;
+    const out2 = compute2(e);
+    if (!out2) return;
     if (!last2) g.onSelect({ kind: "sub", id: cue.id });
-    last2 = out;
-    g.setPreview(out);
-    g.onDrag(part === "body" ? `Move subtitle ${out.delta >= 0 ? "+" : "−"}${Math.abs(out.delta)} f · ${tc3(out.start)}` : `Trim subtitle ${part === "in" ? "in" : "out"} ${out.delta >= 0 ? "+" : "−"}${Math.abs(out.delta)} f · ${tc3(part === "in" ? out.start : out.end)}`);
+    last2 = out2;
+    g.setPreview(out2);
+    g.onDrag(part === "body" ? `Move subtitle ${out2.delta >= 0 ? "+" : "−"}${Math.abs(out2.delta)} f · ${tc3(out2.start)}` : `Trim subtitle ${part === "in" ? "in" : "out"} ${out2.delta >= 0 ? "+" : "−"}${Math.abs(out2.delta)} f · ${tc3(part === "in" ? out2.start : out2.end)}`);
   };
   const detach = () => {
     target.removeEventListener("pointermove", move2);
@@ -107238,7 +107457,8 @@ function SubsMenu({ subs, model, playhead, project, onSelect }) {
   }, [open]);
   const data = subs.data;
   const any = Boolean(data && data.cues.length);
-  const add = addPlan(data, model, playhead);
+  const blocked = subs.busy || !subs.canWrite;
+  const add2 = addPlan(data, model, playhead);
   const run = async (fn) => {
     setOpen(false);
     await fn();
@@ -107257,8 +107477,8 @@ function SubsMenu({ subs, model, playhead, project, onSelect }) {
   }, cmd2);
   const file = async (format) => {
     try {
-      const out = await exportSubtitles(project, null, format);
-      subs.say(`${out.cues} ${out.cues === 1 ? "subtitle" : "subtitles"} written · ${out.file}`);
+      const out2 = await exportSubtitles(project, null, format);
+      subs.say(`${out2.cues} ${out2.cues === 1 ? "subtitle" : "subtitles"} written · ${out2.file}`);
     } catch (error) {
       subs.say(`${format === "srt" ? "SRT" : "WebVTT"}: ${error && error.message || "not written"}`);
     }
@@ -107279,17 +107499,17 @@ function SubsMenu({ subs, model, playhead, project, onSelect }) {
     }),
     open ? jsxs109("div", { className: "fw-menu tlv-menu tlv-soundmenu tlsub-menu", role: "menu", "aria-label": "Subtitles", "data-testid": "tl-subs-menu", children: [
       jsx129("div", { className: "fw-menu-h", children: "Create subtitles from audio" }, "h1"),
-      item("create:dialogue", "Dialogue", "Transcribe the dialogue tracks and the clips with sound on (local, word times); edited lines stay", () => subs.transcribe({ source: "dialogue" }), subs.busy),
-      item("create:all", "All sound", "Transcribe every audible sound of the cut (music and effects too); edited lines stay", () => subs.transcribe({ source: "all" }), subs.busy),
+      item("create:dialogue", "Dialogue", "Transcribe the dialogue tracks and the clips with sound on (local, word times); edited lines stay", () => subs.transcribe({ source: "dialogue" }), blocked),
+      item("create:all", "All sound", "Transcribe every audible sound of the cut (music and effects too); edited lines stay", () => subs.transcribe({ source: "all" }), blocked),
       jsx129("div", { className: "fw-menu-sep", role: "separator" }, "s1"),
-      item("add", "Add subtitle at playhead", add ? `A ${SUB_ADD_SECONDS} s line at ${formatTimecode(model.startTc + add.start, model.rate)}` : "A subtitle is already at the playhead", async () => {
-        const out = await subs.apply([{ op: "add", start: add.start, end: add.end, text: "Subtitle" }], "Add subtitle");
-        const made = out && out.results.find((r) => r.op === "add");
+      item("add", "Add subtitle at playhead", add2 ? `A ${SUB_ADD_SECONDS} s line at ${formatTimecode(model.startTc + add2.start, model.rate)}` : "A subtitle is already at the playhead", async () => {
+        const out2 = await subs.apply([{ op: "add", start: add2.start, end: add2.end, text: "Subtitle" }], "Add subtitle");
+        const made = out2 && out2.results.find((r) => r.op === "add");
         if (made) {
           onSelect({ kind: "sub", id: made.id });
           $subEdit.set({ id: made.id });
         }
-      }, !add || subs.busy),
+      }, !data || !add2 || blocked),
       jsx129("div", { className: "fw-menu-sep", role: "separator" }, "s2"),
       item("export:srt", "Export SRT", any ? "SubRip file in the project output folder, frame-exact" : "No subtitles", () => file("srt"), !any),
       item("export:vtt", "Export WebVTT", any ? "WebVTT file in the project output folder, frame-exact" : "No subtitles", () => file("vtt"), !any)
@@ -107312,7 +107532,7 @@ function SubInlineEditor({ subs, rows, view }) {
         el.select();
       }
     }
-  }, [cue && cue.id]);
+  }, [subs.scope, cue && cue.id]);
   if (!cue || !row2) return null;
   const left = Math.max(0, (cue.start - view.start) * view.ppf), width = Math.max(160, (cue.end - cue.start) * view.ppf);
   const done = (write2) => {
@@ -107355,16 +107575,16 @@ function SubtitleOverlay({ subs, frame, project }) {
       return void 0;
     }
     let live2 = true;
-    void subtitleFrame(project, null, revision, st.cue, st.active).then((r) => {
-      if (live2) setImg(r ? { ...r, cue: st.cue, active: st.active, revision } : null);
+    void subtitleFrame(project, data.timelineId, revision, st.cue, st.active, subs.scope).then((r) => {
+      if (live2) setImg(r ? { ...r, scope: subs.scope, cue: st.cue, active: st.active, revision } : null);
     });
     const at2 = data.states.indexOf(st);
-    for (const next of data.states.slice(at2 + 1, at2 + 3)) void subtitleFrame(project, null, revision, next.cue, next.active);
+    for (const next of data.states.slice(at2 + 1, at2 + 3)) void subtitleFrame(project, data.timelineId, revision, next.cue, next.active, subs.scope);
     return () => {
       live2 = false;
     };
-  }, [st ? st.cue : "", st ? st.active : null, revision]);
-  if (!st || !img || img.cue !== st.cue || img.active !== st.active || img.revision !== revision) return null;
+  }, [subs.scope, st ? st.cue : "", st ? st.active : null, revision]);
+  if (!st || !img || img.scope !== subs.scope || img.cue !== st.cue || img.active !== st.active || img.revision !== revision) return null;
   return jsx129("img", { className: "tlsub-ov", "data-testid": "tl-subs-overlay", "data-cue": st.cue, "data-active": st.active === null || st.active === void 0 ? "" : String(st.active), "data-key": img.key, src: img.url, alt: "", draggable: false });
 }
 var SUBS_CSS = `
@@ -107659,8 +107879,8 @@ function drawClip(ctx, clip3, x, y, w, h, opts) {
     if (room2 >= LABEL_MIN_PX && h >= 44) {
       ctx.font = '12px "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = clip3.offline ? C3.text : C3.text3;
-      const sub = clip3.offline ? "Offline" : clip3.still ? `Still · ${clip3.duration} f` : `${clip3.duration} f${clip3.retime ? " · " + speedText(clip3.retime) : ""}`;
-      const s = fitText(ctx, sub, room2);
+      const sub2 = clip3.offline ? "Offline" : clip3.still ? `Still · ${clip3.duration} f` : `${clip3.duration} f${clip3.retime ? " · " + speedText(clip3.retime) : ""}`;
+      const s = fitText(ctx, sub2, room2);
       if (s) ctx.fillText(s, textX, y + NAME_STRIP_H + 6);
     }
   }
@@ -108087,13 +108307,13 @@ async function runAnalysis(run, project, sha2) {
   };
   try {
     const projectRef = musicProjectRef(project);
-    let out = await rest("/music/analyse/start", { method: "POST", body: { track_sha256: sha2, ...projectRef ? { project_ref: projectRef } : {} }, timeoutMs: 3e4 });
-    while (out && out.ok === true && out.status === "running") {
+    let out2 = await rest("/music/analyse/start", { method: "POST", body: { track_sha256: sha2, ...projectRef ? { project_ref: projectRef } : {} }, timeoutMs: 3e4 });
+    while (out2 && out2.ok === true && out2.status === "running") {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS5));
-      out = await rest("/music/analyse/status", { method: "POST", body: { job_id: out.job_id }, timeoutMs: 15e3 });
+      out2 = await rest("/music/analyse/status", { method: "POST", body: { job_id: out2.job_id }, timeoutMs: 15e3 });
     }
-    if (out && out.ok === true && out.status === "done") done("done");
-    else done("error", out && (out.error || out.message) || "The analysis did not finish.");
+    if (out2 && out2.ok === true && out2.status === "done") done("done");
+    else done("error", out2 && (out2.error || out2.message) || "The analysis did not finish.");
   } catch (caught) {
     done("error", caught instanceof Error ? caught.message : "The analysis did not finish.");
   }
@@ -108231,17 +108451,17 @@ function musicEventFrame(music2, seconds2, fps) {
 }
 function snapTargets(model, { music: music2 = null, playhead = null, skip = [] } = {}) {
   if (!model) return [];
-  const out = [];
-  const add = (frame, kind, name2) => {
-    if (Number.isFinite(frame) && frame >= 0) out.push({ frame, kind, name: name2 });
+  const out2 = [];
+  const add2 = (frame, kind, name2) => {
+    if (Number.isFinite(frame) && frame >= 0) out2.push({ frame, kind, name: name2 });
   };
-  if (Number.isInteger(playhead)) add(playhead, "playhead", "playhead");
+  if (Number.isInteger(playhead)) add2(playhead, "playhead", "playhead");
   for (const track of model.tracks) for (const item of track.items) {
     if (item.type !== "clip" || skip.includes(item.id)) continue;
-    add(item.start, "edge", `${item.label} start`);
-    add(item.end, "edge", `${item.label} end`);
+    add2(item.start, "edge", `${item.label} start`);
+    add2(item.end, "edge", `${item.label} end`);
   }
-  for (const m of model.markers) add(m.frame, "marker", m.name ? `marker ${m.name}` : "marker");
+  for (const m of model.markers) add2(m.frame, "marker", m.name ? `marker ${m.name}` : "marker");
   const lane = model.music;
   if (lane && !lane.empty && music2) {
     const inside = (f2) => f2 >= lane.start && f2 <= lane.end;
@@ -108249,13 +108469,13 @@ function snapTargets(model, { music: music2 = null, playhead = null, skip = [] }
       const t2 = eventSeconds(e);
       if (t2 === null) return;
       const f2 = musicEventFrame(lane, t2, model.fps);
-      if (inside(f2)) add(f2, kind, kind === "section" && e && typeof e.label === "string" && e.label ? `${e.label} start` : `${word} ${i2 + 1}`);
+      if (inside(f2)) add2(f2, kind, kind === "section" && e && typeof e.label === "string" && e.label ? `${e.label} start` : `${word} ${i2 + 1}`);
     });
     family(music2.sections, "section", "section");
     family(music2.downbeats, "downbeat", "downbeat");
     family(music2.beats, "beat", "beat");
   }
-  return out.sort((a, b) => a.frame - b.frame || PRIORITY[a.kind] - PRIORITY[b.kind]);
+  return out2.sort((a, b) => a.frame - b.frame || PRIORITY[a.kind] - PRIORITY[b.kind]);
 }
 var snapCap = (clipFrames) => Math.max(1, Math.floor(Math.max(0, clipFrames) / 3));
 function snapFrame(frame, targets, { ppf, clipFrames, kind = "trim" }) {
@@ -108279,6 +108499,7 @@ import { atom as atom29 } from "@hermes/plugin-sdk";
 
 // desktop/film-suite/src/timeline/ops/timeline-words.js
 var OP_WORDS = Object.freeze({
+  "add_alternative": "Add alternative",
   "add_audio_track": "Add sound track",
   "add_hold": "Add hold",
   "add_marker": "Add marker",
@@ -108287,6 +108508,7 @@ var OP_WORDS = Object.freeze({
   "add_transition": "Add transition",
   "append": "Add to end",
   "auto_duck": "Duck music",
+  "bind_place": "Own alternatives",
   "clear_volume_keys": "Clear volume keys",
   "delete": "Delete",
   "delete_timeline": "Delete cut",
@@ -108356,9 +108578,9 @@ function wordedLabel(label2) {
   const names = m[2].split(", ");
   const known = (n) => Object.prototype.hasOwnProperty.call(OP_WORDS, n);
   const cut2 = text2.length >= LABEL_MAX && names.length > 1 && !known(names[names.length - 1]);
-  const whole2 = cut2 ? names.slice(0, -1) : names;
-  if (!whole2.every(known)) return text2;
-  const said = [...new Set(whole2.map(opPhrase))];
+  const whole3 = cut2 ? names.slice(0, -1) : names;
+  if (!whole3.every(known)) return text2;
+  const said = [...new Set(whole3.map(opPhrase))];
   const hidden3 = Math.max(0, said.length - SHOWN) + (cut2 ? 1 : 0);
   return m[1] + said.slice(0, SHOWN).join(", ") + moreEdits(hidden3);
 }
@@ -108500,8 +108722,8 @@ function useHermesDid2(project, doc2, model, session) {
     if (!entry2 || busy2) return;
     setBusy(true);
     setError("");
-    const out = await session.undoWrite(entry2.before, entry2.after, `Undo Hermes: ${entry2.label}`);
-    if (out.error) setError(out.error === "Busy" ? "Nothing was undone." : out.error);
+    const out2 = await session.undoWrite(entry2.before, entry2.after, `Undo Hermes: ${entry2.label}`);
+    if (out2.error) setError(out2.error === "Busy" ? "Nothing was undone." : out2.error);
     else setEntry(null);
     setBusy(false);
   };
@@ -108513,11 +108735,11 @@ function useHermesDid2(project, doc2, model, session) {
 }
 function HermesDidLine2({ entry: entry2, busy: busy2, error, onUndo, onDismiss, onShow = null }) {
   const segs = [...entry2.lines.slice(0, 3), entry2.lines.length > 3 ? `+${entry2.lines.length - 3} more change${entry2.lines.length - 3 === 1 ? "" : "s"}` : "", entry2.length].filter(Boolean);
-  const full = [`Hermes ${entry2.at} · ${entry2.label}`, ...entry2.lines, entry2.length].filter(Boolean).join("\n");
+  const full2 = [`Hermes ${entry2.at} · ${entry2.label}`, ...entry2.lines, entry2.length].filter(Boolean).join("\n");
   return jsxs110("div", { className: "tlv-hermes", role: "status", "data-testid": "tl-hermes", "data-before": String(entry2.before), "data-after": String(entry2.after), children: [
     // p14-sam (HER-050): Hermes' own mark (the Nous Girl), the same on every surface.
     jsx130(HermesMark, { decorative: true, className: "tlv-hmark" }, "h"),
-    segs.length ? jsx130(WholeText, { className: "tlv-htext", testid: "tl-hermes-text", title: full, forms: lineForms(`Hermes ${entry2.at} · `, entry2.label, segs, PHRASES) }, "t") : jsx130(WholeText, { className: "tlv-htext", testid: "tl-hermes-text", title: full, forms: lineForms(`Hermes ${entry2.at} · `, entry2.label, [], PHRASES) }, "t"),
+    segs.length ? jsx130(WholeText, { className: "tlv-htext", testid: "tl-hermes-text", title: full2, forms: lineForms(`Hermes ${entry2.at} · `, entry2.label, segs, PHRASES) }, "t") : jsx130(WholeText, { className: "tlv-htext", testid: "tl-hermes-text", title: full2, forms: lineForms(`Hermes ${entry2.at} · `, entry2.label, [], PHRASES) }, "t"),
     error ? jsx130("span", { className: "tlv-herr", "data-testid": "tl-hermes-error", title: error, children: "Not undone" }, "e") : null,
     onShow ? jsx130(FwButton, { variant: "ghost", "data-testid": "tl-hermes-show", title: "Show change", onClick: onShow, children: "Show change" }, "s") : null,
     jsx130(FwButton, { variant: "secondary", "data-testid": "tl-hermes-undo", disabled: busy2, title: "Undo what Hermes changed (back to the cut before it)", onClick: onUndo, children: busy2 ? "Undoing…" : "Undo" }, "u"),
@@ -108861,14 +109083,14 @@ function songOf({ trackSha256, mapId, seconds: seconds2, name: name2 = "", selec
   const s = selection && Number(selection.end) > Number(selection.start) ? { start: Math.max(0, Number(selection.start)), end: Math.min(total, Number(selection.end)) } : null;
   return { song: { trackSha256, mapId, seconds: total, name: String(name2 || "").slice(0, 80), range: s && s.end > s.start ? s : null }, why: "" };
 }
-function songOps(model, song, { at: at2 = 0, whole: whole2 = false } = {}) {
+function songOps(model, song, { at: at2 = 0, whole: whole3 = false } = {}) {
   const fps = model.rate.num / model.rate.den;
-  const range = !whole2 && song.range ? song.range : { start: 0, end: song.seconds };
+  const range = !whole3 && song.range ? song.range : { start: 0, end: song.seconds };
   const sourceIn = Math.round(range.start * fps);
   const duration = Math.max(1, Math.floor(range.end * fps) - sourceIn);
   const op = { op: "place_music", track_sha256: song.trackSha256, map_id: song.mapId, record_start_frame: Math.max(0, Math.round(at2)), source_in_frame: sourceIn, duration_frames: duration };
   const what = song.name || "the song";
-  const span2 = !whole2 && song.range ? ` (${formatTimecode(sourceIn, model.rate).slice(3)}–${formatTimecode(sourceIn + duration, model.rate).slice(3)} of the song)` : "";
+  const span2 = !whole3 && song.range ? ` (${formatTimecode(sourceIn, model.rate).slice(3)}–${formatTimecode(sourceIn + duration, model.rate).slice(3)} of the song)` : "";
   return { ops: [op], label: `Place ${what}${span2} at ${formatTimecode(model.startTc + op.record_start_frame, model.rate)}`.slice(0, 120) };
 }
 function readSongDrag(dataTransfer) {
@@ -108937,8 +109159,8 @@ function startMove(ctx, event, hit2, click) {
     const s = e.altKey ? { frame: hit2.item.start + raw, target: null } : snapFrame(hit2.item.start + raw, targets, { ppf: frozen2.ppf, clipFrames: hit2.item.duration * 3, kind: "move" });
     const delta = Math.max(-hit2.item.start, s.frame - hit2.item.start);
     const op = delta || toTrack ? { op: "move", clips: ids, ...delta ? { delta } : {}, ...toTrack ? { to_track: toTrack } : {} } : null;
-    const out = op ? edit.preview([op]) : null;
-    const blocked = Boolean(out && out.error);
+    const out2 = op ? edit.preview([op]) : null;
+    const blocked = Boolean(out2 && out2.error);
     last2 = op && !blocked ? { op } : null;
     if (!last2) edit.clearPreview();
     setDrag({ snap: s.target && !blocked ? s.frame : null, text: op ? `${what} · ${delta > 0 ? "+" : delta < 0 ? "−" : ""}${Math.abs(delta)} f${toTrack ? " → " + toTrack : ""}${blocked ? " · would overlap" : s.target ? " → " + s.target.name : ""}` : "" });
@@ -109122,17 +109344,17 @@ function resolvePalette(host9) {
   probe2.setAttribute("aria-hidden", "true");
   probe2.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none";
   host9.appendChild(probe2);
-  const out = {};
+  const out2 = {};
   try {
     for (const [key, expr] of Object.entries(TL_TOKENS)) {
       probe2.style.color = "";
       probe2.style.color = expr;
-      out[key] = toRgba(getComputedStyle(probe2).color) || TL_COLORS[key] || TL_COLORS.text;
+      out2[key] = toRgba(getComputedStyle(probe2).color) || TL_COLORS[key] || TL_COLORS.text;
     }
   } finally {
     probe2.remove();
   }
-  return out;
+  return out2;
 }
 function watchTheme(onChange) {
   if (typeof document === "undefined" || typeof MutationObserver === "undefined") return () => {
@@ -109318,12 +109540,12 @@ function checkArgs(args, required) {
 var NEST_KIND = "cut";
 var pictureTracks = (timeline) => (timeline.tracks || []).filter((t2) => t2.kind === "video");
 function nestedRefs(timeline) {
-  const out = [];
+  const out2 = [];
   for (const track of pictureTracks(timeline)) for (const item of track.items || []) {
     const s = item.type === "clip" ? item.source : null;
-    if (s && s.kind === NEST_KIND && !out.includes(s.ref)) out.push(s.ref);
+    if (s && s.kind === NEST_KIND && !out2.includes(s.ref)) out2.push(s.ref);
   }
-  return out;
+  return out2;
 }
 var byId = (state) => new Map((state.timelines || []).map((t2) => [t2.id, t2]));
 var nestUsers = (state, id) => state.timelines.filter((t2) => nestedRefs(t2).includes(id)).map((t2) => t2.id);
@@ -109360,6 +109582,57 @@ function opDeleteTimeline(state, args) {
 }
 var NEST_OPS = { delete_timeline: opDeleteTimeline };
 
+// desktop/film-suite/src/timeline/ops/timeline-memory.js
+var CAPABILITY = "timing_memory";
+var CAPABILITIES = Object.freeze([CAPABILITY]);
+var MAX_INT = Number.MAX_SAFE_INTEGER;
+var MAX_OFFSETS = 200;
+var KEYS = ["base", "motion", "offsets"];
+var invalid = (path, what) => fail("invalid_timeline", `${path}: ${what}`);
+var isObj5 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isInt = (v) => typeof v === "number" && Number.isInteger(v);
+function gcd3(a, b) {
+  a = Math.abs(a);
+  b = Math.abs(b);
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
+function rational(value, path) {
+  if (!isObj5(value) || Object.keys(value).sort().join() !== "den,num") invalid(path, "must be {num, den}");
+  const { num: num5, den } = value;
+  if (!isInt(num5) || !isInt(den) || den < 1 || den > MAX_INT || Math.abs(num5) > MAX_INT) invalid(path, "must be whole numbers within 2**53 - 1 with den >= 1");
+  if (num5 === 0) invalid(path, "zero is no memory (leave it out)");
+  if (gcd3(num5, den) !== 1) invalid(path, "must be reduced");
+}
+function checkMemory(item, path, frames, kind) {
+  path += ".sync";
+  const value = item.sync;
+  if (!isObj5(value) || Object.keys(value).sort().join() !== KEYS.join()) invalid(path, "must be {offsets, base, motion}");
+  if (kind === "cut") invalid(path, "a nested cut keeps no timing memory");
+  const offsets2 = value.offsets;
+  if (!isObj5(offsets2) || Object.keys(offsets2).length > MAX_OFFSETS) invalid(path + ".offsets", `must be an object of at most ${MAX_OFFSETS} refs`);
+  for (const [ref, offset] of Object.entries(offsets2)) {
+    const n = [...ref].length;
+    if (n < 1 || n > 4096) invalid(path + ".offsets", "a ref is text of 1..4096 characters");
+    rational(offset, `${path}.offsets[${JSON.stringify(ref.slice(0, 80))}]`);
+  }
+  if (value.base !== null) {
+    if (frames !== null) invalid(path + ".base", "only a still keeps a base time");
+    rational(value.base, path + ".base");
+  }
+  if (value.motion !== null) {
+    if (frames !== null) invalid(path + ".motion", "only a still keeps the motion of its return");
+    retimeOf2(value.motion, path + ".motion");
+  }
+  if (!Object.keys(offsets2).length && value.base === null && value.motion === null) invalid(path, "empty memory is no memory (leave it out)");
+}
+function settle(item, offsets2, base2, motion) {
+  const kept = Object.fromEntries(Object.entries(offsets2).filter(([, off]) => off !== null && off.num !== 0));
+  const keptBase = base2 === null || base2.num === 0 ? null : base2;
+  if (Object.keys(kept).length || keptBase !== null || motion !== null) item.sync = { offsets: kept, base: keptBase, motion: motion === null ? null : JSON.parse(JSON.stringify(motion)) };
+  else delete item.sync;
+}
+
 // desktop/film-suite/src/timeline/ops/timeline-frame.js
 var ZOOM_MIN = 1e3;
 var ZOOM_MAX = 8e3;
@@ -109367,16 +109640,16 @@ var SHIFT_MAX = 1e3;
 var FRAME_EASES = ["linear", "smooth"];
 var NEUTRAL3 = Object.freeze({ zoom: 1e3, x: 0, y: 0 });
 var PARTS = ["zoom", "x", "y"];
-var isObj5 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-var isInt = (v) => typeof v === "number" && Number.isInteger(v);
+var isObj6 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isInt2 = (v) => typeof v === "number" && Number.isInteger(v);
 var has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 function values(part, path) {
-  if (!isInt(part.zoom) || part.zoom < ZOOM_MIN || part.zoom > ZOOM_MAX) return `${path}.zoom: must be an integer in ${ZOOM_MIN}..${ZOOM_MAX}`;
-  for (const key of ["x", "y"]) if (!isInt(part[key]) || part[key] < -SHIFT_MAX || part[key] > SHIFT_MAX) return `${path}.${key}: must be an integer in ${-SHIFT_MAX}..${SHIFT_MAX}`;
+  if (!isInt2(part.zoom) || part.zoom < ZOOM_MIN || part.zoom > ZOOM_MAX) return `${path}.zoom: must be an integer in ${ZOOM_MIN}..${ZOOM_MAX}`;
+  for (const key of ["x", "y"]) if (!isInt2(part[key]) || part[key] < -SHIFT_MAX || part[key] > SHIFT_MAX) return `${path}.${key}: must be an integer in ${-SHIFT_MAX}..${SHIFT_MAX}`;
   return null;
 }
 function checkFrame(value, path, duration) {
-  if (!isObj5(value)) return `${path}: must be an object`;
+  if (!isObj6(value)) return `${path}: must be an object`;
   const keys = Object.keys(value);
   if (has(value, "part") && !has(value, "move")) return `${path}.part: a part belongs to a move, and this clip has no move`;
   if (!PARTS.every((k) => has(value, k)) || keys.some((k) => !FRAME_KEYS.includes(k))) return `${path}: holds zoom, x, y and optionally fit, move, rotate, crop, opacity, shake and keys`;
@@ -109385,7 +109658,7 @@ function checkFrame(value, path, duration) {
   if (own2) return own2;
   if (has(value, "move")) {
     const m = value.move;
-    if (!isObj5(m) || Object.keys(m).filter((k) => k !== "part").sort().join() !== "ease,x,y,zoom") return `${path}.move: holds zoom, x, y, ease and optionally part`;
+    if (!isObj6(m) || Object.keys(m).filter((k) => k !== "part").sort().join() !== "ease,x,y,zoom") return `${path}.move: holds zoom, x, y, ease and optionally part`;
     if (typeof m.ease !== "string" || !FRAME_EASES.includes(m.ease)) return `${path}.move.ease: must be one of ${FRAME_EASES.join("|")}`;
     if (has(m, "part")) {
       const why = checkPart(m.part, path + ".move.part", duration);
@@ -109397,10 +109670,10 @@ function checkFrame(value, path, duration) {
   return checkPart2(value, path);
 }
 function checkPart(part, path, duration) {
-  if (!isObj5(part) || Object.keys(part).sort().join() !== "at,of") return `${path}: holds at and of`;
+  if (!isObj6(part) || Object.keys(part).sort().join() !== "at,of") return `${path}: holds at and of`;
   const { at: at2, of } = part;
-  if (!isInt(at2) || !isInt(of) || at2 < 0 || of < 1) return `${path}: at is a whole number from 0 and of a whole number from 1`;
-  if (isInt(duration) && at2 + duration > of) return `${path}: the clip's ${duration} frames from frame ${at2} run past the move's ${of} frames`;
+  if (!isInt2(at2) || !isInt2(of) || at2 < 0 || of < 1) return `${path}: at is a whole number from 0 and of a whole number from 1`;
+  if (isInt2(duration) && at2 + duration > of) return `${path}: the clip's ${duration} frames from frame ${at2} run past the move's ${of} frames`;
   return null;
 }
 var checkFrameOrFail = (value, path, duration) => {
@@ -109429,25 +109702,25 @@ var partSpan = (move2, k, duration) => move2 && move2.part ? [move2.part.at + k,
 function frameAt(frame, k, duration) {
   if (!frame) return { fit: null, ...NEUTRAL3 };
   const m = frame.move;
-  const out = { fit: frame.fit || null };
-  const [i2, whole2] = partSpan(m, k, duration);
-  for (const key of PARTS) out[key] = m ? valueAt(frame[key], m[key], m.ease, i2, whole2) : frame[key];
-  return out;
+  const out2 = { fit: frame.fit || null };
+  const [i2, whole3] = partSpan(m, k, duration);
+  for (const key of PARTS) out2[key] = m ? valueAt(frame[key], m[key], m.ease, i2, whole3) : frame[key];
+  return out2;
 }
 function frameProgress(frame, k, duration) {
   const m = frame && frame.move;
   if (!m) return 0;
-  const [i2, whole2] = partSpan(m, k, duration);
-  return progressAt(m.ease, i2, whole2);
+  const [i2, whole3] = partSpan(m, k, duration);
+  return progressAt(m.ease, i2, whole3);
 }
 function rebaseFrame(frame, duration) {
   if (!frame || !frame.move || !has(frame.move, "part")) return frame;
   const first = frameAt(frame, 0, duration), last2 = frameAt(frame, duration - 1, duration);
-  const out = {};
-  for (const key of Object.keys(frame)) if (key !== "move") out[key] = frame[key];
-  for (const key of PARTS) out[key] = first[key];
-  out.move = { zoom: last2.zoom, x: last2.x, y: last2.y, ease: frame.move.ease };
-  return out;
+  const out2 = {};
+  for (const key of Object.keys(frame)) if (key !== "move") out2[key] = frame[key];
+  for (const key of PARTS) out2[key] = first[key];
+  out2.move = { zoom: last2.zoom, x: last2.x, y: last2.y, ease: frame.move.ease };
+  return out2;
 }
 function tidyFrame(frame) {
   if (frame.move && PARTS.every((k) => frame.move[k] === frame[k])) delete frame.move;
@@ -109483,25 +109756,25 @@ var KEYABLE = Object.freeze({
   shake_amp: [0, SHAKE_AMP_MAX, "pixels"]
 });
 var FRAME_KEYS = ["fit", "zoom", "x", "y", "move", "rotate", "crop", "opacity", "shake", "keys"];
-var ranged = (v, path, low, high, unit3) => !isInt(v) || v < low || v > high ? `${path}: must be an integer in ${low}..${high} (${unit3})` : null;
+var ranged = (v, path, low, high, unit3) => !isInt2(v) || v < low || v > high ? `${path}: must be an integer in ${low}..${high} (${unit3})` : null;
 function checkPart2(value, path) {
   let why;
   if (has(value, "rotate") && (why = ranged(value.rotate, path + ".rotate", -ROTATE_MAX, ROTATE_MAX, "hundredths of a degree"))) return why;
   if (has(value, "opacity") && (why = ranged(value.opacity, path + ".opacity", 0, OPACITY_MAX, "permille"))) return why;
   if (has(value, "crop")) {
     const c = value.crop;
-    if (!isObj5(c) || Object.keys(c).sort().join() !== "bottom,left,right,top") return `${path}.crop: holds left, top, right and bottom`;
+    if (!isObj6(c) || Object.keys(c).sort().join() !== "bottom,left,right,top") return `${path}.crop: holds left, top, right and bottom`;
     for (const e of CROP_EDGES) if (why = ranged(c[e], `${path}.crop.${e}`, 0, CROP_MAX, "pixels")) return why;
   }
   if (has(value, "shake")) {
     const sh = value.shake;
-    if (!isObj5(sh) || !["amp", "freq", "seed"].every((k) => has(sh, k)) || Object.keys(sh).some((k) => !["amp", "freq", "seed", "at"].includes(k))) return `${path}.shake: holds amp, freq, seed and optionally at`;
+    if (!isObj6(sh) || !["amp", "freq", "seed"].every((k) => has(sh, k)) || Object.keys(sh).some((k) => !["amp", "freq", "seed", "at"].includes(k))) return `${path}.shake: holds amp, freq, seed and optionally at`;
     for (const [n, lo, hi, u] of [["amp", 0, SHAKE_AMP_MAX, "pixels"], ["freq", SHAKE_FREQ_MIN, SHAKE_FREQ_MAX, "hundredths of a hertz"], ["seed", 0, SEED_MAX, "a whole number"], ["at", -KEY_FRAME_MAX, KEY_FRAME_MAX, "frames"]])
       if (has(sh, n) && (why = ranged(sh[n], `${path}.shake.${n}`, lo, hi, u))) return why;
   }
   if (has(value, "keys")) {
     const keys = value.keys;
-    if (!isObj5(keys) || !Object.keys(keys).length) return `${path}.keys: holds one key list per value (${Object.keys(KEYABLE).join(", ")})`;
+    if (!isObj6(keys) || !Object.keys(keys).length) return `${path}.keys: holds one key list per value (${Object.keys(KEYABLE).join(", ")})`;
     for (const [name2, track] of Object.entries(keys)) {
       const where = `${path}.keys.${name2}`;
       if (!has(KEYABLE, name2)) return `${where}: not a keyable value (${Object.keys(KEYABLE).join(", ")})`;
@@ -109512,8 +109785,8 @@ function checkPart2(value, path) {
       let last2 = null;
       for (let i2 = 0; i2 < track.length; i2 += 1) {
         const k = track[i2], at2 = `${where}[${i2}]`;
-        if (!isObj5(k) || Object.keys(k).sort().join() !== "ease,frame,value") return `${at2}: holds frame, value and ease`;
-        if (!isInt(k.frame) || Math.abs(k.frame) > KEY_FRAME_MAX) return `${at2}.frame: must be a whole record frame (0 = the clip's first)`;
+        if (!isObj6(k) || Object.keys(k).sort().join() !== "ease,frame,value") return `${at2}: holds frame, value and ease`;
+        if (!isInt2(k.frame) || Math.abs(k.frame) > KEY_FRAME_MAX) return `${at2}.frame must be an integer record frame number (0 is the start of the clip).`;
         if (last2 !== null && k.frame <= last2) return `${at2}.frame: keys rise strictly (frame ${k.frame} after frame ${last2})`;
         last2 = k.frame;
         if (why = ranged(k.value, at2 + ".value", lo, hi, unit3)) return why;
@@ -109533,13 +109806,13 @@ function keyValue(track, k) {
   return track[track.length - 1].value;
 }
 function phases(seed) {
-  const out = [];
+  const out2 = [];
   let h = BigInt(seed);
   for (let i2 = 0; i2 < 6; i2 += 1) {
     h = (h * 1103515245n + 12345n) % 2147483648n;
-    out.push(2 * Math.PI * Number(h) / 2147483648);
+    out2.push(2 * Math.PI * Number(h) / 2147483648);
   }
-  return out;
+  return out2;
 }
 var SHAKE_PARTS = [[0.5, 1], [0.3, 2.13], [0.2, 3.71]];
 function shakeOffset(amp, freq, seed, t2) {
@@ -109555,11 +109828,11 @@ function shakeOffset(amp, freq, seed, t2) {
   return [amp * dx, amp * dy];
 }
 function transformAt(frame, k, duration, rate) {
-  const f2 = frame || {}, keys = f2.keys || {}, m = f2.move, out = {};
+  const f2 = frame || {}, keys = f2.keys || {}, m = f2.move, out2 = {};
   const p = m ? frameProgress(f2, k, duration) : 0;
   for (const key of PARTS) {
     const base2 = has(f2, key) ? f2[key] : NEUTRAL3[key];
-    out[key] = has(keys, key) ? keyValue(keys[key], k) : base2 + (m ? (m[key] - base2) * p : 0);
+    out2[key] = has(keys, key) ? keyValue(keys[key], k) : base2 + (m ? (m[key] - base2) * p : 0);
   }
   const crop = f2.crop || {};
   const statics = {
@@ -109571,42 +109844,42 @@ function transformAt(frame, k, duration, rate) {
     crop_bottom: crop.bottom || 0,
     shake_amp: f2.shake ? f2.shake.amp : 0
   };
-  for (const [key, v] of Object.entries(statics)) out[key] = has(keys, key) ? keyValue(keys[key], k) : v;
+  for (const [key, v] of Object.entries(statics)) out2[key] = has(keys, key) ? keyValue(keys[key], k) : v;
   const r = typeof rate === "number" ? rate : rate.num / rate.den;
-  const [sx, sy] = f2.shake && out.shake_amp ? shakeOffset(out.shake_amp, f2.shake.freq, f2.shake.seed, (k + (f2.shake.at || 0)) / r) : [0, 0];
-  out.shake_x = sx;
-  out.shake_y = sy;
-  return out;
+  const [sx, sy] = f2.shake && out2.shake_amp ? shakeOffset(out2.shake_amp, f2.shake.freq, f2.shake.seed, (k + (f2.shake.at || 0)) / r) : [0, 0];
+  out2.shake_x = sx;
+  out2.shake_y = sy;
+  return out2;
 }
 function migrateFrame(frame, duration) {
   if (!frame || !frame.move) return frame;
-  const m = frame.move, [at2, of] = partSpan(m, 0, duration), out = {};
-  for (const key of Object.keys(frame)) if (key !== "move") out[key] = frame[key];
-  if (of <= 1) return out;
-  out.keys = { ...out.keys || {} };
-  for (const key of PARTS) out.keys[key] = [{ frame: -at2, value: frame[key], ease: m.ease }, { frame: of - 1 - at2, value: m[key], ease: m.ease }];
-  return out;
+  const m = frame.move, [at2, of] = partSpan(m, 0, duration), out2 = {};
+  for (const key of Object.keys(frame)) if (key !== "move") out2[key] = frame[key];
+  if (of <= 1) return out2;
+  out2.keys = { ...out2.keys || {} };
+  for (const key of PARTS) out2.keys[key] = [{ frame: -at2, value: frame[key], ease: m.ease }, { frame: of - 1 - at2, value: m[key], ease: m.ease }];
+  return out2;
 }
 function shiftKeys(frame, frames) {
   if (!frames || !frame || !frame.keys && !frame.shake) return frame;
-  const out = { ...frame };
-  if (out.keys) out.keys = Object.fromEntries(Object.entries(out.keys).map(([n, t2]) => [n, t2.map((k) => ({ ...k, frame: k.frame - frames }))]));
-  if (out.shake) {
-    const at2 = (out.shake.at || 0) + frames, sh = { amp: out.shake.amp, freq: out.shake.freq, seed: out.shake.seed };
+  const out2 = { ...frame };
+  if (out2.keys) out2.keys = Object.fromEntries(Object.entries(out2.keys).map(([n, t2]) => [n, t2.map((k) => ({ ...k, frame: k.frame - frames }))]));
+  if (out2.shake) {
+    const at2 = (out2.shake.at || 0) + frames, sh = { amp: out2.shake.amp, freq: out2.shake.freq, seed: out2.shake.seed };
     if (at2) sh.at = at2;
-    out.shake = sh;
+    out2.shake = sh;
   }
-  return out;
+  return out2;
 }
 function put(item, frame) {
   if (frame === null) delete item.frame;
   else item.frame = frame;
 }
-function splitFrame(left, right, whole2) {
+function splitFrame(left, right, whole3) {
   const frame = left.frame;
   if (!frame) return;
   if (frame.move) {
-    const [at2, of] = partSpan(frame.move, 0, whole2);
+    const [at2, of] = partSpan(frame.move, 0, whole3);
     left.frame = { ...frame, move: { ...frame.move, part: { at: at2, of } } };
     right.frame = { ...frame, move: { ...frame.move, part: { at: at2 + left.duration_frames, of } } };
   }
@@ -109624,6 +109897,55 @@ function fixParts(timeline) {
     const part = item.type === "clip" && item.frame && item.frame.move && item.frame.move.part;
     if (part && (part.at < 0 || part.at + item.duration_frames > part.of)) put(item, tidyFrame(rebaseFrame(item.frame, item.duration_frames)));
   }
+}
+
+// desktop/film-suite/src/timeline/ops/timeline-place-rules.js
+var PLACE_PREFIX = "place_";
+var FILE_RE = /^file:[0-9a-f]{64}$/;
+function refKind(ref) {
+  if (typeof ref !== "string") return null;
+  if (isTakeId(ref)) return "take";
+  if (FILE_RE.test(ref)) return "media";
+  if (isPictureId(ref)) return "picture";
+  return null;
+}
+var isPlace = (id) => typeof id === "string" && id.startsWith(PLACE_PREFIX);
+function placeProblem(state) {
+  const places = /* @__PURE__ */ new Map();
+  for (const [index, slot] of state.slots.entries()) {
+    if (!isPlace(slot.id)) continue;
+    const seen = /* @__PURE__ */ new Set();
+    for (const [t2, ref] of slot.takes.entries()) {
+      const path = `state.slots[${index}].takes[${t2}]`;
+      if (refKind(ref) === null) return ["unverified_ref", `${path}: a place lists take, picture or footage ids only`];
+      if (seen.has(ref)) return ["invalid_timeline", `${path}: listed twice`];
+      seen.add(ref);
+    }
+    places.set(slot.id, seen);
+  }
+  for (const [ti, timeline] of state.timelines.entries()) {
+    for (const [tri, track] of timeline.tracks.entries()) {
+      for (const [ii, item] of (track.items || []).entries()) {
+        if (item.type !== "clip" || !isPlace(item.source.slot)) continue;
+        const path = `state.timelines[${ti}].tracks[${tri}].items[${ii}].source`;
+        const source = item.source;
+        if (!places.has(source.slot)) return ["invalid_timeline", `${path}.slot: names no place`];
+        if (source.kind === "cut" || refKind(source.ref) !== source.kind) return ["unverified_ref", `${path}: a place plays a take, picture or footage of its own kind`];
+        if (!places.get(source.slot).has(source.ref)) return ["not_an_alternative", `${path}.ref: not one of the alternatives of ${source.slot}`];
+      }
+    }
+  }
+  return null;
+}
+function placeOriginalProblem(before, after) {
+  const held = /* @__PURE__ */ new Map();
+  for (const slot of before.slots || []) if (isPlace(slot.id)) held.set(slot.id, slot.takes.length ? slot.takes[0] : null);
+  for (const [index, slot] of (after.slots || []).entries()) {
+    if (!isPlace(slot.id) || !held.has(slot.id)) continue;
+    const first = slot.takes.length ? slot.takes[0] : null;
+    if (first !== held.get(slot.id)) return ["place_original", `state.slots[${index}].takes[0]: ${slot.id} keeps its original`];
+  }
+  return null;
 }
 
 // desktop/film-suite/src/timeline/ops/timeline-schema.js
@@ -109658,42 +109980,42 @@ var TimelineError = class extends Error {
 var fail = (code2, message) => {
   throw new TimelineError(code2, message);
 };
-var invalid = (path, what) => fail("invalid_timeline", `${path}: ${what}`);
-var isObj6 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var invalid2 = (path, what) => fail("invalid_timeline", `${path}: ${what}`);
+var isObj7 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var has2 = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-var isInt2 = (v) => typeof v === "number" && Number.isInteger(v);
+var isInt3 = (v) => typeof v === "number" && Number.isInteger(v);
 function exact(value, path, required, optional = []) {
-  if (!isObj6(value)) invalid(path, "must be an object");
+  if (!isObj7(value)) invalid2(path, "must be an object");
   const keys = Object.keys(value);
   const missing = required.filter((k) => !has2(value, k)).sort();
   const extra = keys.filter((k) => !required.includes(k) && !optional.includes(k)).sort();
-  if (missing.length) invalid(path, "missing " + missing.join(", "));
-  if (extra.length) invalid(path, "unknown " + extra.join(", "));
+  if (missing.length) invalid2(path, "missing " + missing.join(", "));
+  if (extra.length) invalid2(path, "unknown " + extra.join(", "));
   return value;
 }
 function int(value, path, minimum = 0, maximum = MAX_FRAME2) {
-  if (!isInt2(value) || value < minimum || value > maximum) invalid(path, `must be an integer in ${minimum}..${maximum}`);
+  if (!isInt3(value) || value < minimum || value > maximum) invalid2(path, `must be an integer in ${minimum}..${maximum}`);
   return value;
 }
 function bool(value, path) {
-  if (typeof value !== "boolean") invalid(path, "must be true or false");
+  if (typeof value !== "boolean") invalid2(path, "must be true or false");
   return value;
 }
 function text(value, path, maximum, minimum = 0) {
   const n = typeof value === "string" ? [...value].length : -1;
-  if (typeof value !== "string" || n < minimum || n > maximum || CONTROL_RE.test(value.replace(/\n/g, ""))) invalid(path, `must be text of ${minimum}..${maximum} characters`);
+  if (typeof value !== "string" || n < minimum || n > maximum || CONTROL_RE.test(value.replace(/\n/g, ""))) invalid2(path, `must be text of ${minimum}..${maximum} characters`);
   return value;
 }
 function ident(value, path) {
-  if (typeof value !== "string" || !ID_RE2.test(value)) invalid(path, "must be an id (letters, digits, _ . : -; at most 64)");
+  if (typeof value !== "string" || !ID_RE2.test(value)) invalid2(path, "must be an id (letters, digits, _ . : -; at most 64)");
   return value;
 }
 function sha(value, path) {
-  if (typeof value !== "string" || !SHA_RE2.test(value)) invalid(path, "must be a lowercase sha256");
+  if (typeof value !== "string" || !SHA_RE2.test(value)) invalid2(path, "must be a lowercase sha256");
   return value;
 }
 function oneOf(value, path, options) {
-  if (typeof value !== "string" || !options.includes(value)) invalid(path, "must be one of " + options.join("|"));
+  if (typeof value !== "string" || !options.includes(value)) invalid2(path, "must be one of " + options.join("|"));
   return value;
 }
 function rateOf2(value, path) {
@@ -109756,15 +110078,15 @@ function retimeOf2(value, path) {
   const s = exact(r.speed, path + ".speed", ["num", "den"]);
   int(s.num, path + ".speed.num", 0, MAX_RATE);
   int(s.den, path + ".speed.den", 1, MAX_RATE);
-  if (s.num > MAX_SPEED * s.den || s.num && s.num * 100 < s.den) invalid(path + ".speed", "must be a freeze (0) or 1 % .. 10 000 %");
-  if (s.num === s.den && r.reverse === false && !has2(r, "curve")) invalid(path, "100 % forward is no retime (use null)");
+  if (s.num > MAX_SPEED * s.den || s.num && s.num * 100 < s.den) invalid2(path + ".speed", "must be a freeze (0) or 1 % .. 10 000 %");
+  if (s.num === s.den && r.reverse === false && !has2(r, "curve")) invalid2(path, "100 % forward is no retime (use null)");
   if (has2(r, "curve")) {
     const why = checkKeys(r.curve, path + ".curve");
     if (why) fail("invalid_timeline", why);
-    if (s.num !== 1 || s.den !== 1) invalid(path + ".speed", "is 1/1 when a speed curve is set (the curve is the speed)");
+    if (s.num !== 1 || s.den !== 1) invalid2(path + ".speed", "is 1/1 when a speed curve is set (the curve is the speed)");
   }
   bool(r.reverse, path + ".reverse");
-  if (s.num === 0 && r.reverse) invalid(path + ".reverse", "a freeze holds one frame; it has no direction");
+  if (s.num === 0 && r.reverse) invalid2(path + ".reverse", "a freeze holds one frame; it has no direction");
   oneOf(r.sampling, path + ".sampling", SAMPLINGS);
 }
 function anchor(value, path) {
@@ -109778,7 +110100,7 @@ function anchor(value, path) {
 }
 var CLIP_KEYS = ["id", "type", "duration_frames", "source", "source_in_frame", "source_rate", "media_info", "audio", "enabled", "label", "note", "anchors"];
 function clip2(item, path, storyline2, rate) {
-  exact(item, path, storyline2 ? CLIP_KEYS : [...CLIP_KEYS, "record_start_frame"], storyline2 ? ["retime", "frame"] : ["attach", "retime"]);
+  exact(item, path, storyline2 ? CLIP_KEYS : [...CLIP_KEYS, "record_start_frame"], storyline2 ? ["retime", "frame", "sync"] : ["attach", "retime", "sync"]);
   int(item.duration_frames, path + ".duration_frames", 1);
   const source = exact(item.source, path + ".source", ["kind", "ref"], ["slot"]);
   const kind = oneOf(source.kind, path + ".source.kind", ["take", "picture", "media", "cut"]);
@@ -109792,25 +110114,26 @@ function clip2(item, path, storyline2, rate) {
   for (const key of ["width", "height"]) if (info[key] !== null) int(info[key], `${path}.media_info.${key}`, 1, 65536);
   bool(info.has_audio, path + ".media_info.has_audio");
   if (info.probe_sha !== void 0 && info.probe_sha !== null) text(info.probe_sha, path + ".media_info.probe_sha", 128, 1);
-  if (kind === "picture" && frames !== null) invalid(path + ".media_info.frames", "a picture is a still (null)");
-  if ((kind === "take" || kind === "cut") && frames === null) invalid(path + ".media_info.frames", `a ${kind} has a frame count`);
-  if (kind === "cut" && (item.retime !== void 0 && item.retime !== null || item.audio !== "off")) invalid(path, "a nested cut keeps its own speed and sound (no retime, audio off)");
+  if (kind === "picture" && frames !== null) invalid2(path + ".media_info.frames", "a picture is a still (null)");
+  if ((kind === "take" || kind === "cut") && frames === null) invalid2(path + ".media_info.frames", `a ${kind} has a frame count`);
+  if (kind === "cut" && (item.retime !== void 0 && item.retime !== null || item.audio !== "off")) invalid2(path, "a nested cut keeps its own speed and sound (no retime, audio off)");
   if (has2(item, "frame")) {
     checkFrameOrFail(item.frame, path + ".frame", item.duration_frames);
-    if (kind === "cut") invalid(path + ".frame", "a nested cut keeps the framing of its own clips");
+    if (kind === "cut") invalid2(path + ".frame", "a nested cut keeps the framing of its own clips");
   }
   if (item.retime !== void 0 && item.retime !== null) {
     retimeOf2(item.retime, path + ".retime");
-    if (frames === null) invalid(path + ".retime", "a still has no speed");
+    if (frames === null) invalid2(path + ".retime", "a still has no speed");
   }
+  if (has2(item, "sync")) checkMemory(item, path, frames, kind);
   void sourceRate;
   if (frames === null) {
-    if (sourceIn !== 0) invalid(path + ".source_in_frame", "a still starts at 0");
-  } else if (sourceIn + clipSourceFrames(item, rate) > frames) invalid(path, "source range runs past the end of the media");
+    if (sourceIn !== 0) invalid2(path + ".source_in_frame", "a still starts at 0");
+  } else if (sourceIn + clipSourceFrames(item, rate) > frames) invalid2(path, "source range runs past the end of the media");
   const curve = item.retime && item.retime.curve;
   if (curve && curve[curve.length - 1].frame >= item.duration_frames) fail("speed_curve", `${path}: ${item.id}'s speed key at frame ${curve[curve.length - 1].frame} would lie past its last frame (${item.duration_frames - 1})`);
   oneOf(item.audio, path + ".audio", ["off", "on"]);
-  if (item.audio === "on" && !soundFollows(item)) invalid(path + ".audio", "a retimed clip's own sound plays only at one speed of 50 .. 200 % forward");
+  if (item.audio === "on" && !soundFollows(item)) invalid2(path + ".audio", "a retimed clip's own sound plays only at one speed of 50 .. 200 % forward");
   bool(item.enabled, path + ".enabled");
   text(item.label, path + ".label", 200);
   text(item.note, path + ".note", 2e3);
@@ -109832,8 +110155,8 @@ function gainTenths(value) {
   if (Number.isInteger(value)) return value * 10;
   const m = NUMBER_RE2.exec(String(value));
   if (!m) return null;
-  const [, sign2, whole2, fraction2 = "", exponent = "0"] = m;
-  const digits = BigInt(whole2 + fraction2);
+  const [, sign2, whole3, fraction2 = "", exponent = "0"] = m;
+  const digits = BigInt(whole3 + fraction2);
   const shift3 = Number(exponent) - fraction2.length + 1;
   let tenths;
   if (shift3 >= 0) tenths = digits * 10n ** BigInt(shift3);
@@ -109847,7 +110170,7 @@ function gainTenths(value) {
 var gainValue = (tenths) => tenths / 10;
 function gain(value, path) {
   const t2 = gainTenths(value);
-  if (t2 === null || t2 < GAIN_MIN_DB * 10 || t2 > GAIN_MAX_DB * 10) invalid(path, `must be a gain in 0.1 dB steps in ${GAIN_MIN_DB}..${GAIN_MAX_DB} (whole dB as an integer)`);
+  if (t2 === null || t2 < GAIN_MIN_DB * 10 || t2 > GAIN_MAX_DB * 10) invalid2(path, `must be a gain in 0.1 dB steps in ${GAIN_MIN_DB}..${GAIN_MAX_DB} (whole dB as an integer)`);
 }
 var SOUND_KEYS = ["id", "type", "duration_frames", "source", "source_in_frame", "source_rate", "media_info", "record_start_frame", "gain_db", "fade_in_frames", "fade_out_frames", "enabled", "label", "note"];
 function follow(value, path) {
@@ -109858,7 +110181,7 @@ function follow(value, path) {
 function sound(item, path, rate) {
   exact(item, path, SOUND_KEYS, ["attach", "link", "volume_keys", "map_id"]);
   if (has2(item, "map_id") && item.map_id !== null) sha(item.map_id, path + ".map_id");
-  if (item.type !== "clip") invalid(path + ".type", "a sound track holds clips only (time between them is empty)");
+  if (item.type !== "clip") invalid2(path + ".type", "a sound track holds clips only (time between them is empty)");
   const duration = int(item.duration_frames, path + ".duration_frames", 1);
   const source = exact(item.source, path + ".source", ["kind", "ref"]);
   oneOf(source.kind, path + ".source.kind", ["take", "media"]);
@@ -109869,28 +110192,28 @@ function sound(item, path, rate) {
   const frames = int(info.frames, path + ".media_info.frames", 1);
   if (info.sample_rate !== null) int(info.sample_rate, path + ".media_info.sample_rate", 1e3, 768e3);
   if (info.channels !== null) int(info.channels, path + ".media_info.channels", 1, 64);
-  if (sourceIn + usedSourceFrames(duration, sourceRate, rate) > frames) invalid(path, "source range runs past the end of the sound");
+  if (sourceIn + usedSourceFrames(duration, sourceRate, rate) > frames) invalid2(path, "source range runs past the end of the sound");
   int(item.record_start_frame, path + ".record_start_frame");
   gain(item.gain_db, path + ".gain_db");
   const fadeIn = int(item.fade_in_frames, path + ".fade_in_frames"), fadeOut = int(item.fade_out_frames, path + ".fade_out_frames");
-  if (fadeIn + fadeOut > duration) invalid(path, "fade_in_frames + fade_out_frames is longer than the clip");
+  if (fadeIn + fadeOut > duration) invalid2(path, "fade_in_frames + fade_out_frames is longer than the clip");
   bool(item.enabled, path + ".enabled");
   text(item.label, path + ".label", 200);
   text(item.note, path + ".note", 2e3);
   const hasAttach = item.attach !== void 0 && item.attach !== null, hasLink = item.link !== void 0 && item.link !== null;
-  if (hasAttach && hasLink) invalid(path, "a sound clip follows one picture clip: attach or link");
+  if (hasAttach && hasLink) invalid2(path, "a sound clip follows one picture clip: attach or link");
   if (hasAttach) follow(item.attach, path + ".attach");
   if (hasLink) follow(item.link, path + ".link");
   if (has2(item, "volume_keys")) volumeKeys(item.volume_keys, path + ".volume_keys", frames);
 }
 function volumeKeys(keys, path, frames) {
-  if (!Array.isArray(keys) || keys.length < 1 || keys.length > MAX_VOLUME_KEYS) invalid(path, `must be a list of 1..${MAX_VOLUME_KEYS} keys (no keys: leave the field out)`);
+  if (!Array.isArray(keys) || keys.length < 1 || keys.length > MAX_VOLUME_KEYS) invalid2(path, `must be a list of 1..${MAX_VOLUME_KEYS} keys (no keys: leave the field out)`);
   let previous = -1;
   keys.forEach((key, i2) => {
     const kpath = `${path}[${i2}]`;
     exact(key, kpath, ["source_frame", "gain_db", "auto"]);
     const frame = int(key.source_frame, kpath + ".source_frame", 0, frames);
-    if (frame <= previous) invalid(kpath + ".source_frame", "keys must rise strictly in source frames");
+    if (frame <= previous) invalid2(kpath + ".source_frame", "keys must rise strictly in source frames");
     previous = frame;
     gain(key.gain_db, kpath + ".gain_db");
     bool(key.auto, kpath + ".auto");
@@ -109901,7 +110224,7 @@ function duck(value, path) {
   if (has2(d, "on")) bool(d.on, path + ".on");
   oneOf(d.key_role, path + ".key_role", AUDIO_ROLES);
   const t2 = gainTenths(d.depth_db);
-  if (t2 === null || t2 < 1 || t2 > 600) invalid(path + ".depth_db", "must be in 0.1..60 dB (0.1 dB steps)");
+  if (t2 === null || t2 < 1 || t2 > 600) invalid2(path + ".depth_db", "must be in 0.1..60 dB (0.1 dB steps)");
   for (const [key, maximum] of [["attack_ms", 5e3], ["release_ms", 1e4], ["lookahead_ms", 5e3], ["hold_ms", 1e4]]) int(d[key], `${path}.${key}`, 0, maximum);
 }
 function music(value, path) {
@@ -109937,19 +110260,19 @@ function timelineOf(value, path) {
   int(fmt2.height, path + ".format.height", 16, 16384);
   oneOf(fmt2.fit, path + ".format.fit", FITS);
   int(t2.start_tc_frame, path + ".start_tc_frame");
-  if (!Array.isArray(t2.transitions) || t2.transitions.length > MAX_TRANSITIONS) invalid(path + ".transitions", `must be a list of at most ${MAX_TRANSITIONS}`);
+  if (!Array.isArray(t2.transitions) || t2.transitions.length > MAX_TRANSITIONS) invalid2(path + ".transitions", `must be a list of at most ${MAX_TRANSITIONS}`);
   const tracks = t2.tracks;
-  if (!Array.isArray(tracks) || tracks.length < 1 || tracks.length > MAX_TRACKS) invalid(path + ".tracks", `must hold 1..${MAX_TRACKS} tracks`);
+  if (!Array.isArray(tracks) || tracks.length < 1 || tracks.length > MAX_TRACKS) invalid2(path + ".tracks", `must hold 1..${MAX_TRACKS} tracks`);
   const ids = /* @__PURE__ */ new Set();
   const claim = (id, where) => {
-    if (ids.has(id)) invalid(where, `id ${id} is not unique`);
+    if (ids.has(id)) invalid2(where, `id ${id} is not unique`);
     ids.add(id);
   };
   let storylines = 0, musics = 0, audios = 0;
   const clipIds = /* @__PURE__ */ new Set();
   tracks.forEach((track, ti) => {
     const tpath = `${path}.tracks[${ti}]`;
-    if (!isObj6(track)) invalid(tpath, "must be an object");
+    if (!isObj7(track)) invalid2(tpath, "must be an object");
     const kind = oneOf(track.kind, tpath + ".kind", ["video", "music", "audio"]);
     if (kind === "audio") {
       exact(track, tpath, ["id", "kind", "role", "gain_db", "mute", "solo", "locked", "items"], ["duck"]);
@@ -109960,11 +110283,11 @@ function timelineOf(value, path) {
       bool(track.mute, tpath + ".mute");
       bool(track.solo, tpath + ".solo");
       const items = track.items;
-      if (!Array.isArray(items) || items.length > MAX_ITEMS) invalid(tpath + ".items", `must be a list of at most ${MAX_ITEMS}`);
+      if (!Array.isArray(items) || items.length > MAX_ITEMS) invalid2(tpath + ".items", `must be a list of at most ${MAX_ITEMS}`);
       let previousEnd = 0;
       items.forEach((item, ii) => {
         const ipath = `${tpath}.items[${ii}]`;
-        if (!isObj6(item)) invalid(ipath, "must be an object");
+        if (!isObj7(item)) invalid2(ipath, "must be an object");
         ident(item.id, ipath + ".id");
         claim(item.id, ipath + ".id");
         sound(item, ipath, rate);
@@ -109985,16 +110308,16 @@ function timelineOf(value, path) {
       const role = oneOf(track.role, tpath + ".role", ["storyline", "overlay"]);
       if (role === "storyline") storylines++;
       const items = track.items;
-      if (!Array.isArray(items) || items.length > MAX_ITEMS) invalid(tpath + ".items", `must be a list of at most ${MAX_ITEMS}`);
+      if (!Array.isArray(items) || items.length > MAX_ITEMS) invalid2(tpath + ".items", `must be a list of at most ${MAX_ITEMS}`);
       let previousEnd = 0;
       items.forEach((item, ii) => {
         const ipath = `${tpath}.items[${ii}]`;
-        if (!isObj6(item)) invalid(ipath, "must be an object");
+        if (!isObj7(item)) invalid2(ipath, "must be an object");
         const type = oneOf(item.type, ipath + ".type", ["clip", "gap"]);
         ident(item.id, ipath + ".id");
         claim(item.id, ipath + ".id");
         if (type === "gap") {
-          if (role !== "storyline") invalid(ipath, "gaps are explicit on the storyline only");
+          if (role !== "storyline") invalid2(ipath, "gaps are explicit on the storyline only");
           exact(item, ipath, ["id", "type", "duration_frames"]);
           int(item.duration_frames, ipath + ".duration_frames", 1);
           return;
@@ -110012,26 +110335,26 @@ function timelineOf(value, path) {
     bool(track.enabled, tpath + ".enabled");
     bool(track.locked, tpath + ".locked");
   });
-  if (storylines !== 1) invalid(path + ".tracks", "needs exactly one storyline track");
-  if (musics > 1) invalid(path + ".tracks", "holds at most one music lane");
-  if (audios > MAX_AUDIO_TRACKS) invalid(path + ".tracks", `holds at most ${MAX_AUDIO_TRACKS} sound tracks (A1-A3)`);
+  if (storylines !== 1) invalid2(path + ".tracks", "needs exactly one storyline track");
+  if (musics > 1) invalid2(path + ".tracks", "holds at most one music lane");
+  if (audios > MAX_AUDIO_TRACKS) invalid2(path + ".tracks", `holds at most ${MAX_AUDIO_TRACKS} sound tracks (A1-A3)`);
   const retimed2 = /* @__PURE__ */ new Set();
   for (const track of tracks) if (track.kind === "video") {
     for (const item of track.items) if (item.type === "clip" && item.retime !== void 0 && item.retime !== null) retimed2.add(item.id);
   }
   tracks.forEach((track, ti) => (track.items || []).forEach((item, ii) => {
     for (const key of ["attach", "link"]) {
-      if (item[key] !== void 0 && item[key] !== null && !clipIds.has(item[key].clip)) invalid(`${path}.tracks[${ti}].items[${ii}].${key}.clip`, "names no picture clip");
+      if (item[key] !== void 0 && item[key] !== null && !clipIds.has(item[key].clip)) invalid2(`${path}.tracks[${ti}].items[${ii}].${key}.clip`, "names no picture clip");
       if (key === "link" && item[key] !== void 0 && item[key] !== null && retimed2.has(item[key].clip)) fail("retimed", `${path}.tracks[${ti}].items[${ii}].link: ${item[key].clip} is retimed; its sound cannot follow it yet`);
     }
   }));
   transitionsOf(t2, path, rate, claim);
-  if (!Array.isArray(t2.markers) || t2.markers.length > MAX_MARKERS) invalid(path + ".markers", `must be a list of at most ${MAX_MARKERS}`);
+  if (!Array.isArray(t2.markers) || t2.markers.length > MAX_MARKERS) invalid2(path + ".markers", `must be a list of at most ${MAX_MARKERS}`);
   t2.markers.forEach((m, mi) => {
     const mpath = `${path}.markers[${mi}]`;
     marker(m, mpath);
     claim(m.id, mpath + ".id");
-    if (m.attach_clip !== void 0 && m.attach_clip !== null && !clipIds.has(m.attach_clip)) invalid(mpath + ".attach_clip", "names no clip");
+    if (m.attach_clip !== void 0 && m.attach_clip !== null && !clipIds.has(m.attach_clip)) invalid2(mpath + ".attach_clip", "names no clip");
   });
 }
 function transitionsOf(t2, path, rate, claim) {
@@ -110046,15 +110369,15 @@ function transitionsOf(t2, path, rate, claim) {
     oneOf(tr.kind, tpath + ".kind", TRANSITION_KINDS);
     oneOf(tr.alignment, tpath + ".alignment", ALIGNMENTS);
     int(tr.duration_frames, tpath + ".duration_frames", 1);
-    if (!position2.has(tr.left) || !position2.has(tr.right) || position2.get(tr.right) !== position2.get(tr.left) + 1) invalid(tpath, "joins two adjacent clips on the storyline (left, then right)");
+    if (!position2.has(tr.left) || !position2.has(tr.right) || position2.get(tr.right) !== position2.get(tr.left) + 1) invalid2(tpath, "joins two adjacent clips on the storyline (left, then right)");
     const left = items[position2.get(tr.left)], right = items[position2.get(tr.right)];
-    if (left.type !== "clip" || right.type !== "clip") invalid(tpath, "joins two clips, not a gap");
-    if (cuts.has(tr.left)) invalid(tpath, "a cut holds one transition");
+    if (left.type !== "clip" || right.type !== "clip") invalid2(tpath, "joins two clips, not a gap");
+    if (cuts.has(tr.left)) invalid2(tpath, "a cut holds one transition");
     cuts.add(tr.left);
     const [before, after] = transitionSplit(tr);
     used.set(tr.left, (used.get(tr.left) || 0) + before);
     used.set(tr.right, (used.get(tr.right) || 0) + after);
-    for (const id of [tr.left, tr.right]) if (used.get(id) > items[position2.get(id)].duration_frames) invalid(tpath, `is longer than clip ${id} can hold`);
+    for (const id of [tr.left, tr.right]) if (used.get(id) > items[position2.get(id)].duration_frames) invalid2(tpath, `is longer than clip ${id} can hold`);
     if (handles(left, rate)[1] < after) fail("no_handles", `${tpath}: ${tr.left} has ${handles(left, rate)[1]} frames after its out point; the transition needs ${after}`);
     if (handles(right, rate)[0] < before) fail("no_handles", `${tpath}: ${tr.right} has ${handles(right, rate)[0]} frames before its in point; the transition needs ${before}`);
   });
@@ -110062,29 +110385,31 @@ function transitionsOf(t2, path, rate, claim) {
 function validateState(value) {
   const state = exact(value, "state", ["active", "timelines", "slots"]);
   const tls = state.timelines;
-  if (!Array.isArray(tls) || tls.length < 1 || tls.length > MAX_TIMELINES) invalid("state.timelines", `must hold 1..${MAX_TIMELINES} timelines`);
+  if (!Array.isArray(tls) || tls.length < 1 || tls.length > MAX_TIMELINES) invalid2("state.timelines", `must hold 1..${MAX_TIMELINES} timelines`);
   const seen = /* @__PURE__ */ new Set();
   tls.forEach((t2, i2) => {
     timelineOf(t2, `state.timelines[${i2}]`);
-    if (seen.has(t2.id)) invalid(`state.timelines[${i2}].id`, "is not unique");
+    if (seen.has(t2.id)) invalid2(`state.timelines[${i2}].id`, "is not unique");
     seen.add(t2.id);
   });
-  if (!seen.has(state.active)) invalid("state.active", "names no timeline");
+  if (!seen.has(state.active)) invalid2("state.active", "names no timeline");
   checkNests(state);
-  if (!Array.isArray(state.slots) || state.slots.length > MAX_SLOTS) invalid("state.slots", `must be a list of at most ${MAX_SLOTS}`);
+  if (!Array.isArray(state.slots) || state.slots.length > MAX_SLOTS) invalid2("state.slots", `must be a list of at most ${MAX_SLOTS}`);
   const slotIds = /* @__PURE__ */ new Set();
   state.slots.forEach((slot, i2) => {
     const spath = `state.slots[${i2}]`;
     exact(slot, spath, ["id", "name", "shot_id", "takes", "selected"]);
     ident(slot.id, spath + ".id");
-    if (slotIds.has(slot.id)) invalid(spath + ".id", "is not unique");
+    if (slotIds.has(slot.id)) invalid2(spath + ".id", "is not unique");
     slotIds.add(slot.id);
     text(slot.name, spath + ".name", 120);
     if (slot.shot_id !== null) ident(slot.shot_id, spath + ".shot_id");
-    if (!Array.isArray(slot.takes) || slot.takes.length > 200) invalid(spath + ".takes", "must be a list of at most 200 refs");
+    if (!Array.isArray(slot.takes) || slot.takes.length > 200) invalid2(spath + ".takes", "must be a list of at most 200 refs");
     slot.takes.forEach((ref, ti) => text(ref, `${spath}.takes[${ti}]`, 4096, 1));
-    if (slot.selected !== null && !slot.takes.includes(slot.selected)) invalid(spath + ".selected", "must be one of its takes");
+    if (slot.selected !== null && !slot.takes.includes(slot.selected)) invalid2(spath + ".selected", "must be one of its takes");
   });
+  const problem = placeProblem(state);
+  if (problem !== null) fail(problem[0], problem[1]);
   return state;
 }
 function newTimeline(id = "tl_1", name2 = "Cut 1", rate = null) {
@@ -110195,8 +110520,8 @@ function useRevisions(project, revision, open) {
       return void 0;
     }
     let live2 = true;
-    rest("/projects/timeline/revisions", { method: "POST", body: { project_ref: projectRef }, timeoutMs: 3e4 }).then((out) => {
-      if (live2) setRows(out && Array.isArray(out.revisions) ? [...out.revisions].sort((a, b) => b.revision - a.revision) : []);
+    rest("/projects/timeline/revisions", { method: "POST", body: { project_ref: projectRef }, timeoutMs: 3e4 }).then((out2) => {
+      if (live2) setRows(out2 && Array.isArray(out2.revisions) ? [...out2.revisions].sort((a, b) => b.revision - a.revision) : []);
     }, () => {
       if (live2) setRows([]);
     });
@@ -110585,10 +110910,10 @@ function TimelineTracks({ model, music: music2, posters, playhead, onSeek, selec
       return { op, clamp: clamp8, snap };
     };
     const move2 = (e) => {
-      const out = compute2(e);
-      if (!out) return;
-      last2 = out;
-      const { op, clamp: clamp8, snap } = out;
+      const out2 = compute2(e);
+      if (!out2) return;
+      last2 = out2;
+      const { op, clamp: clamp8, snap } = out2;
       if (clamp8 && clamp8.applied) edit.preview([{ ...op, delta: clamp8.applied }]);
       else edit.clearPreview();
       const limited = Boolean(clamp8 && clamp8.applied !== clamp8.requested);
@@ -110606,12 +110931,12 @@ function TimelineTracks({ model, music: music2, posters, playhead, onSeek, selec
         click();
         return;
       }
-      const out = last2;
-      if (!out || !out.clamp || !out.clamp.applied) {
+      const out2 = last2;
+      if (!out2 || !out2.clamp || !out2.clamp.applied) {
         edit.clearPreview();
         return;
       }
-      const op = { ...out.op, delta: out.clamp.applied };
+      const op = { ...out2.op, delta: out2.clamp.applied };
       selectHit(hit2);
       void edit.commit([op], editLabel(hit2, op));
     };
@@ -111272,16 +111597,16 @@ var TimelinePreviewEngine = class {
   /** The upcoming playable clips of a track after `frame`, at most `count`. */
   _upcoming(track, frame, count3) {
     const current2 = itemAt(track, frame);
-    const out = [];
+    const out2 = [];
     let after = current2 ? current2.end : frame + 1;
-    while (out.length < count3) {
+    while (out2.length < count3) {
       const next = this._nextClip(track, after);
       if (!next) break;
       after = next.end;
       if (next.offline || next.still || !next.enabled || !this.urlOf(next)) continue;
-      out.push(next);
+      out2.push(next);
     }
-    return out;
+    return out2;
   }
   /** Idle elements load and pre-seek the next AHEAD clips; while playing the next one starts LEAD_FRAMES early, hidden. */
   _preroll(l, frame, playing, active) {
@@ -111324,22 +111649,22 @@ var KEY_STEP2 = 0.25;
 var dbToLin = (db2) => Math.pow(10, (Number(db2) || 0) / 20);
 var b642 = (text2) => {
   const bin = atob(text2);
-  const out = new Uint8Array(bin.length);
-  for (let i2 = 0; i2 < bin.length; i2 += 1) out[i2] = bin.charCodeAt(i2);
-  return out.buffer;
+  const out2 = new Uint8Array(bin.length);
+  for (let i2 = 0; i2 < bin.length; i2 += 1) out2[i2] = bin.charCodeAt(i2);
+  return out2.buffer;
 };
 function mixSources(model) {
   if (!model) return { sources: [], tracks: [] };
   const sound2 = model.tracks.filter((t2) => t2.role === "sound");
   const solo = sound2.some((t2) => t2.solo);
-  const out = [], tracks = [];
+  const out2 = [], tracks = [];
   const fps = model.fps;
   for (const t2 of sound2) {
     const audible = !t2.mute && (!solo || t2.solo);
     tracks.push({ id: t2.id, gainDb: t2.gainDb, audible });
     for (const c of t2.items) {
       if (!c.enabled || c.offline || !c.ref) continue;
-      out.push({
+      out2.push({
         key: c.id,
         track: t2.id,
         ref: c.ref,
@@ -111355,13 +111680,13 @@ function mixSources(model) {
   }
   const m = model.music;
   tracks.push({ id: SONG, gainDb: m && !m.empty ? m.gainDb : 0, audible: Boolean(m && !m.empty && m.enabled !== false && !solo) });
-  if (m && !m.empty && !m.onTrack && m.trackSha256) out.push({ key: "song", track: SONG, ref: m.trackSha256, start: m.start, end: m.end, sourceIn: m.sourceIn / fps, gainDb: 0, fadeIn: 0, fadeOut: 0 });
+  if (m && !m.empty && !m.onTrack && m.trackSha256) out2.push({ key: "song", track: SONG, ref: m.trackSha256, start: m.start, end: m.end, sourceIn: m.sourceIn / fps, gainDb: 0, fadeIn: 0, fadeOut: 0 });
   tracks.push({ id: CLIPS, gainDb: 0, audible: !solo });
   for (const t2 of model.tracks) if (t2.role !== "sound" && t2.enabled) for (const c of t2.items) {
     if (c.type !== "clip" || !c.enabled || c.offline || c.still || c.audio !== "on" || !c.ref) continue;
-    out.push({ key: c.id, track: CLIPS, ref: c.ref, start: c.start, end: c.end, sourceIn: c.sourceIn * c.sourceRate.den / c.sourceRate.num, gainDb: 0, fadeIn: 0, fadeOut: 0 });
+    out2.push({ key: c.id, track: CLIPS, ref: c.ref, start: c.start, end: c.end, sourceIn: c.sourceIn * c.sourceRate.den / c.sourceRate.num, gainDb: 0, fadeIn: 0, fadeOut: 0 });
   }
-  return { sources: out, tracks };
+  return { sources: out2, tracks };
 }
 function clipGainAt(s, f2) {
   const rel = f2 - s.start, dur = s.end - s.start;
@@ -111435,11 +111760,11 @@ var SoundMix = class _SoundMix {
   /** Mono buffers play on both channels at their own level: upmix mono -> stereo by copying (no -3 dB). */
   static stereo(buffer) {
     if (buffer.numberOfChannels !== 1) return buffer;
-    const out = new AudioBuffer({ length: buffer.length, numberOfChannels: 2, sampleRate: buffer.sampleRate });
+    const out2 = new AudioBuffer({ length: buffer.length, numberOfChannels: 2, sampleRate: buffer.sampleRate });
     const d = buffer.getChannelData(0);
-    out.copyToChannel(d, 0);
-    out.copyToChannel(d, 1);
-    return out;
+    out2.copyToChannel(d, 0);
+    out2.copyToChannel(d, 1);
+    return out2;
   }
   setModel(model, project) {
     this.model = model;
@@ -111461,10 +111786,10 @@ var SoundMix = class _SoundMix {
   async fetchBuffer(ref) {
     const projectRef = musicProjectRef(this.project);
     if (!rest || !projectRef) return null;
-    const out = await rest("/projects/timeline/peaks", { method: "POST", body: { project_ref: projectRef, ref, buckets_per_second: 10, sound: true }, timeoutMs: 3e5 });
-    if (!out || !out.sound || typeof out.sound.data_base64 !== "string") return null;
+    const out2 = await rest("/projects/timeline/peaks", { method: "POST", body: { project_ref: projectRef, ref, buckets_per_second: 10, sound: true }, timeoutMs: 3e5 });
+    if (!out2 || !out2.sound || typeof out2.sound.data_base64 !== "string") return null;
     const decoder = new OfflineAudioContext(1, 1, RATE);
-    return _SoundMix.stereo(await decoder.decodeAudioData(b642(out.sound.data_base64)));
+    return _SoundMix.stereo(await decoder.decodeAudioData(b642(out2.sound.data_base64)));
   }
   buffer(ref) {
     return this.ready.get(this.pid() + "|" + ref) || null;
@@ -111529,17 +111854,17 @@ var SoundMix = class _SoundMix {
       }
       return p > 0 ? 20 * Math.log10(p) : -Infinity;
     };
-    const out = { master: read2(g.masterMeter) };
-    for (const [id, n] of g.trackNodes) out[id] = n.audible ? read2(n.meter) : -Infinity;
-    return out;
+    const out2 = { master: read2(g.masterMeter) };
+    for (const [id, n] of g.trackNodes) out2[id] = n.audible ? read2(n.meter) : -Infinity;
+    return out2;
   }
   /** The same graph rendered offline: stereo Float32 channels of record frames [from, to) at 48 kHz. */
   async renderOffline(from, to) {
     const frames = Math.max(1, Math.round((to - from) / this.model.fps * RATE));
     const ctx = new OfflineAudioContext(2, frames, RATE);
     buildGraph(ctx, this.model, (ref) => this.buffer(ref), from, 0, { analysers: false });
-    const out = await ctx.startRendering();
-    return [out.getChannelData(0), out.getChannelData(1)];
+    const out2 = await ctx.startRendering();
+    return [out2.getChannelData(0), out2.getChannelData(1)];
   }
   destroy() {
     this.stop();
@@ -111580,7 +111905,7 @@ function SoundMeters({ engineRef, tracks }) {
       const cs = getComputedStyle(c);
       g.clearRect(0, 0, width, h);
       const now = performance.now();
-      const out = {};
+      const out2 = {};
       ids.forEach((id, i2) => {
         const x = GAP2 + i2 * (BAR + GAP2) + (id === "master" ? 3 : 0);
         const db2 = levels ? levels[id] : -Infinity;
@@ -111596,9 +111921,9 @@ function SoundMeters({ engineRef, tracks }) {
           g.fillStyle = cs.getPropertyValue("--tlm-hold") || "#eee";
           g.fillRect(x, Math.round(h * (1 - pos(peak.db))), BAR, 2);
         }
-        out[id] = { db: Number.isFinite(db2) ? Math.round(db2 * 10) / 10 : null, hold: Number.isFinite(peak.db) ? Math.round(peak.db * 10) / 10 : null };
+        out2[id] = { db: Number.isFinite(db2) ? Math.round(db2 * 10) / 10 : null, hold: Number.isFinite(peak.db) ? Math.round(peak.db * 10) / 10 : null };
       });
-      c.dataset.levels = JSON.stringify(out);
+      c.dataset.levels = JSON.stringify(out2);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
@@ -111814,23 +112139,23 @@ function piece(item, head2, length, rate, nestId) {
 function trackPieces(inner, role, first, last2) {
   const tr = (inner.tracks || []).find((t2) => t2.kind === "video" && t2.role === role);
   if (!tr || role === "overlay" && tr.enabled === false) return [];
-  const out = [];
+  const out2 = [];
   let at2 = 0;
   for (const item of tr.items || []) {
     const start = role === "storyline" ? at2 : item.record_start_frame;
     const end2 = start + item.duration_frames;
     if (role === "storyline") at2 = end2;
     const lo = Math.max(start, first), hi = Math.min(end2, last2);
-    if (hi > lo) out.push([lo, hi, item.type === "clip" && item.enabled !== false ? { ...item, __start: start } : null]);
+    if (hi > lo) out2.push([lo, hi, item.type === "clip" && item.enabled !== false ? { ...item, __start: start } : null]);
   }
-  return out;
+  return out2;
 }
 function flattenTimeline(state, timeline, depth2 = 0) {
   if (depth2 > 16) return clone(timeline);
-  const out = clone(timeline);
+  const out2 = clone(timeline);
   const byId2 = new Map(state.timelines.map((t2) => [t2.id, t2]));
   const over = [], sounds = [], songs = [];
-  for (const track of out.tracks) {
+  for (const track of out2.tracks) {
     if (track.kind !== "video") continue;
     const story = track.role === "storyline";
     const items = [];
@@ -111852,7 +112177,7 @@ function flattenTimeline(state, timeline, depth2 = 0) {
           if (story) pieces2.push({ id: `${item.id}${SEP}g${lo}`, type: "gap", duration_frames: hi - lo });
           continue;
         }
-        const p = piece(it, lo - it.__start, hi - lo, out.rate, item.id);
+        const p = piece(it, lo - it.__start, hi - lo, out2.rate, item.id);
         if (!story) p.record_start_frame = start + (lo - first);
         pieces2.push(p);
       }
@@ -111862,7 +112187,7 @@ function flattenTimeline(state, timeline, depth2 = 0) {
       if (!on) continue;
       if (story) for (const [lo, hi, it] of trackPieces(inner, "overlay", first, last2)) {
         if (!it) continue;
-        const p = piece(it, lo - it.__start, hi - lo, out.rate, item.id);
+        const p = piece(it, lo - it.__start, hi - lo, out2.rate, item.id);
         p.record_start_frame = start + (lo - first);
         over.push(p);
       }
@@ -111877,7 +112202,7 @@ function flattenTimeline(state, timeline, depth2 = 0) {
           p.record_start_frame = start + (lo - first);
           p.duration_frames = hi - lo;
           if (lo > a) {
-            p.source_in_frame = (s.source_in_frame || 0) + srcFrames(s, lo - a, out.rate);
+            p.source_in_frame = (s.source_in_frame || 0) + srcFrames(s, lo - a, out2.rate);
             p.fade_in_frames = Math.max(0, (p.fade_in_frames || 0) - (lo - a));
           }
           if (hi < b) p.fade_out_frames = Math.max(0, (p.fade_out_frames || 0) - (b - hi));
@@ -111891,28 +112216,28 @@ function flattenTimeline(state, timeline, depth2 = 0) {
     }
     track.items = items;
   }
-  const v2 = out.tracks.find((t2) => t2.kind === "video" && t2.role === "overlay");
+  const v2 = out2.tracks.find((t2) => t2.kind === "video" && t2.role === "overlay");
   const free = (list, p) => !list.some((o) => p.record_start_frame < o.record_start_frame + o.duration_frames && o.record_start_frame < p.record_start_frame + p.duration_frames);
   if (v2) {
     for (const p of over) if (free(v2.items, p)) v2.items.push(p);
     v2.items.sort((x, y) => x.record_start_frame - y.record_start_frame);
   }
   for (const [role, p] of sounds) {
-    let tr = out.tracks.find((t2) => t2.kind === "audio" && t2.role === role);
+    let tr = out2.tracks.find((t2) => t2.kind === "audio" && t2.role === role);
     if (!tr) {
-      const ids = new Set(out.tracks.map((t2) => t2.id)), id = ["A1", "A2", "A3"].find((i2) => !ids.has(i2));
-      if (!id || out.tracks.filter((t2) => t2.kind === "audio").length >= 3) continue;
+      const ids = new Set(out2.tracks.map((t2) => t2.id)), id = ["A1", "A2", "A3"].find((i2) => !ids.has(i2));
+      if (!id || out2.tracks.filter((t2) => t2.kind === "audio").length >= 3) continue;
       tr = { id, kind: "audio", role, gain_db: 0, mute: false, solo: false, locked: false, items: [] };
-      out.tracks.push(tr);
+      out2.tracks.push(tr);
     }
     if (free(tr.items, p)) {
       tr.items.push(p);
       tr.items.sort((x, y) => x.record_start_frame - y.record_start_frame);
     }
   }
-  const lane = out.tracks.find((t2) => t2.kind === "music");
+  const lane = out2.tracks.find((t2) => t2.kind === "music");
   if (lane && !lane.music && songs.length === 1) lane.music = songs[0];
-  return out;
+  return out2;
 }
 function playState(state) {
   if (!state || !Array.isArray(state.timelines)) return state;
@@ -111962,7 +112287,7 @@ function TransportBar({ transport, model, from = 0, to = null, end: end2 = null,
 // desktop/film-suite/src/timeline/ops/timeline-lookup.js
 var INF = MAX_FRAME2;
 var has3 = (o, k) => o !== null && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);
-var isObj7 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isObj8 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var clone2 = (v) => JSON.parse(JSON.stringify(v));
 var bad = (message) => fail("invalid_op", message);
 function checkArgs2(args, required, optional = []) {
@@ -111971,7 +112296,7 @@ function checkArgs2(args, required, optional = []) {
   for (const key of required) if (!has3(args, key)) bad(`${args.op}: missing argument ${key}`);
 }
 function int2(value, name2, minimum = -INF, maximum = INF) {
-  if (!isInt2(value) || value < minimum || value > maximum) bad(`${name2} must be an integer in ${minimum}..${maximum}`);
+  if (!isInt3(value) || value < minimum || value > maximum) bad(`${name2} must be an integer in ${minimum}..${maximum}`);
   return value;
 }
 function idList(value, name2) {
@@ -112081,10 +112406,10 @@ function shiftOut(item, applied, rate) {
   item.duration_frames += applied;
   if (retimed(item)) edgeMoved(item, "out", item.duration_frames - applied, rate);
 }
-function splitRetimed(left, right, whole2, rate) {
+function splitRetimed(left, right, whole3, rate) {
   if (frozen(left) || !moving(left)) return;
   if (reversedClip(left)) {
-    const high = left.source_in_frame + clipSourceFrames({ ...left, duration_frames: whole2 }, rate);
+    const high = left.source_in_frame + clipSourceFrames({ ...left, duration_frames: whole3 }, rate);
     left.source_in_frame = high - clipSourceFrames(left, rate);
   } else right.source_in_frame = left.source_in_frame + toSrc(left.duration_frames, effectiveRate(left), rate);
 }
@@ -112181,8 +112506,8 @@ function opClearVolumeKeys(state, args) {
   return { op: "clear_volume_keys", removed };
 }
 function speechOf(value) {
-  if (!isObj7(value)) bad("speech must be an object {source ref: [[start_ms, end_ms], ...]}");
-  const out = /* @__PURE__ */ new Map();
+  if (!isObj8(value)) bad("speech must be an object {source ref: [[start_ms, end_ms], ...]}");
+  const out2 = /* @__PURE__ */ new Map();
   let count3 = 0;
   for (const [ref, regions] of Object.entries(value)) {
     if (!Array.isArray(regions)) bad(`speech[${ref}] must be a list of [start_ms, end_ms]`);
@@ -112194,27 +112519,27 @@ function speechOf(value) {
       parsed.push([r[0], r[1]]);
     }
     count3 += parsed.length;
-    out.set(ref, parsed);
+    out2.set(ref, parsed);
   }
   if (count3 > MAX_SPEECH_REGIONS) bad(`speech holds more than ${MAX_SPEECH_REGIONS} regions`);
-  return out;
+  return out2;
 }
 function keySources(timeline, keyRole) {
-  const out = [];
+  const out2 = [];
   for (const track of audioTracks(timeline)) {
     if (track.role !== keyRole || track.mute) continue;
-    for (const item of track.items) if (item.enabled) out.push({ ref: item.source.ref, record_start: item.record_start_frame, duration: item.duration_frames, source_in: item.source_in_frame, source_rate: item.source_rate });
+    for (const item of track.items) if (item.enabled) out2.push({ ref: item.source.ref, record_start: item.record_start_frame, duration: item.duration_frames, source_in: item.source_in_frame, source_rate: item.source_rate });
   }
   if (keyRole === "dialogue") {
     for (const track of videoTracks(timeline)) {
       if (!track.enabled) continue;
       const at2 = starts(track);
       track.items.forEach((item, index) => {
-        if (item.type === "clip" && item.enabled && item.audio === "on" && moving(item) && item.media_info.has_audio) out.push({ ref: item.source.ref, record_start: at2[index], duration: item.duration_frames, source_in: item.source_in_frame, source_rate: item.source_rate });
+        if (item.type === "clip" && item.enabled && item.audio === "on" && moving(item) && item.media_info.has_audio) out2.push({ ref: item.source.ref, record_start: at2[index], duration: item.duration_frames, source_in: item.source_in_frame, source_rate: item.source_rate });
       });
     }
   }
-  return out;
+  return out2;
 }
 function recordFrame(source, ms, rate, ceil) {
   const sn = BigInt(source.source_rate.num), sd = BigInt(source.source_rate.den);
@@ -112257,14 +112582,14 @@ function duckPoints(regions, params, rate) {
     }
     ducks.push([down0, down1, up0, up0 + release2]);
   }
-  const out = [];
+  const out2 = [];
   for (const [d0, d1, u0, u1] of ducks) {
     for (const p of [[d0, 0], [d1, -depth2], [u0, -depth2], [u1, 0]]) {
-      if (out.length && out[out.length - 1][0] === p[0]) out[out.length - 1] = p;
-      else out.push(p);
+      if (out2.length && out2[out2.length - 1][0] === p[0]) out2[out2.length - 1] = p;
+      else out2.push(p);
     }
   }
-  return out;
+  return out2;
 }
 function valueAt2(points, frame) {
   if (!points.length || frame <= points[0][0]) return points.length ? points[0][1] : 0;
@@ -112304,9 +112629,9 @@ function duckParams(args, track = null) {
   }
   const depth2 = gainTenths(has3(args, "depth_db") ? args.depth_db : base2.depth_db);
   if (depth2 === null || depth2 < 1 || depth2 > 600) bad("depth_db must be in 0.1..60");
-  const out = { depth_db: gainValue(depth2), depth_tenths: depth2 };
-  for (const [name2, maximum] of Object.entries(DUCK_LIMITS)) out[name2] = int2(has3(args, name2) ? args[name2] : base2[name2], name2, 0, maximum);
-  return out;
+  const out2 = { depth_db: gainValue(depth2), depth_tenths: depth2 };
+  for (const [name2, maximum] of Object.entries(DUCK_LIMITS)) out2[name2] = int2(has3(args, name2) ? args[name2] : base2[name2], name2, 0, maximum);
+  return out2;
 }
 function opAutoDuck(state, args) {
   checkArgs2(args, [], ["target_role", "key_role", "depth_db", "attack_ms", "release_ms", "lookahead_ms", "hold_ms", "speech"]);
@@ -112418,13 +112743,13 @@ function targetTrack(timeline, args) {
   return audioTracks(timeline).find((t2) => t2.role === role) || addTrack(timeline, role);
 }
 function makeSound(state, timeline, spec, start, reserved) {
-  if (!isObj7(spec)) bad("clip must be an object");
+  if (!isObj8(spec)) bad("clip must be an object");
   for (const key of Object.keys(spec)) if (!SOUND_FIELDS.includes(key)) bad(`clip: unknown field ${key}`);
   for (const key of ["source", "media_info"]) if (!has3(spec, key)) bad(`clip: missing field ${key}`);
   const id = spec.id || newId(state, "a", reserved);
   if (allIds(state).has(id) || reserved.has(id)) bad(`clip id ${id} is already used`);
   const info = spec.media_info;
-  if (!isObj7(info)) bad("clip: media_info must be an object");
+  if (!isObj8(info)) bad("clip: media_info must be an object");
   const pick = (k, d) => has3(spec, k) ? spec[k] : d;
   const field = (k) => has3(info, k) ? info[k] : null;
   const item = {
@@ -112444,7 +112769,7 @@ function makeSound(state, timeline, spec, start, reserved) {
     note: pick("note", "")
   };
   const rate = item.source_rate, frames = item.media_info.frames;
-  if (!Number.isInteger(frames) || !Number.isInteger(item.source_in_frame) || !isObj7(rate) || ["num", "den"].some((k) => !Number.isInteger(rate[k]) || rate[k] < 1)) bad("clip: media_info.frames, source_in_frame or source_rate is invalid");
+  if (!Number.isInteger(frames) || !Number.isInteger(item.source_in_frame) || !isObj8(rate) || ["num", "den"].some((k) => !Number.isInteger(rate[k]) || rate[k] < 1)) bad("clip: media_info.frames, source_in_frame or source_rate is invalid");
   item.duration_frames = has3(spec, "duration_frames") ? spec.duration_frames : toRec(frames - item.source_in_frame, item.source_rate, timeline.rate);
   return item;
 }
@@ -112592,7 +112917,7 @@ function syncSound(timeline, clips, edges2) {
 // desktop/film-suite/src/timeline/ops/timeline-place.js
 var CLIP_FIELDS = ["id", "source", "source_in_frame", "duration_frames", "source_rate", "media_info", "audio", "enabled", "label", "note"];
 function makeClip(state, timeline, spec, overlay, start, reserved) {
-  if (!isObj7(spec)) bad("clip must be an object");
+  if (!isObj8(spec)) bad("clip must be an object");
   for (const key of Object.keys(spec)) if (!CLIP_FIELDS.includes(key)) bad(`clip: unknown field ${key}`);
   for (const key of ["source", "media_info"]) if (!has3(spec, key)) bad(`clip: missing field ${key}`);
   const id = spec.id || newId(state, "c", reserved);
@@ -112612,7 +112937,7 @@ function makeClip(state, timeline, spec, overlay, start, reserved) {
     anchors: { in: null, out: null }
   };
   const rate = item.source_rate;
-  if (!isObj7(item.media_info) || !Number.isInteger(item.source_in_frame) || !isObj7(rate) || ["num", "den"].some((k) => !Number.isInteger(rate[k]) || rate[k] < 1)) bad("clip: media_info, source_in_frame or source_rate is invalid");
+  if (!isObj8(item.media_info) || !Number.isInteger(item.source_in_frame) || !isObj8(rate) || ["num", "den"].some((k) => !Number.isInteger(rate[k]) || rate[k] < 1)) bad("clip: media_info, source_in_frame or source_rate is invalid");
   if (has3(spec, "duration_frames")) item.duration_frames = spec.duration_frames;
   else if (item.media_info.frames !== null && item.media_info.frames !== void 0 && Number.isInteger(item.media_info.frames)) {
     item.duration_frames = toRec(item.media_info.frames - item.source_in_frame, item.source_rate, timeline.rate);
@@ -112788,9 +113113,9 @@ function exitAt(item, frame, rate) {
   item.duration_frames = duration;
 }
 function enterAt(item, frame, rate) {
-  const out = sourceOut(item, rate);
-  if (!(frame >= 0 && frame < out)) fail("out_of_range", `${item.id}: the join frame ${frame} is outside its frames 0..${out - 1}`);
-  const duration = toRec(out - frame, item.source_rate, rate);
+  const out2 = sourceOut(item, rate);
+  if (!(frame >= 0 && frame < out2)) fail("out_of_range", `${item.id}: the join frame ${frame} is outside its frames 0..${out2 - 1}`);
+  const duration = toRec(out2 - frame, item.source_rate, rate);
   if (duration < 1) fail("out_of_range", `${item.id} would be shorter than one frame`);
   if (frame !== item.source_in_frame) item.anchors.in = null;
   shiftPart(item, item.duration_frames - duration);
@@ -112803,7 +113128,7 @@ function opPlaceWithParent(state, args) {
   const relation = args.relation;
   if (!RELATIONS.includes(relation)) bad("relation must be extends, prepends or bridges");
   const seams = args.seams;
-  if (!isObj7(seams) || Object.keys(seams).some((k) => k !== "exit" && k !== "entry")) bad("seams is an object with exit and/or entry (source frames of the parent)");
+  if (!isObj8(seams) || Object.keys(seams).some((k) => k !== "exit" && k !== "entry")) bad("seams is an object with exit and/or entry (source frames of the parent)");
   if (has3(args, "next") !== (relation === "bridges")) bad("next (the second parent) is given for bridges only");
   const rate = timeline.rate;
   const [track, index, parent] = storylineClip(timeline, args.clip);
@@ -112880,14 +113205,14 @@ function opRemoveMarker(state, args) {
   return { op: "remove_marker" };
 }
 var SHA_RE3 = /^[0-9a-f]{64}$/;
-var FILE_RE = /^file:[0-9a-f]{64}$/;
-var songItems = (timeline) => audioTracks(timeline).filter((t2) => t2.role === "music").flatMap((track) => track.items.filter((i2) => i2.source.kind === "media" && FILE_RE.test(i2.source.ref)).map((item) => [track, item]));
+var FILE_RE2 = /^file:[0-9a-f]{64}$/;
+var songItems = (timeline) => audioTracks(timeline).filter((t2) => t2.role === "music").flatMap((track) => track.items.filter((i2) => i2.source.kind === "media" && FILE_RE2.test(i2.source.ref)).map((item) => [track, item]));
 function songOf2(timeline, map = null) {
   const lane = timeline.tracks.find((t2) => t2.kind === "music");
   if (lane && lane.music !== null && lane.music !== void 0) return lane.music;
   const songs = songItems(timeline);
   if (!songs.length) return null;
-  const want = isObj7(map) ? map : {};
+  const want = isObj8(map) ? map : {};
   const hit2 = songs.find(([, i2]) => i2.map_id !== void 0 && i2.map_id !== null && i2.map_id === want.map_id) || songs.find(([, i2]) => (i2.map_id === void 0 || i2.map_id === null) && i2.source.ref.slice(5) === want.track_sha256) || songs.find(([, i2]) => i2.source.ref.slice(5) === want.track_sha256) || songs[0];
   const pick = hit2[1];
   return {
@@ -112964,7 +113289,7 @@ function musicEventFrames(timeline, map, grid) {
   let music2 = songOf2(timeline, map);
   if (music2 === null) fail("no_music_lane", "no music is placed on the timeline");
   const pinned = music2.map_id !== null && music2.map_id !== void 0;
-  if (!isObj7(map) || map.track_sha256 !== music2.track_sha256) fail("music_map_mismatch", "Song map changed");
+  if (!isObj8(map) || map.track_sha256 !== music2.track_sha256) fail("music_map_mismatch", "Song map changed");
   if (pinned && map.map_id !== music2.map_id) {
     if (typeof map.map_id !== "string" || !SHA_RE3.test(map.map_id)) fail("music_map_mismatch", "Song map changed");
     const lane = timeline.tracks.find((t2) => t2.kind === "music");
@@ -112980,15 +113305,15 @@ function musicEventFrames(timeline, map, grid) {
   if (!Array.isArray(rows)) bad(`map.${family} must be a list`);
   const base2 = music2.record_start_frame - music2.source_in_frame;
   const lo = music2.record_start_frame, hi = music2.record_start_frame + music2.duration_frames;
-  const out = [];
+  const out2 = [];
   rows.forEach((row2, index) => {
-    if (!isObj7(row2)) bad(`map.${family}[${index}] must be an object`);
+    if (!isObj8(row2)) bad(`map.${family}[${index}] must be an object`);
     const exact2 = decimal(row2[key]);
     if (!exact2) bad(`map.${family}[${index}].${key} must be a number`);
     const { frame, residual_ppm } = secondsToFrame(exact2, timeline.rate);
-    if (lo <= base2 + frame && base2 + frame <= hi) out.push({ index, frame: base2 + frame, residual_ppm });
+    if (lo <= base2 + frame && base2 + frame <= hi) out2.push({ index, frame: base2 + frame, residual_ppm });
   });
-  return out;
+  return out2;
 }
 function opFitToBeats(state, args, ctx) {
   checkArgs2(args, ["clips", "grid", "map"], ["every"]);
@@ -113042,7 +113367,8 @@ function fitSkip(clip3, start, longest, events, first, last2, minFrames) {
 function opPutSlot(state, args) {
   checkArgs2(args, ["slot"]);
   const slot = args.slot;
-  if (!isObj7(slot)) bad("slot must be an object");
+  if (!isObj8(slot)) bad("slot must be an object");
+  if (typeof slot.id === "string" && slot.id.startsWith("place_")) fail("place_reserved", `${slot.id.slice(0, 80)} is a place; places change only through their clip's alternatives`);
   state.slots = [...state.slots.filter((s) => s.id !== slot.id), slot];
   return { op: "put_slot" };
 }
@@ -113068,7 +113394,7 @@ function opRenameTimeline(state, args) {
 
 // desktop/film-suite/src/timeline/ops/timeline-pro.js
 var DEFAULT_SAMPLING = "flow";
-var gcd3 = (a, b) => {
+var gcd4 = (a, b) => {
   while (b) [a, b] = [b, a % b];
   return a;
 };
@@ -113086,7 +113412,7 @@ function speedOf2(args) {
   }
   if (num5 === 0) return { num: 0, den: 1 };
   if (num5 > MAX_SPEED * den || num5 * 100 < den) bad("speed must be 1 % .. 10 000 %");
-  const k = gcd3(num5, den);
+  const k = gcd4(num5, den);
   return { num: num5 / k, den: den / k };
 }
 function pictureOn(state, args) {
@@ -113136,7 +113462,7 @@ function opFitToFill(state, args) {
   if (frozen(item)) bad(`${item.id} is a freeze frame; trim changes its length`);
   const duration = int2(args.duration_frames, "duration_frames", 1);
   const shown = clipSourceFrames(item, rate), src = item.source_rate;
-  const num5 = shown * rate.num * src.den, den = duration * rate.den * src.num, k = gcd3(num5, den);
+  const num5 = shown * rate.num * src.den, den = duration * rate.den * src.num, k = gcd4(num5, den);
   const speed = { num: num5 / k, den: den / k };
   if (speed.num > MAX_SPEED * speed.den || speed.num * 100 < speed.den) bad("fit to fill needs 1 % .. 10 000 %");
   const sampling = has3(args, "sampling") ? args.sampling : item.retime && item.retime.sampling ? item.retime.sampling : DEFAULT_SAMPLING;
@@ -113193,15 +113519,15 @@ function checkTransition(timeline, tr) {
   if (haveRight < before) fail("no_handles", `${right.label || right.id} has ${haveRight} frames before its in point; this transition needs ${before}.`);
 }
 function transitionArgs(args, current2) {
-  const out = { ...current2 };
+  const out2 = { ...current2 };
   for (const [key, options] of [["kind", TRANSITION_KINDS], ["alignment", ALIGNMENTS]]) {
     if (has3(args, key)) {
       if (typeof args[key] !== "string" || !options.includes(args[key])) bad(`${key} must be ` + options.join(" | "));
-      out[key] = args[key];
+      out2[key] = args[key];
     }
   }
-  if (has3(args, "duration_frames")) out.duration_frames = int2(args.duration_frames, "duration_frames", 1, 1e5);
-  return out;
+  if (has3(args, "duration_frames")) out2.duration_frames = int2(args.duration_frames, "duration_frames", 1, 1e5);
+  return out2;
 }
 function sortTransitions(timeline) {
   const order = new Map(storyline(timeline).items.map((item, i2) => [item.id, i2]));
@@ -113348,9 +113674,9 @@ var PRO_OPS = {
   duplicate_timeline: opDuplicateTimeline
 };
 function curveItem(state, args) {
-  const out = pictureOn(state, args);
-  if (frozen(out[3])) bad(`${out[3].id} is a freeze frame; a freeze has no speed curve`);
-  return out;
+  const out2 = pictureOn(state, args);
+  if (frozen(out2[3])) bad(`${out2[3].id} is a freeze frame; a freeze has no speed curve`);
+  return out2;
 }
 function currentKeys(item) {
   const keys = keysOf(item);
@@ -113382,7 +113708,7 @@ function applyCurve(timeline, track, item, keys, sampling, verb) {
   if (keys.length === 1) {
     if (keys[0].frame !== 0) bad("a single key sits on frame 0");
     if (keys[0].percent === 0) bad("a whole-clip hold is freeze_frame");
-    const k = gcd3(keys[0].percent, 100);
+    const k = gcd4(keys[0].percent, 100);
     setSpeed(item, { num: keys[0].percent / k, den: 100 / k }, reverse, sampling);
     item.duration_frames = Math.max(1, recFloor2(shown, item, rate));
   } else {
@@ -113454,10 +113780,10 @@ function opAddHold(state, args) {
   const after = speedAtRounded(keys, frame);
   const segment = keys.filter((k) => k.frame <= frame).reduce((a, k) => k.frame > a.frame ? k : a);
   if (after === 0) fail("exists", `the clip already holds at frame ${frame}`);
-  const out = keys.filter((k) => k.frame < frame);
-  out.push({ frame, percent: 0, ease: "linear" }, { frame: frame + length, percent: after, ease: segment.ease });
-  for (const k of keys) if (k.frame > frame) out.push({ ...k, frame: k.frame + length });
-  return applyCurve(timeline, track, item, out, null, "add_hold");
+  const out2 = keys.filter((k) => k.frame < frame);
+  out2.push({ frame, percent: 0, ease: "linear" }, { frame: frame + length, percent: after, ease: segment.ease });
+  for (const k of keys) if (k.frame > frame) out2.push({ ...k, frame: k.frame + length });
+  return applyCurve(timeline, track, item, out2, null, "add_hold");
 }
 function opSnapSpeedKey(state, args) {
   checkArgs2(args, ["clip", "frame", "grid", "map"], ["every"]);
@@ -113478,9 +113804,9 @@ function opSnapSpeedKey(state, args) {
     return de < da || de === da && e.frame < a.frame ? e : a;
   });
   keys[k].frame = best.frame - start;
-  const out = applyCurve(timeline, track, item, keys, null, "snap_speed_key");
-  out.beat = { kind: args.grid, index: best.index, frame: best.frame, residual_ppm: best.residual_ppm };
-  return out;
+  const out2 = applyCurve(timeline, track, item, keys, null, "snap_speed_key");
+  out2.beat = { kind: args.grid, index: best.index, frame: best.frame, residual_ppm: best.residual_ppm };
+  return out2;
 }
 Object.assign(PRO_OPS, {
   set_speed_curve: opSetSpeedCurve,
@@ -113493,11 +113819,11 @@ Object.assign(PRO_OPS, {
 var CURVE_VERBS = /* @__PURE__ */ new Set(["set_speed_curve", "add_speed_key", "move_speed_key", "remove_speed_key", "add_hold", "snap_speed_key", "set_retime", "fit_to_fill", "slip", "swap_take"]);
 var CURVE_NEW_OK = /* @__PURE__ */ new Set(["append", "insert", "overwrite", "duplicate_timeline", "place_with_parent", "add_timeline"]);
 function curveHeads(timeline) {
-  const out = /* @__PURE__ */ new Map();
+  const out2 = /* @__PURE__ */ new Map();
   for (const track of timeline && timeline.tracks || []) for (const item of track.items || []) {
-    if (item.type === "clip" && item.retime && item.retime.curve) out.set(item.id, [sourceMap(item, timeline.rate, 0, 1)[0], JSON.stringify(item.retime.curve)]);
+    if (item.type === "clip" && item.retime && item.retime.curve) out2.set(item.id, [sourceMap(item, timeline.rate, 0, 1)[0], JSON.stringify(item.retime.curve)]);
   }
-  return out;
+  return out2;
 }
 function curveGuard(before, timeline, verb) {
   if (CURVE_VERBS.has(verb) || !timeline) return;
@@ -113533,12 +113859,12 @@ function blade(state, timeline, track, at2, reserved) {
   }
 }
 function pictureEdges(timeline) {
-  const out = /* @__PURE__ */ new Map();
+  const out2 = /* @__PURE__ */ new Map();
   for (const track of videoTracks(timeline)) {
     const s = starts(track);
-    track.items.forEach((item, i2) => out.set(item.id, [s[i2], s[i2] + item.duration_frames]));
+    track.items.forEach((item, i2) => out2.set(item.id, [s[i2], s[i2] + item.duration_frames]));
   }
-  return out;
+  return out2;
 }
 function rangeEdit(state, args, ripple) {
   checkArgs2(args, ["in_frame", "out_frame"], ["tracks"]);
@@ -113628,14 +113954,14 @@ function opSlide(state, args, ctx) {
   return { op: "slide", requested: delta, applied };
 }
 function pictureEnd(timeline) {
-  let out = 0;
+  let out2 = 0;
   for (const track of videoTracks(timeline)) {
     const s = starts(track);
     track.items.forEach((item, i2) => {
-      if (item.type === "clip") out = Math.max(out, s[i2] + item.duration_frames);
+      if (item.type === "clip") out2 = Math.max(out2, s[i2] + item.duration_frames);
     });
   }
-  return out;
+  return out2;
 }
 function opTrimToPicture(state, args) {
   checkArgs2(args, []);
@@ -113643,7 +113969,7 @@ function opTrimToPicture(state, args) {
   const stop2 = pictureEnd(timeline);
   const lane = timeline.tracks.find((t2) => t2.kind === "music");
   const legacy = Boolean(lane && lane.music !== null && lane.music !== void 0);
-  const songs = audioTracks(timeline).filter((t2) => t2.role === "music").flatMap((track) => track.items.filter((i2) => i2.source.kind === "media" && FILE_RE2.test(i2.source.ref)).map((item) => [track, item]));
+  const songs = audioTracks(timeline).filter((t2) => t2.role === "music").flatMap((track) => track.items.filter((i2) => i2.source.kind === "media" && FILE_RE3.test(i2.source.ref)).map((item) => [track, item]));
   if (!legacy && !songs.length) fail("no_music_lane", "no song is placed on the timeline");
   if (stop2 === 0) fail("no_picture", "the cut has no picture clip to trim the song to");
   const trimmed = [], removed = [];
@@ -113679,7 +114005,7 @@ function opTrimToPicture(state, args) {
   if (!cut2) fail("nothing_to_trim", "the song already ends with the picture");
   return { op: "trim_to_picture", picture_end: stop2, trimmed, removed, frames: cut2 };
 }
-var FILE_RE2 = /^file:[0-9a-f]{64}$/;
+var FILE_RE3 = /^file:[0-9a-f]{64}$/;
 var CUT_OPS = { lift_range: opLiftRange, extract_range: opExtractRange, slide: opSlide, trim_to_picture: opTrimToPicture };
 
 // desktop/film-suite/src/timeline/ops/timeline-frame-op.js
@@ -113735,7 +114061,7 @@ var keyName2 = (name2, where) => {
   if (typeof name2 !== "string" || !has3(KEYABLE, name2)) bad(`${where} must be one of ${KEY_NAMES}`);
   return name2;
 };
-var isObj8 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isObj9 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function part2(frame, args, item) {
   const ident2 = item.id, keyed = frame.keys || {};
   for (const name2 of ["zoom", "x", "y"]) if (has3(args, name2) && has3(keyed, name2)) bad(`${ident2} has keys on ${name2}; its value on each frame comes from them`);
@@ -113746,7 +114072,7 @@ function part2(frame, args, item) {
     const crop = args.crop;
     if (crop === null) delete frame.crop;
     else {
-      if (!isObj8(crop) || !Object.keys(crop).length || Object.keys(crop).some((k) => !CROP_EDGES.includes(k))) bad("crop holds left, top, right and/or bottom (pixels 0..8192) or null");
+      if (!isObj9(crop) || !Object.keys(crop).length || Object.keys(crop).some((k) => !CROP_EDGES.includes(k))) bad("crop holds left, top, right and/or bottom (pixels 0..8192) or null");
       const old = frame.crop || { left: 0, top: 0, right: 0, bottom: 0 };
       const next = {};
       for (const e of CROP_EDGES) next[e] = unit2(has3(crop, e) ? crop[e] : old[e], `crop.${e}`, 0, CROP_MAX, "pixels");
@@ -113759,7 +114085,7 @@ function part2(frame, args, item) {
     else {
       const old = frame.shake || {};
       const both = (k) => has3(shake, k) || has3(old, k);
-      if (!isObj8(shake) || Object.keys(shake).some((k) => !["amp", "freq", "seed"].includes(k)) || !["amp", "freq", "seed"].every(both)) bad("shake holds amp, freq, seed (pixels 0..500, hundredths of a hertz 1..3000, 0..2147483647) or null");
+      if (!isObj9(shake) || Object.keys(shake).some((k) => !["amp", "freq", "seed"].includes(k)) || !["amp", "freq", "seed"].every(both)) bad("shake holds amp, freq, seed (pixels 0..500, hundredths of a hertz 1..3000, 0..2147483647) or null");
       const pick = (k) => has3(shake, k) ? shake[k] : old[k];
       const next = { amp: unit2(pick("amp"), "shake.amp", 0, SHAKE_AMP_MAX, "pixels"), freq: unit2(pick("freq"), "shake.freq", SHAKE_FREQ_MIN, SHAKE_FREQ_MAX, "hundredths of a hertz"), seed: unit2(pick("seed"), "shake.seed", 0, SEED_MAX, "a whole number") };
       if (old.at) next.at = old.at;
@@ -113769,13 +114095,13 @@ function part2(frame, args, item) {
   if (!["keys", "key", "remove_key"].some((k) => has3(args, k))) return frame;
   const names = /* @__PURE__ */ new Set();
   if (has3(args, "keys")) {
-    if (!isObj8(args.keys) || !Object.keys(args.keys).length) bad("keys holds one key list (or null) per value: " + KEY_NAMES);
+    if (!isObj9(args.keys) || !Object.keys(args.keys).length) bad("keys holds one key list (or null) per value: " + KEY_NAMES);
     for (const n of Object.keys(args.keys)) names.add(keyName2(n, "keys names"));
   }
   for (const name2 of ["key", "remove_key"]) {
     if (!has3(args, name2)) continue;
     const spec = args[name2], want = name2 === "key" ? ["name", "frame", "value"] : ["name", "frame"], extra = name2 === "key" ? ["ease"] : [];
-    if (!isObj8(spec) || !want.every((k) => has3(spec, k)) || Object.keys(spec).some((k) => !want.includes(k) && !extra.includes(k))) bad(`${name2} holds ` + (name2 === "key" ? "name, frame, value and optionally ease" : "name and frame"));
+    if (!isObj9(spec) || !want.every((k) => has3(spec, k)) || Object.keys(spec).some((k) => !want.includes(k) && !extra.includes(k))) bad(`${name2} holds ` + (name2 === "key" ? "three required fields (name, frame, value) and one optional field (ease)" : "name and frame"));
     names.add(keyName2(spec.name, `${name2}.name`));
   }
   if (["zoom", "x", "y"].some((n) => names.has(n)) && frame.move) frame = { ...migrateFrame(frame, item.duration_frames) };
@@ -113808,6 +114134,177 @@ function part2(frame, args, item) {
   return frame;
 }
 var FRAME_OPS = { set_frame: opSetFrame };
+
+// desktop/film-suite/src/timeline/ops/timeline-alternatives.js
+var MAX_ALTERNATIVES = 200;
+var slotOf = (state, id) => isPlace(id) ? state.slots.find((s) => s.id === id) || null : null;
+function occurrences(state, place2) {
+  let n = 0;
+  for (const timeline of state.timelines) for (const track of timeline.tracks) for (const item of track.items || []) {
+    if (item.type === "clip" && item.source.slot === place2) n += 1;
+  }
+  return n;
+}
+function verified(ref) {
+  if (refKind(ref) === null) fail("unverified_ref", "an alternative is a take id, a picture job id or registered footage (file:<sha256>), not a path");
+}
+function locate(state, args) {
+  const timeline = timelineOf2(state, args);
+  const [track, , item] = pictureOf(timeline, args.clip);
+  return [timeline, track, item];
+}
+function full(slot) {
+  if (slot.takes.length >= MAX_ALTERNATIVES) fail("too_many_alternatives", `a place keeps at most ${MAX_ALTERNATIVES} alternatives`);
+}
+function ownPlace(state, args, reserved = /* @__PURE__ */ new Set()) {
+  const [, track, item] = locate(state, args);
+  const source = item.source;
+  if (source.kind === "cut" || refKind(source.ref) !== source.kind) {
+    fail("unverified_ref", `${item.id} plays ${source.kind} ${JSON.stringify(String(source.ref).slice(0, 80))}; only a take, a picture or registered footage can have alternatives`);
+  }
+  const current2 = slotOf(state, source.slot);
+  if (current2 !== null && occurrences(state, current2.id) === 1) return { op: "bind_place", place: current2.id, created: false };
+  unlocked(track);
+  const takes = current2 !== null ? [...current2.takes] : [];
+  if (!takes.includes(source.ref)) takes.push(source.ref);
+  const id = newId(state, PLACE_PREFIX, reserved);
+  state.slots.push({ id, name: Array.from(item.label || "Clip").slice(0, 120).join(""), shot_id: null, takes, selected: source.ref });
+  source.slot = id;
+  const result = { op: "bind_place", place: id, created: true };
+  if (current2 !== null) result.forked_from = current2.id;
+  return result;
+}
+function opBindPlace(state, args, ctx = {}) {
+  checkArgs2(args, ["clip"]);
+  return ownPlace(state, args, ctx.reservedPlaces);
+}
+function opAddAlternative(state, args, ctx = {}) {
+  checkArgs2(args, ["clip", "ref"]);
+  verified(args.ref);
+  const bound = ownPlace(state, args, ctx.reservedPlaces);
+  const slot = slotOf(state, bound.place);
+  const added = !slot.takes.includes(args.ref);
+  if (added) {
+    unlocked(locate(state, args)[1]);
+    full(slot);
+    slot.takes.push(args.ref);
+  }
+  return { op: "add_alternative", place: bound.place, added };
+}
+var PLACE_OPS = Object.freeze({ bind_place: opBindPlace, add_alternative: opAddAlternative });
+
+// desktop/film-suite/src/timeline/ops/timeline-retarget.js
+var MAX_INT2 = Number.MAX_SAFE_INTEGER;
+var MAX_RATE2 = 2 ** 31 - 1;
+var Invalid = class {
+  constructor(field) {
+    this.field = field;
+  }
+};
+var isInt4 = (v) => typeof v === "number" && Number.isSafeInteger(v);
+var big3 = (v) => BigInt(v);
+var abs = (v) => v < 0n ? -v : v;
+function gcd5(a, b) {
+  a = abs(a);
+  b = abs(b);
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
+function make(num5, den) {
+  if (den < 0n) {
+    num5 = -num5;
+    den = -den;
+  }
+  const g = gcd5(num5, den) || 1n;
+  return { num: num5 / g, den: den / g };
+}
+var add = (a, b) => make(a.num * b.den + b.num * a.den, a.den * b.den);
+var sub = (a, b) => make(a.num * b.den - b.num * a.den, a.den * b.den);
+var mul = (a, b) => make(a.num * b.num, a.den * b.den);
+var div = (a, b) => make(a.num * b.den, a.den * b.num);
+var ZERO2 = { num: 0n, den: 1n };
+var whole2 = (n) => ({ num: big3(n), den: 1n });
+function floor(r) {
+  const q = r.num / r.den;
+  return r.num % r.den !== 0n && r.num < 0n ? q - 1n : q;
+}
+function int3(value, field, minimum = 0) {
+  if (!isInt4(value) || value < minimum || value > MAX_INT2) throw new Invalid(field);
+  return value;
+}
+function exactKeys(value, field, keys, optional = []) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Invalid(field);
+  const have = Object.keys(value);
+  if (!keys.every((k) => have.includes(k)) || !have.every((k) => keys.includes(k) || optional.includes(k))) throw new Invalid(field);
+  return value;
+}
+function rational2(value, field, { limit = MAX_INT2, positive = false } = {}) {
+  if (value === null && !positive) return null;
+  exactKeys(value, field, ["num", "den"]);
+  const { num: num5, den } = value;
+  if (!isInt4(num5) || !isInt4(den) || den < 1 || den > limit || Math.abs(num5) > limit || gcd5(big3(num5), big3(den)) !== 1n) throw new Invalid(field);
+  if (positive && num5 < 1) throw new Invalid(field);
+  return { num: big3(num5), den: big3(den) };
+}
+function out(r) {
+  if (r === null) return null;
+  if (abs(r.num) > big3(MAX_INT2) || r.den > big3(MAX_INT2)) throw new Invalid("result");
+  return { num: Number(r.num), den: Number(r.den) };
+}
+var toNumber = (n) => {
+  if (abs(n) > big3(MAX_INT2)) throw new Invalid("result");
+  return Number(n);
+};
+function answer(request) {
+  exactKeys(request, "request", ["current", "target"], ["confirm_in"]);
+  const current2 = exactKeys(request.current, "current", ["shown", "rate", "offset", "base"]);
+  const target = exactKeys(request.target, "target", ["frames", "rate", "offset", "used", "reverse"]);
+  const rate = current2.rate === null ? null : rational2(current2.rate, "current.rate", { limit: MAX_RATE2, positive: true });
+  let shown = null;
+  if (rate === null) {
+    if (current2.shown !== null) throw new Invalid("current.shown");
+  } else shown = int3(current2.shown, "current.shown");
+  const offset = rational2(current2.offset, "current.offset");
+  const base2 = rational2(current2.base, "current.base");
+  if (rate !== null && base2 !== null) throw new Invalid("current.base");
+  if (typeof target.reverse !== "boolean") throw new Invalid("target.reverse");
+  const targetRate = target.rate === null ? null : rational2(target.rate, "target.rate", { limit: MAX_RATE2, positive: true });
+  const targetOffset = rational2(target.offset, "target.offset");
+  const used = int3(target.used, "target.used", 1);
+  if (targetRate === null) {
+    if (target.frames !== null) throw new Invalid("target.frames");
+  } else int3(target.frames, "target.frames", 1);
+  const hasConfirm = Object.prototype.hasOwnProperty.call(request, "confirm_in");
+  const confirm = hasConfirm ? request.confirm_in : null;
+  if (hasConfirm && (targetRate === null || !isInt4(confirm) || confirm < 0 || confirm > MAX_INT2)) throw new Invalid("confirm_in");
+  const anchor2 = rate === null ? base2 !== null ? base2 : ZERO2 : sub(div(whole2(shown), rate), offset || ZERO2);
+  if (targetRate === null) return { status: "ok", in: 0, anchor: out(anchor2), offset: out(targetOffset), base: out(anchor2), confirmed: false };
+  const frames = target.frames;
+  if (frames < used) return { status: "refused", code: "take_too_short", frames, needs: used };
+  const room2 = frames - used;
+  const back = target.reverse ? used - 1 : 0;
+  if (hasConfirm) {
+    if (confirm > room2) return { status: "refused", code: "needs_entry", min: 0, max: room2 };
+    const chosen = sub(div(whole2(confirm + back), targetRate), anchor2);
+    return { status: "ok", in: confirm, anchor: out(anchor2), offset: out(chosen), base: null, confirmed: true };
+  }
+  const first = mul(add(anchor2, targetOffset || ZERO2), targetRate);
+  if (first.den !== 1n) {
+    const below = toNumber(floor(first) - big3(back));
+    return { status: "refused", code: "entry_not_exact", below, above: below + 1, min: 0, max: room2 };
+  }
+  const entry2 = first.num - big3(back);
+  if (entry2 < 0n || entry2 > big3(room2)) return { status: "refused", code: "needs_entry", min: 0, max: room2 };
+  return { status: "ok", in: toNumber(entry2), anchor: out(anchor2), offset: out(targetOffset), base: null, confirmed: false };
+}
+function retarget(request) {
+  try {
+    return answer(request);
+  } catch (error) {
+    if (error instanceof Invalid) return { status: "refused", code: "invalid_retarget", field: error.field };
+    throw error;
+  }
+}
 
 // desktop/film-suite/src/timeline/ops/timeline-edit.js
 function neighbours(track, index) {
@@ -113948,28 +114445,79 @@ function opDelete(state, args) {
   }
   return { op: "delete", removed: [...ids] };
 }
-function opSwapTake(state, args) {
-  checkArgs2(args, ["clip", "ref", "media_info"], ["kind", "source_rate"]);
+var PLACE_PREFIX2 = "place_";
+var RETARGET_CHOICE = { needs_entry: ["min", "max"], entry_not_exact: ["below", "above", "min", "max"], take_too_short: ["frames", "needs"] };
+function opSwapTake(state, args, ctx = {}) {
+  const memory = Boolean(ctx.capabilities && ctx.capabilities.has("timing_memory"));
+  checkArgs2(args, ["clip", "ref", "media_info"], memory ? ["kind", "source_rate", "source_in_frame"] : ["kind", "source_rate"]);
   const timeline = timelineOf2(state, args);
   const [track, , item] = pictureOf(timeline, args.clip);
   unlocked(track);
   const info = args.media_info;
   if (info === null || typeof info !== "object" || Array.isArray(info) || !has3(info, "frames")) bad("media_info must give frames (null for a still)");
-  item.source.ref = args.ref;
-  item.source.kind = has3(args, "kind") ? args.kind : item.source.kind;
-  item.media_info = clone2(info);
-  if (has3(args, "source_rate")) item.source_rate = clone2(args.source_rate);
   const frames = info.frames;
-  if (frames === null) item.source_in_frame = 0;
-  else {
-    int2(frames, "media_info.frames", 1);
-    const used = clipSourceFrames(item, timeline.rate);
-    if (frames < used) fail("take_too_short", `the take has ${frames} frames; the clip needs ${used}`);
-    item.source_in_frame = Math.min(item.source_in_frame, frames - used);
-  }
+  if (frames !== null) int2(frames, "media_info.frames", 1);
   const slotId = item.source.slot;
-  for (const slot of state.slots) {
-    if (slot.id !== slotId) continue;
+  let slot = state.slots.find((s) => s.id === slotId) || null;
+  const place2 = slot !== null && slotId.startsWith(PLACE_PREFIX2);
+  if (place2 && !slot.takes.includes(args.ref)) fail("not_an_alternative", `${JSON.stringify(String(args.ref).slice(0, 80))} is not an alternative of ${slotId}`);
+  let kind = has3(args, "kind") ? args.kind : item.source.kind;
+  if (place2) {
+    kind = refKind(args.ref);
+    if (has3(args, "kind") && args.kind !== kind) fail("unverified_ref", `${JSON.stringify(String(args.ref).slice(0, 80))} is a ${kind}, not a ${String(args.kind).slice(0, 20)}`);
+  }
+  const sync = has3(item, "sync") ? item.sync : null;
+  if (sync !== null && !memory) fail("timing_memory_off", `${item.id} keeps timing memory; this edit would lose it`);
+  const offsets2 = Object.fromEntries(Object.entries(sync && sync.offsets || {}));
+  const offsetOf = (ref) => Object.prototype.hasOwnProperty.call(offsets2, ref) ? offsets2[ref] : null;
+  const stillNow = item.media_info.frames === null;
+  const retime = item.retime || null;
+  if (frames === null && retime !== null && !memory) fail("needs_storage", `${item.id} changes speed; a still has none, and the way back cannot be kept yet`);
+  const keptMotion = frames === null ? stillNow ? sync && sync.motion || null : retime : null;
+  const motionAfter = frames === null ? null : stillNow ? sync && sync.motion || null : retime;
+  const probe2 = { ...item, media_info: clone2(info), source_rate: clone2(has3(args, "source_rate") ? args.source_rate : item.source_rate) };
+  delete probe2.retime;
+  if (motionAfter !== null) probe2.retime = clone2(motionAfter);
+  const request = {
+    current: {
+      shown: stillNow ? null : sourceMap(item, timeline.rate, 0, 1)[0],
+      rate: stillNow ? null : item.source_rate,
+      offset: stillNow ? null : offsetOf(item.source.ref),
+      base: stillNow ? sync && sync.base || null : null
+    },
+    target: { frames, rate: frames === null ? null : probe2.source_rate, offset: offsetOf(args.ref), used: frames === null ? 1 : clipSourceFrames(probe2, timeline.rate), reverse: Boolean(motionAfter && motionAfter.reverse) }
+  };
+  if (has3(args, "source_in_frame")) request.confirm_in = args.source_in_frame;
+  const answer2 = retarget(request);
+  if (answer2.status !== "ok") {
+    const details = Object.entries(answer2).filter(([k]) => k !== "status" && k !== "code").map(([k, v]) => `${k} ${v}`).join(", ");
+    const code2 = answer2.code === "invalid_retarget" ? "invalid_op" : answer2.code;
+    const error = new TimelineError(code2, `${item.id} cannot show the same source time on ${JSON.stringify(String(args.ref).slice(0, 80))} (${details})`);
+    if (Object.prototype.hasOwnProperty.call(RETARGET_CHOICE, code2)) error.choice = Object.fromEntries(RETARGET_CHOICE[code2].map((k) => [k, answer2[k]]));
+    throw error;
+  }
+  if (frames === null && !(answer2.base.num === 0 && answer2.base.den === 1) && !memory) fail("needs_storage", `${item.id} shows source time ${answer2.base.num}/${answer2.base.den} s; a still keeps no time yet`);
+  item.source.ref = args.ref;
+  item.source.kind = kind;
+  item.media_info = probe2.media_info;
+  item.source_rate = probe2.source_rate;
+  item.source_in_frame = answer2.in;
+  delete item.retime;
+  if (motionAfter !== null) item.retime = clone2(motionAfter);
+  if (memory) {
+    if (answer2.confirmed) Object.defineProperty(offsets2, args.ref, { value: answer2.offset, enumerable: true, writable: true, configurable: true });
+    settle(item, offsets2, frames === null ? answer2.base : null, keptMotion);
+  }
+  if (place2) {
+    let users = 0;
+    for (const t2 of state.timelines) for (const tr of t2.tracks) for (const i2 of tr.items || []) if (i2.type === "clip" && i2.source.slot === slotId) users += 1;
+    if (users > 1) {
+      slot = { ...clone2(slot), id: newId(state, PLACE_PREFIX2, ctx.reservedPlaces || /* @__PURE__ */ new Set()) };
+      state.slots.push(slot);
+      item.source.slot = slot.id;
+    }
+    slot.selected = args.ref;
+  } else if (slot !== null) {
     if (!slot.takes.includes(args.ref)) slot.takes.push(args.ref);
     slot.selected = args.ref;
   }
@@ -114027,16 +114575,17 @@ var OPS = Object.freeze({
   ...PRO_OPS,
   ...CUT_OPS,
   ...NEST_OPS,
-  ...FRAME_OPS
+  ...FRAME_OPS,
+  ...PLACE_OPS
 });
 var STATE_LEVEL = /* @__PURE__ */ new Set(["add_timeline", "set_active", "put_slot", "duplicate_timeline", "delete_timeline"]);
 function edges(timeline) {
-  const out = /* @__PURE__ */ new Map();
+  const out2 = /* @__PURE__ */ new Map();
   for (const track of videoTracks(timeline)) {
     const s = starts(track);
-    track.items.forEach((item, i2) => out.set(item.id, [s[i2], s[i2] + item.duration_frames]));
+    track.items.forEach((item, i2) => out2.set(item.id, [s[i2], s[i2] + item.duration_frames]));
   }
-  return out;
+  return out2;
 }
 function mergeGaps2(track) {
   const merged = [];
@@ -114084,16 +114633,35 @@ function postPass(timeline, before, pending) {
   for (const [id, anchor2] of pending) clips.get(id).anchors.out = anchor2;
   fitTransitions(timeline, before);
 }
-function applyOp(state, op) {
+function capabilitiesOf(options) {
+  const wanted = options && options.capabilities || [];
+  if (!Array.isArray(wanted) && !(wanted instanceof Set)) bad("capabilities must be a list");
+  const list = [...wanted];
+  if (list.some((c) => typeof c !== "string" || !CAPABILITIES.includes(c))) bad("capabilities must be among " + [...CAPABILITIES].sort().join(", "));
+  return new Set(list);
+}
+function checkOriginals(before, after) {
+  const problem = placeOriginalProblem(before, after);
+  if (problem !== null) fail(problem[0], problem[1]);
+}
+function reservedOf(options) {
+  const list = [...options && options.reservedPlaces || []];
+  if (list.some((v) => typeof v !== "string")) bad("reservedPlaces must be place ids");
+  return new Set(list);
+}
+function applyOp(state, op, options = {}) {
+  const capabilities = capabilitiesOf(options);
+  const reservedPlaces = reservedOf(options);
   if (op === null || typeof op !== "object" || Array.isArray(op) || typeof op.op !== "string") bad("an op is an object with an op name");
   const handler = Object.prototype.hasOwnProperty.call(OPS, op.op) ? OPS[op.op] : null;
   if (!handler) fail("unknown_op", `unknown op ${op.op}`);
   const work2 = clone2(state), args = clone2(op);
   const target = STATE_LEVEL.has(op.op) ? null : timelineOf2(work2, args);
   const before = target ? edges(target) : /* @__PURE__ */ new Map();
-  const ctx = { minFrames: 1, pendingAnchors: [] };
+  const ctx = { minFrames: 1, pendingAnchors: [], capabilities, reservedPlaces };
   const heads = curveHeads(target);
   const result = handler(work2, args, ctx);
+  checkOriginals(state, work2);
   if (target) {
     postPass(target, before, ctx.pendingAnchors);
     curveGuard(heads, target, op.op);
@@ -114102,16 +114670,18 @@ function applyOp(state, op) {
   validateState(work2);
   return { state: work2, result };
 }
-function applyOps(state, ops) {
+function applyOps(state, ops, options = {}) {
+  const capabilities = capabilitiesOf(options);
+  const reservedPlaces = reservedOf(options);
   if (!Array.isArray(ops) || ops.length < 1 || ops.length > 500) bad("ops must be a list of 1..500 ops");
   validateState(state);
   const results = [];
   let current2 = state;
   ops.forEach((op, index) => {
     try {
-      const out = applyOp(current2, op);
-      current2 = out.state;
-      results.push(out.result);
+      const out2 = applyOp(current2, op, { capabilities, reservedPlaces });
+      current2 = out2.state;
+      results.push(out2.result);
     } catch (error) {
       if (error instanceof TimelineError) error.opIndex = index;
       throw error;
@@ -114216,9 +114786,9 @@ function useTimelineEditSession(project, doc2, refetch) {
   }, [note]);
   const showPreview = (ops) => {
     if (!base2) return null;
-    const out = previewOps(base2, ops);
-    if (!out.error) setPreview({ state: out.state });
-    return out;
+    const out2 = previewOps(base2, ops);
+    if (!out2.error) setPreview({ state: out2.state });
+    return out2;
   };
   const clearPreview = () => setPreview((p) => p && p.committed !== void 0 ? p : null);
   const enqueue = (work2, { quiet = false, previewOf = null } = {}) => {
@@ -114252,13 +114822,13 @@ function useTimelineEditSession(project, doc2, refetch) {
         waiting.delete(token);
         if (!plan) return { skipped: true };
         if (previewOf && previewOf(current2, plan)) setPreview({ state: previewOf(current2, plan), committed: Infinity });
-        const out = await plan.write();
-        if (!live2()) return { revision: out.revision, elsewhere: true };
-        hist.current.own.add(out.revision);
-        cur.current = out.state ? { revision: out.revision, state: out.state } : { revision: out.revision, state: current2.state, stale: true };
-        setPreview((p2) => p2 ? { ...p2, committed: out.revision } : p2);
-        if (plan.done) plan.done(out);
-        return { revision: out.revision };
+        const out2 = await plan.write();
+        if (!live2()) return { revision: out2.revision, elsewhere: true };
+        hist.current.own.add(out2.revision);
+        cur.current = out2.state ? { revision: out2.revision, state: out2.state } : { revision: out2.revision, state: current2.state, stale: true };
+        setPreview((p2) => p2 ? { ...p2, committed: out2.revision } : p2);
+        if (plan.done) plan.done(out2);
+        return { revision: out2.revision };
       } catch (caught) {
         waiting.delete(token);
         const conflict = Boolean(caught && caught.code === "timeline_conflict");
@@ -114283,7 +114853,7 @@ function useTimelineEditSession(project, doc2, refetch) {
     });
   };
   const commit = async (ops, label2, { remote = false, onDone = null } = {}) => {
-    const out = await enqueue(async (current2) => {
+    const out2 = await enqueue(async (current2) => {
       const list = typeof ops === "function" ? ops(current2.state) : ops;
       if (!list || !list.length) return null;
       const local = remote ? { state: null } : previewOps(current2.state, list);
@@ -114328,7 +114898,7 @@ function useTimelineEditSession(project, doc2, refetch) {
         }
       };
     }, { previewOf: (current2, plan) => plan.local });
-    return out.revision !== void 0 && !out.elsewhere ? out.revision : null;
+    return out2.revision !== void 0 && !out2.elsewhere ? out2.revision : null;
   };
   const labelOf2 = async (revision) => {
     const h = hist.current;
@@ -114343,9 +114913,9 @@ function useTimelineEditSession(project, doc2, refetch) {
     const h = hist.current;
     return {
       write: async () => {
-        const out = await restoreTimelineState(project, { revision: target, expectedRevision: current2.revision, label: label2 });
-        h.labels.set(out.revision, { label: label2, by: "artist" });
-        return out;
+        const out2 = await restoreTimelineState(project, { revision: target, expectedRevision: current2.revision, label: label2 });
+        h.labels.set(out2.revision, { label: label2, by: "artist" });
+        return out2;
       },
       done
     };
@@ -114749,7 +115319,7 @@ function RenderSettings({ model, settings, set, reset, name: name2, check, range
   ];
   const fileTab = jsx137("ul", { className: "tld-files", "data-testid": "tl-deliver-files", "aria-label": "Files", children: files2.map((x) => jsx137("li", { className: "tld-val", title: x, children: x }, x)) });
   const tab2 = settings.tab || "video";
-  const full = !compact || expanded;
+  const full2 = !compact || expanded;
   const [openCheck, setOpenCheck] = useState(true);
   const [openWrites, setOpenWrites] = useState(false);
   const warnN = check && check.state === "done" ? checkWarnings(check, settings, model, range) : 0;
@@ -114776,8 +115346,8 @@ function RenderSettings({ model, settings, set, reset, name: name2, check, range
       ] }, "i")
     ] })
   ) }, "writes") : null;
-  const tabs = full ? jsx137(FwTabs, { label: "Render settings", tabs: TABS, value: tab2, onChange: (v) => set({ tab: v }), testid: "tl-deliver-tabs", tabTestid: "tl-deliver-tab-" }, "tabs") : null;
-  const panel = full ? jsx137("div", { className: "tld-tab", role: "tabpanel", "data-testid": "tl-deliver-tabpanel", "data-tab": tab2, children: tab2 === "video" ? video : tab2 === "audio" ? audio : fileTab }, "panel") : null;
+  const tabs = full2 ? jsx137(FwTabs, { label: "Render settings", tabs: TABS, value: tab2, onChange: (v) => set({ tab: v }), testid: "tl-deliver-tabs", tabTestid: "tl-deliver-tab-" }, "tabs") : null;
+  const panel = full2 ? jsx137("div", { className: "tld-tab", role: "tabpanel", "data-testid": "tl-deliver-tabpanel", "data-tab": tab2, children: tab2 === "video" ? video : tab2 === "audio" ? audio : fileTab }, "panel") : null;
   const props = jsxs117("div", { className: "tld-props", children: [
     !compact ? row("Name", jsx137("input", { className: "fw-input", "data-testid": "tl-deliver-name", "aria-label": "Name", value: settings.name, placeholder: pending ? "" : rule || model.name, maxLength: 60, title: "File and folder name (empty: the project’s naming rule)", onChange: (e) => set({ name: e.target.value }) }), "name") : null,
     !compact ? row("Location", locationCell, "loc") : null,
@@ -114821,8 +115391,8 @@ async function runQc(project, jobId, refresh2 = false) {
   if (!ref) return;
   QC.set(jobId, { state: "running" });
   emit();
-  const out = await rest("/projects/timeline/qc", { method: "POST", body: { project_ref: ref, job_id: jobId, ...refresh2 ? { refresh: true } : {} }, timeoutMs: 6e5 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-  QC.set(jobId, out && !out.error && Array.isArray(out.findings) ? { state: "done", qc: out } : { state: "error", message: out && out.error && out.error.message || "The check failed." });
+  const out2 = await rest("/projects/timeline/qc", { method: "POST", body: { project_ref: ref, job_id: jobId, ...refresh2 ? { refresh: true } : {} }, timeoutMs: 6e5 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+  QC.set(jobId, out2 && !out2.error && Array.isArray(out2.findings) ? { state: "done", qc: out2 } : { state: "error", message: out2 && out2.error && out2.error.message || "The check failed." });
   emit();
 }
 function useJobQc(project, row2) {
@@ -114945,16 +115515,16 @@ function foldRepeats(rows) {
     const k = repeatKey(r);
     if (k && shownState(r) === "done") by.set(k, [...by.get(k) || [], r]);
   }
-  const out = [];
+  const out2 = [];
   for (const r of rows) {
     const k = repeatKey(r), group = k && by.get(k);
     if (!group || group.length < 2 || GROUPS_OPEN.has(k)) {
-      out.push({ row: r, repeats: group && group.length > 1 && group[0] === r ? group : null, groupKey: k });
+      out2.push({ row: r, repeats: group && group.length > 1 && group[0] === r ? group : null, groupKey: k });
       continue;
     }
-    if (group[0] === r) out.push({ row: r, repeats: group, groupKey: k });
+    if (group[0] === r) out2.push({ row: r, repeats: group, groupKey: k });
   }
-  return out;
+  return out2;
 }
 var dbText2 = (v) => Number.isFinite(Number(v)) ? `${Number(v) < 0 ? "−" : ""}${Math.abs(Number(v)).toFixed(1)}` : "–";
 function loudnessText(audio) {
@@ -114987,8 +115557,8 @@ async function qOwn() {
   const rows = [];
   for (const [jobId, known] of Q2.own) {
     if (known.state === "running" || known.state === "waiting") {
-      const out = await rest("/projects/timeline/export/status", { method: "POST", body: { job_id: jobId, wait_ms: 0 }, timeoutMs: 3e4 }).catch(() => null);
-      if (out && out.state) Q2.own.set(jobId, { ...known, ...out, number: out.number || known.number, label: known.label });
+      const out2 = await rest("/projects/timeline/export/status", { method: "POST", body: { job_id: jobId, wait_ms: 0 }, timeoutMs: 3e4 }).catch(() => null);
+      if (out2 && out2.state) Q2.own.set(jobId, { ...known, ...out2, number: out2.number || known.number, label: known.label });
     }
     rows.push(Q2.own.get(jobId));
   }
@@ -114997,9 +115567,9 @@ async function qOwn() {
 async function qCall(action, jobId) {
   const ref = Q2.ref;
   if (!ref) return null;
-  const out = await rest("/projects/timeline/export/queue", { method: "POST", body: { project_ref: ref, action, ...jobId ? { job_id: jobId } : {} }, timeoutMs: 3e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-  if (Q2.ref !== ref) return out;
-  if (!out || out.error || !Array.isArray(out.jobs)) {
+  const out2 = await rest("/projects/timeline/export/queue", { method: "POST", body: { project_ref: ref, action, ...jobId ? { job_id: jobId } : {} }, timeoutMs: 3e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+  if (Q2.ref !== ref) return out2;
+  if (!out2 || out2.error || !Array.isArray(out2.jobs)) {
     if (action === "clear_finished") {
       for (const [id, j] of Q2.own) if (j.state !== "running" && j.state !== "waiting") Q2.own.delete(id);
     }
@@ -115008,10 +115578,10 @@ async function qCall(action, jobId) {
       Q2.own.delete(jobId);
     }
     Q2.rows = await qOwn();
-    Q2.error = Q2.own.size ? "" : out && out.error && out.error.message || "The render queue could not be read.";
+    Q2.error = Q2.own.size ? "" : out2 && out2.error && out2.error.message || "The render queue could not be read.";
   } else {
     Q2.error = "";
-    Q2.rows = out.jobs;
+    Q2.rows = out2.jobs;
   }
   const seen = /* @__PURE__ */ new Map();
   for (const r of Q2.rows) if (r.state === "running") seen.set(r.job_id, steadyLeft(Q2.left.get(r.job_id) || null, r.progress, Number(r.elapsed_ms) || 0));
@@ -115019,7 +115589,7 @@ async function qCall(action, jobId) {
   for (const r of Q2.rows) reportExportJob(r, () => void qCancel(r.job_id));
   for (const id of [...Q2.stopping]) if (!Q2.rows.some((r) => r.job_id === id && (r.state === "running" || r.state === "waiting"))) Q2.stopping.delete(id);
   emit2();
-  return out;
+  return out2;
 }
 function qSchedule() {
   clearTimeout(Q2.timer);
@@ -115043,21 +115613,21 @@ async function qAdd(body2, rangeText2) {
   if (Q2.busy) return { ignored: true };
   Q2.busy = true;
   emit2();
-  const out = await rest("/projects/timeline/export", { method: "POST", body: { ...body2, wait_ms: 0 }, timeoutMs: 3e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+  const out2 = await rest("/projects/timeline/export", { method: "POST", body: { ...body2, wait_ms: 0 }, timeoutMs: 3e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
   Q2.busy = false;
-  if (!out || out.error || !out.job_id) {
+  if (!out2 || out2.error || !out2.job_id) {
     emit2();
-    return { error: out && out.error || { message: "The job was not added." } };
+    return { error: out2 && out2.error || { message: "The job was not added." } };
   }
-  const already = Q2.rows.some((r) => r.job_id === out.job_id && (r.state === "running" || r.state === "waiting"));
-  Q2.bodies.set(out.job_id, body2);
-  Q2.ranges.set(out.job_id, rangeText2);
-  if (!Q2.own.has(out.job_id)) Q2.own.set(out.job_id, { ...out, number: out.number || Q2.own.size + 1, label: `${body2.name || ""} · ${body2.kind}${body2.kind === "film" ? " · " + body2.quality : ""}` });
-  reportExportJob(out, () => void qCancel(out.job_id));
+  const already = Q2.rows.some((r) => r.job_id === out2.job_id && (r.state === "running" || r.state === "waiting"));
+  Q2.bodies.set(out2.job_id, body2);
+  Q2.ranges.set(out2.job_id, rangeText2);
+  if (!Q2.own.has(out2.job_id)) Q2.own.set(out2.job_id, { ...out2, number: out2.number || Q2.own.size + 1, label: `${body2.name || ""} · ${body2.kind}${body2.kind === "film" ? " · " + body2.quality : ""}` });
+  reportExportJob(out2, () => void qCancel(out2.job_id));
   await qCall("list");
   qSchedule();
-  const row2 = Q2.rows.find((r) => r.job_id === out.job_id);
-  return { job_id: out.job_id, number: row2 && row2.number || out.number || (Q2.own.get(out.job_id) || {}).number, already };
+  const row2 = Q2.rows.find((r) => r.job_id === out2.job_id);
+  return { job_id: out2.job_id, number: row2 && row2.number || out2.number || (Q2.own.get(out2.job_id) || {}).number, already };
 }
 function useRenderQueue(project, visible) {
   const [, setTick] = useState(0);
@@ -115142,7 +115712,7 @@ function JobRow({ row: row2, queue, rows, compact, onLocate, mark, tcOf: tcOf2, 
   const offline = failed2 && row2.error && row2.error.code === "source_offline";
   const stopping = st === "running" && Q2.stopping.has(row2.job_id);
   const status = stopping ? `Stopping · ${pct2(p)}` : st === "running" ? `${row2.stage === "done" ? "Finishing" : STAGE[row2.stage] || "Rendering"} · ${pct2(p)}${left}` : st === "waiting" ? ahead ? `Waits for Job ${ahead.number}` : "" : missing ? "Files not found" : st === "done" ? verifyText(r, row2.kind) : st === "cancelled" ? "Nothing kept" : row2.error && row2.error.message || "The export failed";
-  const sub = [queue.rangeOf(row2.job_id), String(row2.label || "").split(" · ")[0]].filter(Boolean)[0] || "";
+  const sub2 = [queue.rangeOf(row2.job_id), String(row2.label || "").split(" · ")[0]].filter(Boolean)[0] || "";
   const actions = [];
   const lineActions = [];
   if (st === "running") actions.push(jsx139(FwButton, { variant: "ghost", icon: "stop", "data-testid": "tl-deliver-cancel", "aria-label": `Stop Job ${row2.number}`, title: stopping ? `Stop Job ${row2.number} · Stopping` : `Stop Job ${row2.number}; nothing is kept`, disabled: stopping, onClick: () => void queue.cancel(row2.job_id) }, "stop"));
@@ -115158,14 +115728,14 @@ function JobRow({ row: row2, queue, rows, compact, onLocate, mark, tcOf: tcOf2, 
   const sound2 = st === "done" ? soundFiles(r) : [];
   const master = st === "done" ? masterText(r.master) : "";
   const qcShown = st === "done" && !missing && row2.kind === "film" && Q2.ref;
-  const hasDetails = !compact && Boolean(sub || loud || master || qcShown || sound2.length || st === "done" && r.folder || st === "done" && Array.isArray(r.warnings) && r.warnings.length);
+  const hasDetails = !compact && Boolean(sub2 || loud || master || qcShown || sound2.length || st === "done" && r.folder || st === "done" && Array.isArray(r.warnings) && r.warnings.length);
   if (hasDetails) actions.push(jsx139(FwButton, { variant: "ghost", icon: open ? "chev" : "chev-r", "data-testid": "tl-deliver-details", "aria-expanded": open ? "true" : "false", "aria-label": `Details of Job ${row2.number}`, title: open ? "Hide details" : "Show details", onClick: () => {
     if (OPEN2.has(row2.job_id)) OPEN2.delete(row2.job_id);
     else OPEN2.add(row2.job_id);
     setOpenTick((t2) => t2 + 1);
   } }, "det"));
   const more = open ? [
-    sub ? jsx139("span", { className: "tldq-sub", children: sub }, "sub") : null,
+    sub2 ? jsx139("span", { className: "tldq-sub", children: sub2 }, "sub") : null,
     loud ? jsx139("span", { className: "tldq-val", "data-testid": "tl-deliver-loudness", title: "Measured on the written film: integrated loudness, true peak and loudness range", children: loud }, "l") : null,
     master ? jsx139("span", { className: "tldq-val", "data-testid": "tl-deliver-master", title: "Read back with ffprobe", children: master }, "m") : null,
     // File QC of the written movie (lane w5-review): one line per finding, click = jump the viewer.
@@ -115239,6 +115809,7 @@ function RenderQueue({ queue, compact = false, onLocate, mark = "", tcOf: tcOf2,
 // desktop/film-suite/src/timeline/deliver/deliver-css.js
 var DELIVER_PAGE_CSS = `
 .tldp{--tld-ic:14px;--tld-mark:16px;--tld-go:32px;--tld-viewer-min:120px;--tld-bar-h:40px;--tld-meter:6px;--tld-viewer-compact:220px;position:absolute;inset:0;z-index:6;display:grid;grid-template-columns:minmax(260px,300px) minmax(0,1fr) minmax(260px,320px);min-width:0;min-height:0;background:var(--fw-s1);color:var(--fw-t2);font-size:var(--fw-fs,.75rem)}
+.tldp-mid>.tlv-note .tlv-htext{white-space:normal;overflow-wrap:anywhere}
 .tldp.is-compact{display:flex;flex-direction:column;overflow:auto}
 .tldp .tld-h{margin:0;font-size:var(--fw-fs-title,.875rem);font-weight:600;color:var(--fw-t1)}
 .tldp .tld-h2{margin:4px 0 0;font-size:var(--fw-fs,.75rem);font-weight:600;color:var(--fw-t1)}
@@ -115467,10 +116038,10 @@ function useCheck(project, doc2, timelineId, range, sources, exported = 0, offli
     setCheck((c) => c ? { ...c, state: "running" } : { state: "running" });
     const t2 = setTimeout(async () => {
       const body2 = { ...checkBody({ project, doc: doc2, range }), ...timelineId ? { timeline_id: timelineId } : {} };
-      const out = await rest("/projects/timeline/export/check", { method: "POST", body: body2, timeoutMs: 6e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+      const out2 = await rest("/projects/timeline/export/check", { method: "POST", body: body2, timeoutMs: 6e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
       if (!live2) return;
-      if (!out || out.error || !Array.isArray(out.items)) setCheck({ state: "error", message: out && out.error && out.error.message || "the check did not answer" });
-      else setCheck({ state: "done", ok: out.ok === true, items: out.items, sources, packageName: typeof out.package_name === "string" ? out.package_name : "", packageStamp: typeof out.package_stamp === "string" ? out.package_stamp : "" });
+      if (!out2 || out2.error || !Array.isArray(out2.items)) setCheck({ state: "error", message: out2 && out2.error && out2.error.message || "the check did not answer" });
+      else setCheck({ state: "done", ok: out2.ok === true, items: out2.items, sources, packageName: typeof out2.package_name === "string" ? out2.package_name : "", packageStamp: typeof out2.package_stamp === "string" ? out2.package_stamp : "" });
     }, CHECK_DEBOUNCE_MS);
     return () => {
       live2 = false;
@@ -115492,7 +116063,7 @@ function RangeShade({ viewRef, range, model, version }) {
     range ? jsx140("div", { className: "tldp-edge is-out", "data-testid": "tl-deliver-out-line", style: { left: Math.round(right) - 2 + "px" } }, "o") : null
   ] });
 }
-function DeliverPage({ project, doc: doc2, model: activeModel, marks: marks2, edit = null, ownerScope = "", visible = true, onClose }) {
+function DeliverPage({ project, doc: doc2, model: activeModel, notices = [], marks: marks2, edit = null, ownerScope = "", visible = true, onClose }) {
   const projectId = project ? project.project_id : "";
   const timelines = doc2 && doc2.state && Array.isArray(doc2.state.timelines) ? doc2.state.timelines.filter((t2) => t2 && t2.id) : [];
   const [cutId, setCutId] = useState(() => doc2 && doc2.state && doc2.state.active || timelines[0] && timelines[0].id || "");
@@ -115555,7 +116126,7 @@ function DeliverPage({ project, doc: doc2, model: activeModel, marks: marks2, ed
   useEffect(() => {
     if (note && !note.error && !queue.rows.length) setNote(null);
   }, [queue.rows.length]);
-  const add = async () => {
+  const add2 = async () => {
     if (check && check.state === "done" && !check.ok) return;
     if (!check || check.state === "running") return;
     if (!model.clipCount && !(model.music && !model.music.empty)) return;
@@ -115566,21 +116137,21 @@ function DeliverPage({ project, doc: doc2, model: activeModel, marks: marks2, ed
     }
     const body2 = { ...deliverBody({ project, doc: doc2, settings, range, name: name2 }), ...timelineId ? { timeline_id: timelineId } : {} };
     setNote(null);
-    const out = await queue.add(body2, rangeText(model, range));
-    if (out.ignored) return;
-    if (out.error) {
-      setNote({ error: true, text: out.error.message || "The job was not added." });
+    const out2 = await queue.add(body2, rangeText(model, range));
+    if (out2.ignored) return;
+    if (out2.error) {
+      setNote({ error: true, text: out2.error.message || "The job was not added." });
       return;
     }
-    const n = out.number ? `Job ${out.number}` : "a job";
-    setMark(out.job_id);
-    setNote({ text: out.already ? `These settings already render as ${n}` : `Added as ${n}` });
+    const n = out2.number ? `Job ${out2.number}` : "a job";
+    setMark(out2.job_id);
+    setNote({ text: out2.already ? `These settings already render as ${n}` : `Added as ${n}` });
   };
   const browse = async () => {
     const picked = await pickPaths({ directories: true, title: "Location" });
     if (picked && picked[0]) set({ folder: picked[0] });
   };
-  const locate = async (item) => {
+  const locate2 = async (item) => {
     const ids = item && Array.isArray(item.clips) ? item.clips : [];
     const picture = ids.map((id) => clips.find((c) => c.id === id)).filter(Boolean);
     if (!picture.length || !edit) {
@@ -115610,11 +116181,12 @@ function DeliverPage({ project, doc: doc2, model: activeModel, marks: marks2, ed
       if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
         event.preventDefault();
         event.stopPropagation();
-        void add();
+        void add2();
         return;
       }
       if (typing(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.target && event.target.getAttribute && event.target.getAttribute("role") === "separator") return;
+      if (event.key === " " && event.target?.closest?.(".tlv-hermes button")) return;
       if (transport.key(event)) {
         event.preventDefault();
         event.stopPropagation();
@@ -115692,20 +116264,21 @@ function DeliverPage({ project, doc: doc2, model: activeModel, marks: marks2, ed
   }, "t") }, "strip") }, "tracks");
   const middle = compact ? jsxs120("section", { className: "tldp-mid", "data-testid": "tl-deliver-mid", "aria-label": "Cut", children: [
     cuthead,
+    ...notices,
     jsxs120("div", { className: "tldp-stick", "data-testid": "tl-deliver-stick", children: [viewer, transportRow, renderbar] }, "stick"),
     tracks
-  ] }) : jsxs120("section", { className: "tldp-mid", "data-testid": "tl-deliver-mid", "aria-label": "Cut", children: [cuthead, viewer, transportRow, renderbar, tracks] });
+  ] }) : jsxs120("section", { className: "tldp-mid", "data-testid": "tl-deliver-mid", "aria-label": "Cut", children: [cuthead, ...notices, viewer, transportRow, renderbar, tracks] });
   const pictureRange = (pic) => {
     transport.setMarks({ in: 0, out: Math.max(0, pic - 1) });
     setScope("marks");
   };
-  const settingsCol = jsx140(RenderSettings, { model, settings, set, reset, name: name2, check, range, onPictureRange: pictureRange, onBrowse: () => void browse(), onAdd: () => void add(), adding: queue.busy, addNote: note, compact, onLocate: (it) => void locate(it), running, subtitles: subtitleCount, onShow: () => {
+  const settingsCol = jsx140(RenderSettings, { model, settings, set, reset, name: name2, check, range, onPictureRange: pictureRange, onBrowse: () => void browse(), onAdd: () => void add2(), adding: queue.busy, addNote: note, compact, onLocate: (it) => void locate2(it), running, subtitles: subtitleCount, onShow: () => {
     setMark(running.job_id);
     setNote({ text: `These settings already render as Job ${running.number}` });
   } });
-  const queueCol = jsx140(RenderQueue, { queue, compact, mark, onRender: () => void add(), tcOf: (f2) => formatTimecode(model.startTc + f2, model.rate), onLocate: () => {
+  const queueCol = jsx140(RenderQueue, { queue, compact, mark, onRender: () => void add2(), tcOf: (f2) => formatTimecode(model.startTc + f2, model.rate), onLocate: () => {
     const it = check && check.items && check.items.find((i2) => i2.code === "offline");
-    if (it) void locate(it);
+    if (it) void locate2(it);
   } });
   return jsxs120("div", { ref: rootRef, className: compact ? "tldp is-compact" : "tldp", role: "region", "aria-label": "Deliver", "data-testid": "tl-deliver", "data-layout": compact ? "compact" : "wide", "data-panes": sized ? "sized" : void 0, style: sized ? panes.style : void 0, "data-format": FORMAT[settings.format] ? FORMAT[settings.format].kind : "", children: [
     jsx140("style", { children: DELIVER_PAGE_CSS + TRANSPORT_CSS + UNDO_REDO_CSS }, "css"),
@@ -116085,14 +116658,14 @@ var pctText = (p) => `${Math.round(p * 10) / 10} %`;
 function beatFrames(model, music2, clipStart, duration) {
   const lane = model.music, map = music2 && music2.map;
   if (!lane || lane.empty || !map || !Array.isArray(map.beats)) return [];
-  const base2 = lane.start - lane.sourceIn, out = [];
+  const base2 = lane.start - lane.sourceIn, out2 = [];
   for (const b of map.beats) {
     const t2 = Number(b && b.time_seconds);
     if (!Number.isFinite(t2)) continue;
     const f2 = base2 + Math.floor(t2 * model.fps + 0.5);
-    if (f2 > clipStart && f2 < clipStart + duration && f2 >= lane.start && f2 <= lane.end) out.push(f2);
+    if (f2 > clipStart && f2 < clipStart + duration && f2 >= lane.start && f2 <= lane.end) out2.push(f2);
   }
-  return out;
+  return out2;
 }
 function SpeedLane({ model, state, clip: clip3, edit, run, music: music2 = null, snapOn = true, playhead = 0, onReadout = null }) {
   const { item, rate } = rawClip(state, clip3.id);
@@ -116359,8 +116932,8 @@ function useRevisionRows(project, revision, open) {
       return void 0;
     }
     let live2 = true;
-    rest("/projects/timeline/revisions", { method: "POST", body: { project_ref: projectRef }, timeoutMs: 3e4 }).then((out) => {
-      if (live2) setRows(out && Array.isArray(out.revisions) ? [...out.revisions].sort((a, b) => b.revision - a.revision) : []);
+    rest("/projects/timeline/revisions", { method: "POST", body: { project_ref: projectRef }, timeoutMs: 3e4 }).then((out2) => {
+      if (live2) setRows(out2 && Array.isArray(out2.revisions) ? [...out2.revisions].sort((a, b) => b.revision - a.revision) : []);
     }, () => {
       if (live2) setRows([]);
     });
@@ -116711,7 +117284,7 @@ function ColourField({ label: label2, value, testid, onCommit }) {
       onBlur: () => {
         const t2 = draft.startsWith("#") ? draft : "#" + draft;
         if (ok5(t2) && t2.toUpperCase() !== value.toUpperCase()) onCommit(t2.toUpperCase());
-        else setDraft(value);
+        setDraft(value);
       },
       onKeyDown: (e) => {
         if (e.key === "Enter") e.currentTarget.blur();
@@ -116889,7 +117462,7 @@ function SubtitleInspector({ subs, model, selection, playhead, onSelect, onClose
       // Lane w24-rest (subtitles look e): the head names the object (Subtitle n), the text lives in its field below.
       jsx145(InspectorHead, { name: cue ? `Subtitle ${data.cues.findIndex((c) => c.id === cue.id) + 1}` : "Subtitles", meta: cue ? `ST1 · ${formatTimecode(model.startTc + cue.start, model.rate)}` : `ST1 · ${data.cues.length} ${data.cues.length === 1 ? "line" : "lines"}`, testid: "tl-subs-insp-head" }, "head"),
       cue ? jsx145(CueSection, { subs, data, cue, model, playhead, open, setOpen, onSelect }, "cue") : null,
-      jsx145(StyleSection2, { subs, data, open, setOpen }, "style"),
+      jsx145(StyleSection2, { subs, data, open, setOpen }, subs.scope),
       jsx145(RulesSection, { subs, data, open, setOpen }, "rules")
     ]
   }) });
@@ -117113,8 +117686,8 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
         return true;
       }
       if (intent.type === "copy") {
-        const out = copyClips(model, edit.state || doc2 && doc2.state, selectedIds(selection));
-        edit.say(out.refuse || out.text);
+        const out2 = copyClips(model, edit.state || doc2 && doc2.state, selectedIds(selection));
+        edit.say(out2.refuse || out2.text);
         return true;
       }
       if (intent.type === "paste") {
@@ -117373,8 +117946,8 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
   };
   const runMenu = (it, m) => {
     if (it.run === "copy") {
-      const out = copyClips(model, edit.state || doc2 && doc2.state, m.ids);
-      edit.say(out.refuse || out.text);
+      const out2 = copyClips(model, edit.state || doc2 && doc2.state, m.ids);
+      edit.say(out2.refuse || out2.text);
       return;
     }
     if (it.run === "paste") {
@@ -117501,12 +118074,12 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
     songSeen.current = songRequest.n;
     void placeSong(songRequest.song, 0);
   }, [songRequest, model, doc2, project]);
-  const addSound = (paths, { role, track, at: at2 }) => edit.external((rev) => addSoundFiles(project, { paths, role, track, at: at2, expectedRevision: rev }).then((out) => {
-    const refused = out.errors && out.errors.length ? ` · ${out.errors.length} not added: ${out.errors[0].message}` : "";
-    if (!out.placed) throw Object.assign(new Error(`Nothing was added: ${out.errors && out.errors[0] && out.errors[0].message || "no sound file"}`), { code: "invalid_op" });
-    edit.say(`${out.placed.label} · ${modChord("Z")} undoes${refused}`);
-    if (out.placed.created && out.placed.created.length) setSelection({ kind: "clips", ids: out.placed.created });
-    return out.placed;
+  const addSound = (paths, { role, track, at: at2 }) => edit.external((rev) => addSoundFiles(project, { paths, role, track, at: at2, expectedRevision: rev }).then((out2) => {
+    const refused = out2.errors && out2.errors.length ? ` · ${out2.errors.length} not added: ${out2.errors[0].message}` : "";
+    if (!out2.placed) throw Object.assign(new Error(`Nothing was added: ${out2.errors && out2.errors[0] && out2.errors[0].message || "no sound file"}`), { code: "invalid_op" });
+    edit.say(`${out2.placed.label} · ${modChord("Z")} undoes${refused}`);
+    if (out2.placed.created && out2.placed.created.length) setSelection({ kind: "clips", ids: out2.placed.created });
+    return out2.placed;
   }), `Add sound`);
   const onDrop = (take, at2) => {
     if (at2.row && at2.row.sound) {
@@ -117633,6 +118206,11 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
         if (f2.ops) void edit.commit(f2.ops, f2.label, { onDone: fitSaid });
       } };
     };
+    const notices = [
+      hermes.entry ? jsx146(HermesDidLine2, { entry: hermes.entry, busy: hermes.busy, error: hermes.error, onUndo: hermes.undo, onDismiss: hermes.dismiss, onShow: hermes.entry.ids.size ? showHermes : null }, "hermes") : null,
+      edit.note ? jsx146(EditNote, { note: edit.note, onShow: edit.showChange, onDismiss: edit.dismissNote }, "note") : null,
+      !edit.note && subs.note ? jsx146(EditNote, { note: subs.note, onShow: subs.refetch, onDismiss: subs.dismiss }, "subnote") : null
+    ];
     const col = [
       // w33-design GEM-201 point 1: the page bar is the top row of the work column (Deliver brings its own).
       deliver2 ? null : jsx146(TimelineReadouts, {
@@ -117707,11 +118285,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
       deliver2 ? null : jsx146(TransportBar, { transport, model, tcTestid: "tl-tc" }, "transport"),
       menu ? jsx146(ClipMenu, { menu: { ...menu, title: "Clip" }, model, items: menuItems(menu), onRun: (it) => runMenu(it, menu), onClose: () => setMenu(null) }, "menu") : null,
       deliver2 ? null : jsx146(ToolRow, { tool, onTool: (id) => setPrefs({ tool: id }), toggles: { snap: snapOn, linked: linkedOn, beats: beatsOn }, onToggle: (key) => setPrefs({ [key]: !{ snap: snapOn, linked: linkedOn, beats: beatsOn }[key] }), onReset: () => setPrefs({ tool: void 0, snap: void 0, linked: void 0, beats: void 0 }), edit, view: viewRef, fit: fitTool() }, "tools"),
-      // The Hermes line sits between the tool row and the tracks (board E5-A): "Hermes … · Show change · Undo".
-      hermes.entry ? jsx146(HermesDidLine2, { entry: hermes.entry, busy: hermes.busy, error: hermes.error, onUndo: hermes.undo, onDismiss: hermes.dismiss, onShow: hermes.entry.ids.size ? showHermes : null }, "hermes") : null,
-      edit.note ? jsx146(EditNote, { note: edit.note, onShow: edit.showChange, onDismiss: edit.dismissNote }, "note") : null,
-      !edit.note && subs.note ? jsx146(EditNote, { note: subs.note, onShow: subs.refetch, onDismiss: subs.dismiss }, "subnote") : null,
-      deliver2 ? jsx146(DeliverPage, { project, doc: doc2, model, marks: transport.marks, edit, ownerScope, visible, onClose: () => setDeliver(false) }, "deliver") : null,
+      ...deliver2 ? [jsx146(DeliverPage, { project, doc: doc2, model, notices, marks: transport.marks, edit, ownerScope, visible, onClose: () => setDeliver(false) }, "deliver")] : notices,
       cutSheet ? jsx146(CutSheet, { project, doc: doc2, model, state: edit.state || doc2 && doc2.state || defaultState(), edit, playhead: transport.frame, onSeek: transport.seek, onClose: () => setCutSheet(false) }, "cut") : null,
       jsx146(TimelineTracks, {
         model,
@@ -117901,7 +118475,7 @@ function ProjectTile({ project, current: current2, onPick }) {
   const opened = openedText(project.opened_at);
   const count3 = counted ? itemsText(project.item_count) : cover.data ? itemsText(cover.data.total) : "";
   const folder = typeof project.folder === "string" && project.folder && project.folder !== project.name ? project.folder : "";
-  const sub = missing ? project.state === "incomplete" ? "Creation incomplete" : "Project unavailable" : [current2 ? "Open now" : opened, count3].filter(Boolean).join(" · ");
+  const sub2 = missing ? project.state === "incomplete" ? "Creation incomplete" : "Project unavailable" : [current2 ? "Open now" : opened, count3].filter(Boolean).join(" · ");
   const tile = jsxs126("button", {
     // PRJ-062 (lane w22-cut): a missing tile stays clickable (aria-disabled, not disabled): a click re-checks the folder.
     type: "button",
@@ -117916,10 +118490,10 @@ function ProjectTile({ project, current: current2, onPick }) {
       jsx147("span", { className: "fss-pic", "data-cover": pic.data ? "recent" : first ? "feed" : "none", children: pic.data ? jsx147("img", { src: pic.data, alt: "", draggable: false }) : first ? jsx147(FilmSuiteThumb, { ownerScope: scope, item: first, className: "" }) : jsx147("span", { className: "fss-noimg", "aria-hidden": "true", children: jsx147(FwIcon, { name: missing ? "info" : "film" }) }) }, "p"),
       jsx147("span", { className: "fss-name", "data-user-text": "1", children: project.name || project.project_id }, "n"),
       // w25-cutfix (PRJ-063): equal names are told apart by their folder (the backend names it only then).
-      folder || sub ? jsxs126("span", { className: "fss-sub", title: folder ? [folder, sub].filter(Boolean).join(" · ") : void 0, children: [
+      folder || sub2 ? jsxs126("span", { className: "fss-sub", title: folder ? [folder, sub2].filter(Boolean).join(" · ") : void 0, children: [
         folder ? jsx147("span", { className: "fss-folder", "data-testid": "project-recent-folder", "data-user-text": "1", children: folder }, "f") : null,
-        folder && sub ? " · " : null,
-        sub || null
+        folder && sub2 ? " · " : null,
+        sub2 || null
       ] }, "s") : null
     ]
   });
@@ -117928,7 +118502,7 @@ function ProjectTile({ project, current: current2, onPick }) {
 function LooseTile({ current: current2, onPick }) {
   const cover = useScopeCover(SCRATCH, true, 4);
   const items = cover.data ? cover.data.items : [];
-  const sub = ["Not in a project", cover.data ? itemsText(cover.data.total) : ""].filter(Boolean).join(" · ");
+  const sub2 = ["Not in a project", cover.data ? itemsText(cover.data.total) : ""].filter(Boolean).join(" · ");
   return jsx147("li", { children: jsxs126("button", {
     type: "button",
     className: cn49("fss-tile fw-b", current2 && "is-current"),
@@ -117939,7 +118513,7 @@ function LooseTile({ current: current2, onPick }) {
     children: [
       jsx147("span", { className: "fss-pic", children: items.length ? jsx147("span", { className: "fss-mosaic", children: [0, 1, 2, 3].map((i2) => jsx147("span", { children: items[i2] ? jsx147(FilmSuiteThumb, { ownerScope: SCRATCH, item: items[i2], className: "" }) : null }, i2)) }) : jsx147("span", { className: "fss-noimg", "aria-hidden": "true", children: jsx147(FwIcon, { name: "folder" }) }) }, "p"),
       jsx147("span", { className: "fss-name", children: "Loose work" }, "n"),
-      jsx147("span", { className: "fss-sub", children: sub }, "s")
+      jsx147("span", { className: "fss-sub", children: sub2 }, "s")
     ]
   }) });
 }
@@ -118023,7 +118597,7 @@ function CreateStep({ chooser }) {
   const submit = (event) => {
     if (event && event.preventDefault) event.preventDefault();
     if (empty && event?.currentTarget) event.currentTarget.querySelector('input[aria-label="Project name"]')?.focus();
-    guarded(() => createProject())();
+    void createProject(chooser.create);
   };
   return jsxs126("form", {
     className: "fss-form",
@@ -118033,19 +118607,19 @@ function CreateStep({ chooser }) {
       jsx147("h2", { className: "fss-form-h", children: "New project" }, "h"),
       jsxs126("p", { className: "fss-dir", title: chooser.create.directory, children: [jsx147(FwIcon, { name: "folder" }, "i"), jsx147("span", { "data-user-text": "1", children: chooser.create.directory }, "t")] }, "dir"),
       jsxs126("label", { className: "fss-field", children: ["Project name", jsx147(Input2, { type: "text", value: chooser.name, onChange: (event) => setProjectName(event.target.value), placeholder: "Project name", "aria-label": "Project name", "aria-invalid": chooser.error === "No project name." ? "true" : void 0, "aria-describedby": chooser.error === "No project name." ? "project-name-error" : void 0 }), chooser.error === "No project name." ? jsx147("span", { id: "project-name-error", className: "fss-error", role: "alert", children: chooser.error }) : null] }, "name"),
-      chooser.error && chooser.error !== "No project name." ? jsx147("p", { className: "fss-error", role: "alert", children: chooser.error }, "error") : null,
+      chooser.error && chooser.error !== "No project name." ? jsxs126("p", { className: "fss-error", role: "alert", children: [chooser.error, chooser.errorCode ? jsx147("small", { children: ` (${chooser.errorCode})` }) : null] }, "error") : null,
       jsx147(Tip5, { label: "Copy models, controls and folders (not takes or queue)", children: jsxs126("label", { className: "fss-check", children: [
         jsx147("input", { type: "checkbox", checked: chooser.copy, onChange: (event) => setCopyCurrentSetup(event.target.checked), "aria-label": "Copy current setup" }, "c"),
         jsx147("span", { children: "Copy current setup" }, "t")
       ] }) }, "copy"),
       jsxs126("div", { className: "fss-form-act", children: [
-        jsx147(Button4, { type: "button", variant: "ghost", onClick: cancelCreateProject, children: "Cancel" }, "cancel"),
-        jsx147(Tip5, { label: empty ? "Create · Enter a project name" : "Create", children: jsx147(Button4, { type: "submit", className: "fw-btn fw-btn-primary", "aria-disabled": empty ? "true" : void 0, title: empty ? "Create · Enter a project name" : "Create", children: "Create" }) }, "create")
+        jsx147(Button4, { type: "button", variant: "ghost", disabled: Boolean(chooser.create.sent && !chooser.error), onClick: cancelCreateProject, children: "Cancel" }, "cancel"),
+        jsx147(Tip5, { label: empty ? "Create · Enter a project name" : "Create", children: jsx147(Button4, { type: "submit", disabled: Boolean(chooser.create.checking || chooser.create.sent), className: "fw-btn fw-btn-primary", "aria-disabled": empty ? "true" : void 0, title: empty ? "Create · Enter a project name" : "Create", children: "Create" }) }, "create")
       ] }, "act")
     ]
   }, "form");
 }
-var START_NARROW_PX = 640;
+var START_NARROW_PX = 640 + 2 * 16;
 var START_SLOW_RESTORE_MS = 1500;
 function ProjectStartScreen({ onDropFiles = null } = {}) {
   const decision = useValue32($projectDecision);
@@ -118058,9 +118632,10 @@ function ProjectStartScreen({ onDropFiles = null } = {}) {
   useEffect(() => {
     const node = rootRef.current;
     if (!node || typeof ResizeObserver === "undefined") return void 0;
-    const observer = new ResizeObserver((entries) => setNarrow((entries[0] ? entries[0].contentRect.width : node.clientWidth) < START_NARROW_PX));
-    observer.observe(node);
-    setNarrow(node.clientWidth < START_NARROW_PX);
+    const measure = () => setNarrow(node.getBoundingClientRect().width < START_NARROW_PX);
+    const observer = new ResizeObserver(measure);
+    observer.observe(node, { box: "border-box" });
+    measure();
     return () => observer.disconnect();
   }, []);
   const decided = Boolean(decision);
@@ -118211,6 +118786,7 @@ function ProjectStartScreen({ onDropFiles = null } = {}) {
       jsxs126("div", { className: "fss-in", children: [
         ...body2,
         !create && chooser.error ? jsxs126("p", { className: "fss-error", role: "alert", children: [chooser.error, chooser.errorCode ? jsx147("small", { children: ` (${chooser.errorCode})` }) : null] }, "error") : null,
+        chooser.hint ? jsx147("p", { className: "fss-status", role: "status", children: chooser.hint }, "hint") : null,
         // The project the page showed is gone from its folder (project-session.js): its timing draft could not be saved there.
         !create && chooser.draftLost ? jsx147("p", { className: "fss-error", role: "alert", "data-testid": "start-draft-lost", children: "Unsaved timing changes were not kept" }, "draft") : null,
         dropNote ? jsx147("p", { className: "fss-error", role: "alert", "data-testid": "start-drop-note", children: dropNote }, "drop") : null
@@ -118218,61 +118794,6 @@ function ProjectStartScreen({ onDropFiles = null } = {}) {
       drag ? jsx147("div", { className: "fss-drop", "data-testid": "start-drop", "aria-hidden": "true", children: jsx147("span", { className: "fss-drop-t", children: "Drop to open" }) }, "drop") : null
     ]
   });
-}
-
-// desktop/film-suite/src/page/window-controls-room.js
-var BLOCK = "[data-window-controls]";
-var COMPACT_PX = 640;
-function windowControlsBox(doc2 = document) {
-  const root = doc2.documentElement;
-  if (!root || !root.hasAttribute("data-window-controls-end")) return null;
-  const el = doc2.querySelector(BLOCK);
-  if (el) {
-    const r = el.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-  }
-  if (root.getAttribute("data-shell") !== "portal") return null;
-  const view = doc2.defaultView;
-  const rem = parseFloat(view.getComputedStyle(root).fontSize) || 16;
-  const right = view.innerWidth - (0.375 * rem + 1), top2 = 0.375 * rem + 1;
-  return { left: right - 3 * 2.875 * rem, right, top: top2, bottom: top2 + 3 * rem };
-}
-function measureRoom(node) {
-  const box = windowControlsBox(node.ownerDocument);
-  const r = node.getBoundingClientRect();
-  const meets = Boolean(box && r.width > 0 && r.height > 0 && r.top < box.bottom && r.bottom > box.top && r.left < box.right && r.right > box.left);
-  if (!meets) {
-    if (node.hasAttribute("data-wc-room")) {
-      node.removeAttribute("data-wc-room");
-      node.style.removeProperty("--fsp-wc-top");
-      node.style.removeProperty("--fsp-wc-right");
-    }
-    return;
-  }
-  node.style.setProperty("--fsp-wc-top", Math.ceil(box.bottom - r.top) + "px");
-  node.style.setProperty("--fsp-wc-right", Math.ceil(r.right - box.left) + "px");
-  node.setAttribute("data-wc-room", r.width < COMPACT_PX ? "below" : "side");
-}
-function useWindowControlsRoom(ref) {
-  useEffect(() => {
-    const node = ref.current;
-    if (!node || typeof window === "undefined") return void 0;
-    const update = () => measureRoom(node);
-    update();
-    const html = new MutationObserver(update);
-    html.observe(node.ownerDocument.documentElement, { attributes: true, attributeFilter: ["data-window-controls-end", "data-shell", "style"] });
-    const size = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    if (size) size.observe(node);
-    window.addEventListener("resize", update);
-    return () => {
-      html.disconnect();
-      if (size) size.disconnect();
-      window.removeEventListener("resize", update);
-      node.removeAttribute("data-wc-room");
-      node.style.removeProperty("--fsp-wc-top");
-      node.style.removeProperty("--fsp-wc-right");
-    };
-  }, [ref]);
 }
 
 // desktop/film-suite/src/music/pro/mpro-css.js
@@ -118867,9 +119388,9 @@ function useMusicTransportActions(ctx) {
         return;
       }
       token.live = false;
-      const settle = analyseDone.get(jobId);
+      const settle2 = analyseDone.get(jobId);
       analyseDone.delete(jobId);
-      if (settle) settle(status && (status.status === "done" || status.status === "stopped") ? status : { error: status && (status.error || status.message) || "The analysis did not finish." });
+      if (settle2) settle2(status && (status.status === "done" || status.status === "stopped") ? status : { error: status && (status.error || status.message) || "The analysis did not finish." });
       finishJob(status || { status: "error", error: "The analysis did not answer." }, source);
     };
     setTimeout(tick2, 250);
@@ -119081,12 +119602,12 @@ var knobCache = /* @__PURE__ */ new Map();
 async function readKnobs(spec) {
   const key = JSON.stringify(spec);
   if (knobCache.has(key)) return knobCache.get(key);
-  const out = await rest("/audio/effects/stage/knobs", { method: "POST", body: spec, timeoutMs: 24e4 }).catch(() => null);
-  if (out && out.ok) {
-    knobCache.set(key, out);
-    return out;
+  const out2 = await rest("/audio/effects/stage/knobs", { method: "POST", body: spec, timeoutMs: 24e4 }).catch(() => null);
+  if (out2 && out2.ok) {
+    knobCache.set(key, out2);
+    return out2;
   }
-  return { ok: false, error: out && out.error && (out.error.message || out.error) || "The engine did not answer." };
+  return { ok: false, error: out2 && out2.error && (out2.error.message || out2.error) || "The engine did not answer." };
 }
 function knobSpec(stage, baseName) {
   if (stage.keep != null && baseName) return { chain: baseName, stage: stage.keep };
@@ -119101,8 +119622,8 @@ function forgetKnobs(chain) {
   }
 }
 function trimNumber(value) {
-  const abs = Math.abs(value);
-  return abs >= 1e3 ? value.toFixed(0) : abs >= 100 ? value.toFixed(1) : abs >= 10 ? value.toFixed(2) : value.toFixed(3);
+  const abs2 = Math.abs(value);
+  return abs2 >= 1e3 ? value.toFixed(0) : abs2 >= 100 ? value.toFixed(1) : abs2 >= 10 ? value.toFixed(2) : value.toFixed(3);
 }
 function knobText(knob, pos2) {
   const p = Math.max(0, Math.min(1, Number(pos2) || 0));
@@ -119125,7 +119646,7 @@ function matchKnobs(knobs, query) {
 function StageKnobs({ stage, baseName, edits, onEdit }) {
   const spec = knobSpec(stage, baseName);
   const key = JSON.stringify(spec);
-  const [answer, setAnswer] = useState(knobCache.get(key) || null);
+  const [answer2, setAnswer] = useState(knobCache.get(key) || null);
   const [note, setNote] = useState("");
   const [query, setQuery2] = useState("");
   useEffect(() => {
@@ -119135,24 +119656,24 @@ function StageKnobs({ stage, baseName, edits, onEdit }) {
     const kept = knobCache.get(key);
     setAnswer(kept || null);
     if (!kept) {
-      void rest("/audio/effects/stage/knobs", { method: "POST", body: spec, timeoutMs: 24e4 }).catch(() => null).then((out) => {
+      void rest("/audio/effects/stage/knobs", { method: "POST", body: spec, timeoutMs: 24e4 }).catch(() => null).then((out2) => {
         if (!live2) return;
-        if (out && out.ok) {
-          knobCache.set(key, out);
-          setAnswer(out);
-        } else setNote(out && out.error && (out.error.message || out.error) || "The engine did not answer.");
+        if (out2 && out2.ok) {
+          knobCache.set(key, out2);
+          setAnswer(out2);
+        } else setNote(out2 && out2.error && (out2.error.message || out2.error) || "The engine did not answer.");
       });
     }
     return () => {
       live2 = false;
     };
   }, [key]);
-  const knobs = answer ? matchKnobs(answer.knobs, query) : [];
+  const knobs = answer2 ? matchKnobs(answer2.knobs, query) : [];
   const moved = Object.keys(edits || {}).length;
   return jsxs127("div", { className: "aei-cb-col aei-cb-knobs", "data-testid": "aud-cb-knobs", "data-stage": stage.name, children: [
     jsxs127("div", { className: "aei-cb-khead", children: [
       jsx148("span", { className: "aei-cb-pname", children: stage.name }, "n"),
-      jsx148("span", { className: "aei-cb-meta", "data-testid": "aud-cb-kcount", children: answer ? [`${answer.knobs.length} knobs`, moved ? `${moved} moved` : null].filter(Boolean).join(" · ") : "Reading the plugin" }, "c")
+      jsx148("span", { className: "aei-cb-meta", "data-testid": "aud-cb-kcount", children: answer2 ? [`${answer2.knobs.length} knobs`, moved ? `${moved} moved` : null].filter(Boolean).join(" · ") : "Reading the plugin" }, "c")
     ] }, "h"),
     jsx148(Input3, { "data-testid": "aud-cb-ksearch", "aria-label": "Search knobs", placeholder: "Search knobs", value: query, spellCheck: false, onChange: (event) => setQuery2(event.target.value) }, "q"),
     note ? jsx148("p", { className: "aei-note", role: "status", "data-testid": "aud-cb-knote", children: note }, "note") : null,
@@ -119175,7 +119696,7 @@ function StageKnobs({ stage, baseName, edits, onEdit }) {
         }, "r")
       ] }, knob.param);
     }) }, "l"),
-    answer && knobs.length > SHOWN2 ? jsx148("div", { className: "aei-cb-meta", children: `${SHOWN2} of ${knobs.length} · search to narrow` }, "more") : null
+    answer2 && knobs.length > SHOWN2 ? jsx148("div", { className: "aei-cb-meta", children: `${SHOWN2} of ${knobs.length} · search to narrow` }, "more") : null
   ] });
 }
 var CHAIN_KNOBS_CSS = `
@@ -119193,7 +119714,7 @@ import { jsx as jsx149, jsxs as jsxs128 } from "react/jsx-runtime";
 var $chainBuilder = atom33(null);
 var CHAIN_NAME = /^[A-Za-z0-9][\w.-]{0,79}$/;
 var SHOWN3 = 200;
-var failure2 = (out) => out && out.error && (out.error.message || out.error) || out && out.message || "The engine did not answer.";
+var failure2 = (out2) => out2 && out2.error && (out2.error.message || out2.error) || out2 && out2.message || "The engine did not answer.";
 var openChainBuilder = (open) => $chainBuilder.set(open);
 var closeChainBuilder = () => $chainBuilder.set(null);
 var pluginCache = null;
@@ -119219,9 +119740,9 @@ var chainName = (text2) => String(text2 || "").replace(/\s+/g, "-").replace(/[^\
 function saveReason({ name: name2, stages, base: base2, busy: busy2 }) {
   if (busy2) return "Save · Saving";
   if (base2 && base2.reading) return "Save · Reading the chain";
-  if (base2 && !base2.editable) return "Save · This chain names files by path; edit it on the engine";
-  if (!stages.length) return "Save · Add a plugin";
-  if (!name2) return "Save · Name the chain";
+  if (base2 && !base2.editable) return "Save · Chains with file paths can only be edited on the engine";
+  if (!stages.length) return "Save · The chain needs at least one plugin";
+  if (!name2) return "Save · The chain needs a name";
   if (!CHAIN_NAME.test(name2)) return "Save · Name: letters, digits, . _ -";
   if (stages.length > 32) return "Save · At most 32 stages";
   return null;
@@ -119250,22 +119771,22 @@ function ChainBuilder({ onSaved }) {
     setPicked(null);
     setName(open.mode === "edit" ? open.name : "");
     if (!pluginCache) {
-      void rest("/audio/effects/plugins", { method: "POST", body: {}, timeoutMs: 18e4 }).catch(() => null).then((out) => {
+      void rest("/audio/effects/plugins", { method: "POST", body: {}, timeoutMs: 18e4 }).catch(() => null).then((out2) => {
         if (!live2) return;
-        if (out && out.ok) {
-          pluginCache = { plugins: out.plugins || [], builtins: out.builtins || [] };
+        if (out2 && out2.ok) {
+          pluginCache = { plugins: out2.plugins || [], builtins: out2.builtins || [] };
           setList(pluginCache);
-        } else setNote(failure2(out));
+        } else setNote(failure2(out2));
       });
     }
     if (open.mode === "edit" && open.name) {
-      void rest("/audio/effects/chain", { method: "POST", body: { name: open.name }, timeoutMs: 3e4 }).catch(() => null).then((out) => {
+      void rest("/audio/effects/chain", { method: "POST", body: { name: open.name }, timeoutMs: 3e4 }).catch(() => null).then((out2) => {
         if (!live2) return;
-        if (!out || !out.ok) {
-          setNote(failure2(out));
+        if (!out2 || !out2.ok) {
+          setNote(failure2(out2));
           return;
         }
-        const chain2 = out.chain;
+        const chain2 = out2.chain;
         setBase(chain2);
         setDescription(chain2.description || "");
         if (chain2.example) setName(`${chain2.name}-mine`.slice(0, 80));
@@ -119277,7 +119798,7 @@ function ChainBuilder({ onSaved }) {
     };
   }, [open && open.mode, open && open.name]);
   if (!open) return null;
-  const add = (item) => {
+  const add2 = (item) => {
     addedCount += 1;
     const key = `n${addedCount}`;
     setStages((list_) => [...list_, { key, keep: null, kind: item.kind === "builtin" ? "builtin" : "plugin", name: item.name, bypass: false, settings: "", knobs: {} }]);
@@ -119315,14 +119836,14 @@ function ChainBuilder({ onSaved }) {
       ...description ? { description } : {},
       ...editing ? { base: { name: base2.name, revision: base2.revision }, replace: name2 === base2.name } : {}
     };
-    const out = await rest("/audio/effects/chain/save", { method: "POST", body: body2, timeoutMs: 6e4 }).catch(() => null);
+    const out2 = await rest("/audio/effects/chain/save", { method: "POST", body: body2, timeoutMs: 6e4 }).catch(() => null);
     setBusy(false);
-    if (!out || !out.ok) {
-      setNote(failure2(out));
+    if (!out2 || !out2.ok) {
+      setNote(failure2(out2));
       return;
     }
     closeChainBuilder();
-    if (onSaved) onSaved(out.saved);
+    if (onSaved) onSaved(out2.saved);
   };
   const found = list ? matchPlugins(list, query, filter) : [];
   const browse = jsxs128("div", { className: "aei-cb-col", "data-testid": "aud-cb-browse", children: [
@@ -119343,7 +119864,7 @@ function ChainBuilder({ onSaved }) {
       options: [{ id: "effect", label: "Effects" }, { id: "all", label: "All" }, { id: "builtin", label: "Built-in" }]
     }) }, "f"),
     jsx149("div", { className: "aei-cb-count", "data-testid": "aud-cb-count", children: list ? `${found.length}` : "Reading the engine" }, "n"),
-    jsx149("ul", { className: "aei-cb-list", "data-testid": "aud-cb-plugins", children: found.slice(0, SHOWN3).map((p) => jsx149("li", { children: jsxs128("button", { type: "button", className: "aei-cb-plugin", "data-testid": "aud-cb-plugin", "data-name": p.name, "data-kind": p.kind, onClick: () => add(p), children: [
+    jsx149("ul", { className: "aei-cb-list", "data-testid": "aud-cb-plugins", children: found.slice(0, SHOWN3).map((p) => jsx149("li", { children: jsxs128("button", { type: "button", className: "aei-cb-plugin", "data-testid": "aud-cb-plugin", "data-name": p.name, "data-kind": p.kind, onClick: () => add2(p), children: [
       jsx149("span", { className: "aei-cb-pname", children: p.name }, "n"),
       jsx149("span", { className: "aei-cb-meta", children: [p.vendor, p.kind === "instrument" ? "Instrument" : null].filter(Boolean).join(" · ") }, "v")
     ] }) }, p.name)) }, "l")
@@ -119453,8 +119974,8 @@ async function step(direction, log) {
   if (!entry2) return { ok: false, reason: direction === "undo" ? "audio_nothing_to_undo" : "audio_nothing_to_redo" };
   busy = true;
   try {
-    const out = await (direction === "undo" ? entry2.undo() : entry2.redo());
-    if (out && out.ok === false) return { ok: false, reason: out.reason || "audio_undo_failed" };
+    const out2 = await (direction === "undo" ? entry2.undo() : entry2.redo());
+    if (out2 && out2.ok === false) return { ok: false, reason: out2.reason || "audio_undo_failed" };
     const rest2 = from.slice(0, -1);
     $audioUndo.set(direction === "undo" ? { past: rest2, future: [...future, entry2] } : { past: [...past, entry2], future: rest2 });
     if (typeof log === "function") log(`${direction === "undo" ? "Undo" : "Redo"} · ${entry2.label}`);
@@ -119528,18 +120049,18 @@ function withShape(point2, shape, tension = 0) {
 function bakeLane(points) {
   const curved = points.filter((p) => p[2] === "curve").length;
   const steps = curved ? Math.max(4, Math.min(BAKE_STEPS, Math.floor((MAX_POINTS - points.length) / curved))) : 0;
-  const out = [];
+  const out2 = [];
   points.forEach((p, i2) => {
     if (p[2] === "curve" && i2 > 0) {
       const q = points[i2 - 1];
       for (let k = 1; k < steps; k++) {
         const u = k / steps;
-        out.push([Math.round((q[0] + (p[0] - q[0]) * u) * 1e3) / 1e3, Math.round(segmentValue(q[1], p[1], "curve", p[3], u) * 1e4) / 1e4]);
+        out2.push([Math.round((q[0] + (p[0] - q[0]) * u) * 1e3) / 1e3, Math.round(segmentValue(q[1], p[1], "curve", p[3], u) * 1e4) / 1e4]);
       }
-      out.push([p[0], p[1]]);
-    } else out.push(p[2] && p[2] !== "linear" && p[2] !== "curve" ? [p[0], p[1], p[2]] : [p[0], p[1]]);
+      out2.push([p[0], p[1]]);
+    } else out2.push(p[2] && p[2] !== "linear" && p[2] !== "curve" ? [p[0], p[1], p[2]] : [p[0], p[1]]);
   });
-  return out.filter((p, i2) => i2 === 0 || p[0] >= out[i2 - 1][0]);
+  return out2.filter((p, i2) => i2 === 0 || p[0] >= out2[i2 - 1][0]);
 }
 function scaleLane(points, min = 0, max = 1) {
   if (min === 0 && max === 1) return points;
@@ -119588,17 +120109,17 @@ function fillPattern(points, { from, to, lo, hi }, kind, periodBeats, beats) {
   const cycles = Math.max(1, Math.round((b1 - b0) / Math.max(0.0625, periodBeats)));
   const at2 = (k) => Math.round(clock7.toTime(b0 + (b1 - b0) * k / cycles) * 1e3) / 1e3;
   const half = (k) => Math.round(clock7.toTime(b0 + (b1 - b0) * (k + 0.5) / cycles) * 1e3) / 1e3;
-  const out = [];
+  const out2 = [];
   if (kind === "sine") {
-    out.push([at2(0), lo]);
-    for (let k = 0; k < cycles; k++) out.push([half(k), hi, "smooth"], [at2(k + 1), lo, "smooth"]);
+    out2.push([at2(0), lo]);
+    for (let k = 0; k < cycles; k++) out2.push([half(k), hi, "smooth"], [at2(k + 1), lo, "smooth"]);
   } else if (kind === "saw") {
-    for (let k = 0; k < cycles; k++) out.push([at2(k), lo], [at2(k + 1), hi]);
+    for (let k = 0; k < cycles; k++) out2.push([at2(k), lo], [at2(k + 1), hi]);
   } else {
-    out.push([at2(0), hi]);
-    for (let k = 0; k < cycles; k++) out.push([half(k), lo, "hold"], ...k + 1 < cycles ? [[at2(k + 1), hi, "hold"]] : [[at2(k + 1), lo]]);
+    out2.push([at2(0), hi]);
+    for (let k = 0; k < cycles; k++) out2.push([half(k), lo, "hold"], ...k + 1 < cycles ? [[at2(k + 1), hi, "hold"]] : [[at2(k + 1), lo]]);
   }
-  return [...points.filter((p) => p[0] < from || p[0] > to), ...out].sort((a, b) => a[0] - b[0]).slice(0, MAX_POINTS);
+  return [...points.filter((p) => p[0] < from || p[0] > to), ...out2].sort((a, b) => a[0] - b[0]).slice(0, MAX_POINTS);
 }
 
 // desktop/film-suite/src/audio/audio-automation.js
@@ -119675,11 +120196,11 @@ var snapChoices = (beats) => beats && beats.length > 1 ? SNAP_BEATS : SNAP_SECON
 function snapGrid(beats, choice, seconds2) {
   if (choice === "off") return null;
   if (beats && beats.length > 1) {
-    const div = (SNAP_BEATS.find((s) => s.id === choice) || SNAP_BEATS[0]).div || 1;
+    const div2 = (SNAP_BEATS.find((s) => s.id === choice) || SNAP_BEATS[0]).div || 1;
     const grid = [0];
     for (let i2 = 0; i2 < beats.length; i2++) {
       const a = beats[i2], b = i2 + 1 < beats.length ? beats[i2 + 1] : a + (a - beats[i2 - 1]);
-      for (let k = 0; k < div; k++) grid.push(a + (b - a) * k / div);
+      for (let k = 0; k < div2; k++) grid.push(a + (b - a) * k / div2);
     }
     grid.push(seconds2);
     return grid.filter((t2) => t2 >= 0 && t2 <= seconds2).sort((x, y) => x - y);
@@ -120115,7 +120636,7 @@ function useLiveVoice({ key, load, on }) {
 var $audioEffectsView = atom37(null);
 var $audioEffectsResult = atom37(null);
 var TARGETS = [-14, -16, -23];
-var failure3 = (out) => out && out.error && (out.error.message || out.error) || out && out.message || "Effects are unavailable.";
+var failure3 = (out2) => out2 && out2.error && (out2.error.message || out2.error) || out2 && out2.message || "Effects are unavailable.";
 var minus2 = (n) => String(n).replace("-", "−");
 var fileName2 = (path) => String(path || "").split(/[\\/]/).pop();
 function loudnessOptions(chainTarget) {
@@ -120163,7 +120684,7 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
   const hear = useValue36($hear);
   const audio = useRef(null);
   const settleRef = useRef(null);
-  const settle = () => {
+  const settle2 = () => {
     const fn = settleRef.current;
     settleRef.current = null;
     if (fn) fn();
@@ -120183,18 +120704,18 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
   const read2 = async () => {
     if (!track) return;
     const asked = sig;
-    const out = await rest("/audio/effects/read", { method: "POST", body: body2, timeoutMs: 3e4 }).catch(() => null);
-    if (!out || !out.ok) {
-      const message = failure3(out);
+    const out2 = await rest("/audio/effects/read", { method: "POST", body: body2, timeoutMs: 3e4 }).catch(() => null);
+    if (!out2 || !out2.ok) {
+      const message = failure3(out2);
       setNote(message);
       setInfo((prev) => ({ ...prev || { chains: [] }, readiness: { ready: false, state: "refused", reason: message } }));
       return;
     }
-    setInfo(out);
-    setResult(out.result || null);
+    setInfo(out2);
+    setResult(out2.result || null);
     setReadSig(asked);
     if (!chain) {
-      const first = (out.chains || []).find((c) => c.runnable) || (out.chains || [])[0];
+      const first = (out2.chains || []).find((c) => c.runnable) || (out2.chains || [])[0];
       if (first) setChainState(first.name);
     }
   };
@@ -120209,7 +120730,7 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
   const keepJob = (j) => Boolean(j && j.status === "running" && j.auto && j.sig.startsWith(`${track}|${chain}|`));
   useEffect(() => {
     if (!keepJob(jobRef.current)) {
-      settle();
+      settle2();
       setJob2(null);
     }
     setResult(null);
@@ -120236,7 +120757,7 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
   useEffect(() => () => $automation.set(null), []);
   useEffect(() => () => {
     stopSound2();
-    settle();
+    settle2();
   }, []);
   useEffect(() => {
     if (!visible) stopSound2();
@@ -120245,30 +120766,30 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
     if (!job || job.status !== "running") return void 0;
     let live2 = true;
     const t2 = setInterval(async () => {
-      const out = await rest("/audio/effects/status", { method: "POST", body: { job_id: job.job_id }, timeoutMs: 15e3 }).catch(() => null);
-      if (!live2 || !out) return;
-      if (!out.ok) {
+      const out2 = await rest("/audio/effects/status", { method: "POST", body: { job_id: job.job_id }, timeoutMs: 15e3 }).catch(() => null);
+      if (!live2 || !out2) return;
+      if (!out2.ok) {
         setJob2(null);
-        settle();
+        settle2();
         return;
       }
-      setJob2((j) => ({ ...j, ...out }));
-      if (out.status === "done") {
+      setJob2((j) => ({ ...j, ...out2 }));
+      if (out2.status === "done") {
         if (job.kind === "preview") {
-          setPreview(out.result);
-          void loop(out.result);
-        } else if (job.sig === sigRef.current) setResult(out.result);
-        else if (job.sig.startsWith(`${sigRef.current.split("|").slice(0, 2).join("|")}|`)) setHeard(out.result);
-        settle();
+          setPreview(out2.result);
+          void loop(out2.result);
+        } else if (job.sig === sigRef.current) setResult(out2.result);
+        else if (job.sig.startsWith(`${sigRef.current.split("|").slice(0, 2).join("|")}|`)) setHeard(out2.result);
+        settle2();
       }
-      if (out.status === "error") {
-        setNote(failure3(out));
+      if (out2.status === "error") {
+        setNote(failure3(out2));
         if (job.auto) failedSig.current = job.sig;
-        settle();
+        settle2();
       }
-      if (out.status === "stopped") {
+      if (out2.status === "stopped") {
         setNote("Stopped; nothing was kept.");
-        settle();
+        settle2();
       }
     }, 1e3);
     return () => {
@@ -120287,8 +120808,8 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
     if (result) setHeard(result);
   }, [result ? result.result_id : ""]);
   useLiveVoice({ key: visible && heard ? heard.result_id : null, on: hear === "effects", load: async () => {
-    const out = await rest("/audio/effects/sound", { method: "POST", body: { ...base2, result_id: heard.result_id, which: "result" }, timeoutMs: 12e4 }).catch(() => null);
-    return out && out.ok ? new Blob([Uint8Array.from(atob(out.data_b64), (c) => c.charCodeAt(0))], { type: out.mime }) : null;
+    const out2 = await rest("/audio/effects/sound", { method: "POST", body: { ...base2, result_id: heard.result_id, which: "result" }, timeoutMs: 12e4 }).catch(() => null);
+    return out2 && out2.ok ? new Blob([Uint8Array.from(atob(out2.data_b64), (c) => c.charCodeAt(0))], { type: out2.mime }) : null;
   } });
   const busy2 = Boolean(job && job.status === "running");
   useEffect(() => {
@@ -120317,33 +120838,33 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
       ...over.preview ? { preview: over.preview } : {}
     };
     const kind = over.preview ? "preview" : "apply";
-    const out = await rest("/audio/effects/start", { method: "POST", body: sent, timeoutMs: 6e4 }).catch(() => null);
-    if (!out || !out.ok) {
-      const message = failure3(out);
+    const out2 = await rest("/audio/effects/start", { method: "POST", body: sent, timeoutMs: 6e4 }).catch(() => null);
+    if (!out2 || !out2.ok) {
+      const message = failure3(out2);
       setNote(message);
       if (over.auto) failedSig.current = sig;
-      if (out && out.error && out.error.code === "effects_chain_changed") void read2();
-      return { ok: false, reason_code: out && out.error && out.error.code || "effects_unavailable", message };
+      if (out2 && out2.error && out2.error.code === "effects_chain_changed") void read2();
+      return { ok: false, reason_code: out2 && out2.error && out2.error.code || "effects_unavailable", message };
     }
-    if (out.status === "done") {
+    if (out2.status === "done") {
       if (kind === "preview") {
-        setPreview(out.result);
-        void loop(out.result);
-      } else setResult(out.result);
-      return { ok: true, status: "done", job_id: null, result_id: out.result.result_id };
+        setPreview(out2.result);
+        void loop(out2.result);
+      } else setResult(out2.result);
+      return { ok: true, status: "done", job_id: null, result_id: out2.result.result_id };
     }
-    settle();
+    settle2();
     if (!over.auto) frameJob("music", kind === "preview" ? "Effects preview" : "Effects", () => new Promise((resolve) => {
       settleRef.current = resolve;
     })).catch(() => {
     });
-    setJob2({ ...out, kind, sig, auto: Boolean(over.auto) });
-    return { ok: true, status: out.status, job_id: out.job_id };
+    setJob2({ ...out2, kind, sig, auto: Boolean(over.auto) });
+    return { ok: true, status: out2.status, job_id: out2.job_id };
   };
   const stop2 = async () => {
     if (!job || job.status !== "running") return { ok: false, reason_code: "effects_not_running", message: "Nothing is running" };
-    const out = await rest("/audio/effects/stop", { method: "POST", body: { job_id: job.job_id }, timeoutMs: 15e3 }).catch(() => null);
-    return out && out.ok ? { ok: true, status: out.status, job_id: job.job_id } : { ok: false, reason_code: "effects_stop_failed", message: "Could not stop" };
+    const out2 = await rest("/audio/effects/stop", { method: "POST", body: { job_id: job.job_id }, timeoutMs: 15e3 }).catch(() => null);
+    return out2 && out2.ok ? { ok: true, status: out2.status, job_id: job.job_id } : { ok: false, reason_code: "effects_stop_failed", message: "Could not stop" };
   };
   const play = async (which = "result") => {
     if (audio.current) {
@@ -120352,13 +120873,13 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
       if (was === which) return { ok: true, playing: false };
     }
     if (!result) return { ok: false, reason_code: "effects_no_result", message: "Nothing applied" };
-    const out = await rest("/audio/effects/sound", { method: "POST", body: { ...base2, result_id: result.result_id, which }, timeoutMs: 12e4 }).catch(() => null);
-    if (!out || !out.ok) {
-      setNote(failure3(out));
-      return { ok: false, reason_code: "effects_sound_failed", message: failure3(out) };
+    const out2 = await rest("/audio/effects/sound", { method: "POST", body: { ...base2, result_id: result.result_id, which }, timeoutMs: 12e4 }).catch(() => null);
+    if (!out2 || !out2.ok) {
+      setNote(failure3(out2));
+      return { ok: false, reason_code: "effects_sound_failed", message: failure3(out2) };
     }
-    const bytes = Uint8Array.from(atob(out.data_b64), (c) => c.charCodeAt(0));
-    const el = new Audio(URL.createObjectURL(new Blob([bytes], { type: out.mime })));
+    const bytes = Uint8Array.from(atob(out2.data_b64), (c) => c.charCodeAt(0));
+    const el = new Audio(URL.createObjectURL(new Blob([bytes], { type: out2.mime })));
     audio.current = el;
     setPlaying(which);
     el.addEventListener("ended", stopSound2);
@@ -120375,13 +120896,13 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
   };
   const loop = async (res) => {
     stopSound2();
-    const out = await rest("/audio/effects/sound", { method: "POST", body: { ...base2, result_id: res.result_id, which: "result" }, timeoutMs: 12e4 }).catch(() => null);
-    if (!out || !out.ok) {
-      setNote(failure3(out));
-      return { ok: false, reason_code: "effects_sound_failed", message: failure3(out) };
+    const out2 = await rest("/audio/effects/sound", { method: "POST", body: { ...base2, result_id: res.result_id, which: "result" }, timeoutMs: 12e4 }).catch(() => null);
+    if (!out2 || !out2.ok) {
+      setNote(failure3(out2));
+      return { ok: false, reason_code: "effects_sound_failed", message: failure3(out2) };
     }
-    const bytes = Uint8Array.from(atob(out.data_b64), (c) => c.charCodeAt(0));
-    const el = new Audio(URL.createObjectURL(new Blob([bytes], { type: out.mime })));
+    const bytes = Uint8Array.from(atob(out2.data_b64), (c) => c.charCodeAt(0));
+    const el = new Audio(URL.createObjectURL(new Blob([bytes], { type: out2.mime })));
     el.loop = true;
     audio.current = el;
     setPlaying("preview");
@@ -120399,30 +120920,32 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
     }
     return apply({ preview: previewWindow() });
   };
-  const toMedia = async () => {
+  const toMedia = async (forCut = false) => {
     if (!project || !project.project_id) return { ok: false, reason_code: "effects_no_project", message: "No project open" };
     if (!result) return { ok: false, reason_code: "effects_no_result", message: "Nothing applied" };
-    const out = await rest("/audio/effects/to-media", { method: "POST", body: { ...base2, project_ref: { project_id: project.project_id }, result_id: result.result_id }, timeoutMs: 12e4 }).catch(() => null);
-    if (!out || !out.ok) {
-      setNote(failure3(out));
-      return { ok: false, reason_code: "effects_to_media_failed", message: failure3(out) };
+    if (forCut && (typeof result.source_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(result.source_sha256))) return { ok: false, message: "Could not identify the original audio" };
+    const out2 = await rest("/audio/effects/to-media", { method: "POST", body: { ...base2, project_ref: { project_id: project.project_id }, result_id: result.result_id }, timeoutMs: 12e4 }).catch(() => null);
+    if (!out2 || !out2.ok) {
+      setNote(failure3(out2));
+      return { ok: false, reason_code: "effects_to_media_failed", message: failure3(out2) };
     }
-    setNote(`In Media · ${out.folder}`);
+    if (forCut && (!out2.added || !result.result_id || out2.added.result_id !== result.result_id)) return { ok: false, message: "Could not match the processed audio" };
+    setNote(`In Media · ${out2.folder}`);
     try {
       if (shootMediaApi) void Promise.resolve(shootMediaApi.refresh()).catch(() => {
       });
     } catch {
     }
-    return { ok: true, added: out.added.item_id, name: out.added.name, path: out.added.path || null };
+    return { ok: true, added: out2.added.item_id, name: out2.added.name, path: out2.added.path || null, ...forCut ? { dryRef: `file:${result.source_sha256}` } : {} };
   };
   const setChain = (name2) => {
-    if (job && job.status === "running") return { ok: false, reason_code: "effects_running", message: "Stop the run first" };
+    if (job && job.status === "running") return { ok: false, reason_code: "effects_running", message: "You can change the chain once you stop the effects run." };
     if (!chains.some((c) => c.name === name2)) return { ok: false, reason_code: "effects_chain_unknown", message: "No such chain" };
     setChainState(name2);
     return { ok: true, chain: name2 };
   };
   const setLoudness = (id) => {
-    if (job && job.status === "running") return { ok: false, reason_code: "effects_running", message: "Stop the run first" };
+    if (job && job.status === "running") return { ok: false, reason_code: "effects_running", message: "You can change loudness once you stop the effects run." };
     const target = row2 && row2.defaults ? row2.defaults.target_lufs : null;
     if (!loudnessOptions(target).some((o) => o.id === id) && !["chain", ...TARGETS.map(String)].includes(id)) return { ok: false, reason_code: "effects_loudness_invalid", message: "Loudness is Off, −14, −16 or −23" };
     setSetting(id === "chain" ? { loudness: "chain", target: null } : loudnessSetting(id, target));
@@ -120447,14 +120970,14 @@ function AudioEffects({ track, approvedRoots, project: given = null, visible = t
     setReread((n) => n + 1);
   };
   savedRef.current = chainSaved;
-  const kit = { apply, stop: stop2, play: () => play("result"), playSource: () => play("source"), preview: previewRun, toMedia, setChain, setLoudness, chainSaved, state };
+  const kit = { apply, stop: stop2, play: () => play("result"), playSource: () => play("source"), preview: previewRun, toMedia: () => toMedia(), setChain, setLoudness, chainSaved, state };
   if (api) api.current = kit;
   const kitRef = useRef(kit);
   kitRef.current = kit;
   const seconds2 = result && result.measured ? Number(result.measured.seconds) : 0;
   useEffect(() => {
-    $audioEffectsResult.set(track && result && seconds2 > 0 ? { track, chain: result.chain, seconds: seconds2, resultId: result.result_id, project: project && project.project_id ? { project_id: project.project_id } : null, toMedia: () => kitRef.current.toMedia() } : null);
-  }, [track, result ? result.result_id : "", seconds2, project ? project.project_id : ""]);
+    $audioEffectsResult.set(track && result && seconds2 > 0 ? { track, chain: result.chain, seconds: seconds2, resultId: result.result_id, project: project && project.project_id ? { project_id: project.project_id } : null, toMedia: () => toMedia(true) } : null);
+  }, [track, result ? result.result_id : "", result ? result.source_sha256 : "", seconds2, project ? project.project_id : ""]);
   useEffect(() => () => $audioEffectsResult.set(null), []);
   const viewKey = `${track}|${chain}|${setting.loudness}|${setting.target}|${job ? job.status : ""}|${job ? Math.round((job.progress || 0) * 100) : ""}|${result ? result.result_id : ""}|${note}|${playing}|${readiness ? readiness.state : ""}|${chains.map((c) => c.name + c.revision).join()}`;
   useEffect(() => {
@@ -120525,7 +121048,7 @@ function EffectsSection() {
         icon: "kf-track",
         "aria-pressed": lanesShown,
         disabled: notReady || !row2 || !(automation.seconds > 0),
-        disabledReason: notReady || !row2 ? "Lanes · no chain chosen" : !(automation.seconds > 0) ? "Lanes · the song length is not known yet" : "",
+        disabledReason: notReady || !row2 ? "Lanes · no chain chosen" : !(automation.seconds > 0) ? "Lanes · song length unknown" : "",
         onClick: () => setAutomationUi({ shown: !lanesShown, armed: null }),
         "data-testid": "aud-fx-automate",
         children: lanesShown ? "Hide lanes" : "Show lanes"
@@ -120595,15 +121118,15 @@ var AUDIO_EFFECTS_CSS = CHAIN_BUILDER_CSS + `
 import { atom as atom38, cn as cn50, useValue as useValue37 } from "@hermes/plugin-sdk";
 
 // desktop/film-suite/src/audio/voice-api.js
-var isObj9 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var isObj10 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 function voiceProjectRef(project) {
   if (!project || typeof project.project_id !== "string" || !project.project_id.trim()) return null;
   const directory = typeof project.directory === "string" ? project.directory.trim() : "";
   return { project_id: project.project_id, ...directory ? { directory } : {} };
 }
 function voiceFailure(payload, fallback) {
-  if (isObj9(payload) && isObj9(payload.error) && typeof payload.error.message === "string") return payload.error.message;
-  if (isObj9(payload) && typeof payload.detail === "string") return payload.detail;
+  if (isObj10(payload) && isObj10(payload.error) && typeof payload.error.message === "string") return payload.error.message;
+  if (isObj10(payload) && typeof payload.detail === "string") return payload.detail;
   return fallback;
 }
 async function call2(path, body2, fallback, timeoutMs = 3e4) {
@@ -120611,14 +121134,14 @@ async function call2(path, body2, fallback, timeoutMs = 3e4) {
   try {
     payload = await rest(path, { method: "POST", body: body2, timeoutMs });
   } catch (error) {
-    const out = new Error(fallback);
-    out.code = "unreachable";
-    throw out;
+    const out2 = new Error(fallback);
+    out2.code = "unreachable";
+    throw out2;
   }
-  if (!isObj9(payload) || payload.error || payload.detail) {
-    const out = new Error(voiceFailure(payload, fallback));
-    out.code = isObj9(payload) && isObj9(payload.error) && typeof payload.error.code === "string" ? payload.error.code : "failed";
-    throw out;
+  if (!isObj10(payload) || payload.error || payload.detail) {
+    const out2 = new Error(voiceFailure(payload, fallback));
+    out2.code = isObj10(payload) && isObj10(payload.error) && typeof payload.error.code === "string" ? payload.error.code : "failed";
+    throw out2;
   }
   return payload;
 }
@@ -120627,46 +121150,46 @@ function normalizeState(payload) {
   return {
     revision: Number(payload.revision) || 0,
     voices: Array.isArray(payload.voices) ? payload.voices : [],
-    characters: isObj9(payload.characters) ? payload.characters : {},
+    characters: isObj10(payload.characters) ? payload.characters : {},
     lines: Array.isArray(payload.lines) ? payload.lines : [],
-    takes: isObj9(payload.takes) ? payload.takes : {}
+    takes: isObj10(payload.takes) ? payload.takes : {}
   };
 }
 var readVoiceState = async (ref) => normalizeState(await call2("/voice/state/read", { project_ref: ref }, "The voices could not be read."));
 async function writeVoiceState(ref, state, change) {
   const next = change({ voices: state.voices, characters: state.characters, lines: state.lines, takes: state.takes });
-  const out = await call2("/voice/state/write", { project_ref: ref, expected_revision: state.revision, state: next }, "The voices could not be saved.");
-  return normalizeState(out);
+  const out2 = await call2("/voice/state/write", { project_ref: ref, expected_revision: state.revision, state: next }, "The voices could not be saved.");
+  return normalizeState(out2);
 }
 var readVoiceTargets = async () => {
-  const out = await call2("/voice/targets", { check: true }, "The voice models could not be listed.", 6e4);
-  return Array.isArray(out.targets) ? out.targets : [];
+  const out2 = await call2("/voice/targets", { check: true }, "The voice models could not be listed.", 6e4);
+  return Array.isArray(out2.targets) ? out2.targets : [];
 };
 var importVoices = (ref, paths, sourceRoots) => call2("/voice/import", { project_ref: ref, paths, source_roots: sourceRoots, transcribe: true }, "The clips could not be imported.", 6e5);
 var transcribeVoice = (ref, voiceId) => call2("/voice/transcribe", { project_ref: ref, voice_id: voiceId }, "The clip could not be read.", 3e5);
 var generateLine = (ref, lineId, targetId, count3, values2) => call2("/voice/generate", { project_ref: ref, line_id: lineId, target_id: targetId, count: count3, values: values2, by: "artist" }, "The line could not be spoken.", 6e4);
 var listTakes = async (ref, lineId) => {
-  const out = await call2("/voice/takes", { project_ref: ref, ...lineId ? { line_id: lineId } : {} }, "The takes could not be listed.");
-  return Array.isArray(out.takes) ? out.takes : [];
+  const out2 = await call2("/voice/takes", { project_ref: ref, ...lineId ? { line_id: lineId } : {} }, "The takes could not be listed.");
+  return Array.isArray(out2.takes) ? out2.takes : [];
 };
 var importTake = (ref, lineId, path, sourceRoots) => call2("/voice/take/import", { project_ref: ref, line_id: lineId, path, source_roots: sourceRoots, by: "artist" }, "The recording could not be added as a take.", 12e4);
 var readTakeWords = (ref, studioJobId) => call2("/voice/take/words", { project_ref: ref, studio_job_id: studioJobId }, "The take’s words could not be read.", 6e5);
 var recutTake = (ref, studioJobId, { gaps = {}, maxPause = null, endPause = null } = {}) => call2("/voice/take/recut", { project_ref: ref, studio_job_id: studioJobId, gaps, ...maxPause !== null ? { max_pause: maxPause } : {}, ...endPause !== null ? { end_pause: endPause } : {}, by: "artist" }, "The pauses could not be re-cut.", 12e4);
 var readHistory = async (ref) => {
-  const out = await call2("/voice/history/read", { project_ref: ref }, "The history could not be read.");
-  return Array.isArray(out.entries) ? out.entries : [];
+  const out2 = await call2("/voice/history/read", { project_ref: ref }, "The history could not be read.");
+  return Array.isArray(out2.entries) ? out2.entries : [];
 };
 var addHistory = (ref, text2, by = "artist") => call2("/voice/history/add", { project_ref: ref, text: String(text2).slice(0, 200), by: by === "hermes" ? "hermes" : "artist" }, "The history could not be saved.").catch(() => null);
 var setTake = (ref, studioJobId, fields) => call2("/voice/take/set", { project_ref: ref, studio_job_id: studioJobId, ...fields }, "The take could not be changed.");
 var matchLevel = (ref, lineId, reset = false) => call2("/voice/match", { project_ref: ref, line_id: lineId, reset }, "The levels could not be matched.", 6e4);
 async function takeSoundUrl(ref, studioJobId) {
-  const out = await call2("/voice/take/sound", { project_ref: ref, studio_job_id: studioJobId }, "The take could not be played.", 6e4);
-  const bytes = Uint8Array.from(atob(String(out.data_b64 || "")), (c) => c.charCodeAt(0));
-  return URL.createObjectURL(new Blob([bytes], { type: out.mime || "audio/flac" }));
+  const out2 = await call2("/voice/take/sound", { project_ref: ref, studio_job_id: studioJobId }, "The take could not be played.", 6e4);
+  const bytes = Uint8Array.from(atob(String(out2.data_b64 || "")), (c) => c.charCodeAt(0));
+  return URL.createObjectURL(new Blob([bytes], { type: out2.mime || "audio/flac" }));
 }
 async function takeToCut(ref, studioJobId) {
   const read2 = await rest("/projects/timeline/read", { method: "POST", body: { project_ref: ref, resolve: false }, timeoutMs: 3e4 }).catch(() => null);
-  const revision = isObj9(read2) && Number.isFinite(Number(read2.revision)) ? Number(read2.revision) : 0;
+  const revision = isObj10(read2) && Number.isFinite(Number(read2.revision)) ? Number(read2.revision) : 0;
   return call2("/voice/take/to-cut", { project_ref: ref, studio_job_id: studioJobId, expected_revision: revision, role: "dialogue", by: "artist" }, "The take could not be added to the cut.");
 }
 function splitDirection(value) {
@@ -120685,12 +121208,12 @@ function newLineId() {
   return "line_" + [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 async function readMusicTargets() {
-  const out = await call2("/music/gen/targets", { check: true }, "The music models could not be read.", 3e4);
-  return Array.isArray(out.targets) ? out.targets : [];
+  const out2 = await call2("/music/gen/targets", { check: true }, "The music models could not be read.", 3e4);
+  return Array.isArray(out2.targets) ? out2.targets : [];
 }
 async function listMusicTakes(ref) {
-  const out = await call2("/music/gen/takes", { project_ref: ref }, "The music takes could not be read.", 3e4);
-  return Array.isArray(out.takes) ? out.takes : [];
+  const out2 = await call2("/music/gen/takes", { project_ref: ref }, "The music takes could not be read.", 3e4);
+  return Array.isArray(out2.takes) ? out2.takes : [];
 }
 async function generateMusic(ref, targetId, values2, count3) {
   return call2("/music/gen/generate", { project_ref: ref, target_id: targetId, values: values2, count: count3 }, "The music could not be started.", 3e4);
@@ -121206,8 +121729,8 @@ function useMusicTimelineBridge(ctx) {
             break;
           }
           if (p.split) kit.setSplit(p.split);
-          const out = p.do === "separate" ? await kit.separate(p.split || void 0) : p.do === "stop" ? await kit.stop() : p.do === "play" ? await kit.play() : p.do === "to_media" ? await kit.toMedia() : p.do === "solo" || p.do === "mute" ? kit.setStem(p.stem, p.do, p.on !== false) : { ok: true };
-          result = out && out.ok ? { ok: true, applied: { ...out, stems: kit.state } } : reject(out && out.reason_code || "stems_failed", out && out.message || "The stems action failed.");
+          const out2 = p.do === "separate" ? await kit.separate(p.split || void 0) : p.do === "stop" ? await kit.stop() : p.do === "play" ? await kit.play() : p.do === "to_media" ? await kit.toMedia() : p.do === "solo" || p.do === "mute" ? kit.setStem(p.stem, p.do, p.on !== false) : { ok: true };
+          result = out2 && out2.ok ? { ok: true, applied: { ...out2, stems: kit.state } } : reject(out2 && out2.reason_code || "stems_failed", out2 && out2.message || "The stems action failed.");
           break;
         }
         // The Effects section (the same functions as its buttons); chain / loudness choose, then apply as asked.
@@ -121220,8 +121743,8 @@ function useMusicTimelineBridge(ctx) {
           }
           const pre = p.chain ? kit.setChain(p.chain) : { ok: true };
           const set = pre.ok && p.loudness ? kit.setLoudness(p.loudness) : pre;
-          const out = !set.ok || p.do === "chain" || p.do === "loudness" ? set : p.do === "apply" ? await kit.apply({ chain: p.chain, loudness: p.loudness }) : p.do === "stop" ? await kit.stop() : p.do === "play" ? await kit.play() : p.do === "play_source" ? await kit.playSource() : p.do === "to_media" ? await kit.toMedia() : { ok: true };
-          result = out && out.ok ? { ok: true, applied: { ...out, effects: kit.state } } : reject(out && out.reason_code || "effects_failed", out && out.message || "The effects action failed.");
+          const out2 = !set.ok || p.do === "chain" || p.do === "loudness" ? set : p.do === "apply" ? await kit.apply({ chain: p.chain, loudness: p.loudness }) : p.do === "stop" ? await kit.stop() : p.do === "play" ? await kit.play() : p.do === "play_source" ? await kit.playSource() : p.do === "to_media" ? await kit.toMedia() : { ok: true };
+          result = out2 && out2.ok ? { ok: true, applied: { ...out2, effects: kit.state } } : reject(out2 && out2.reason_code || "effects_failed", out2 && out2.message || "The effects action failed.");
           break;
         }
         // fs-inout: Alt+X for the agent (no IN-OUT: the whole song).
@@ -122355,7 +122878,7 @@ function MusicTimeline({
 }
 
 // desktop/film-suite/src/music/markers/use-music-markers.js
-var isObj10 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var isObj11 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function useMusicMarkers({ projectId, sha: sha2 }) {
   const [doc2, setDoc] = useState({ revision: 0, state: null, error: "" });
   const docRef = useRef(doc2);
@@ -122365,8 +122888,8 @@ function useMusicMarkers({ projectId, sha: sha2 }) {
     if (!projectId || !rest) return null;
     try {
       const payload = await rest("/projects/timeline/read", { method: "POST", body: { project_ref: { project_id: projectId }, resolve: false }, timeoutMs: 3e4 });
-      if (!isObj10(payload) || payload.error) throw new Error("read");
-      const next = { revision: Number.isInteger(payload.revision) ? payload.revision : 0, state: payload.exists !== false && isObj10(payload.state) ? payload.state : null, error: "" };
+      if (!isObj11(payload) || payload.error) throw new Error("read");
+      const next = { revision: Number.isInteger(payload.revision) ? payload.revision : 0, state: payload.exists !== false && isObj11(payload.state) ? payload.state : null, error: "" };
       docRef.current = next;
       setDoc(next);
       return next;
@@ -122390,12 +122913,12 @@ function useMusicMarkers({ projectId, sha: sha2 }) {
       const op = makeOp(current2.state || defaultState());
       if (!op) return { ok: false, reason: "music_marker_invalid" };
       const result = await rest("/projects/timeline/apply", { method: "POST", body: { project_ref: { project_id: projectId }, expected_revision: current2.revision, ops: [op], label: op.op === "move_marker" ? "Music: move cue" : "Music: marker", by }, timeoutMs: 3e4 }).catch(() => null);
-      if (isObj10(result) && !result.error && Number.isInteger(result.revision)) {
+      if (isObj11(result) && !result.error && Number.isInteger(result.revision)) {
         const after = await read2();
         const marker2 = after ? musicMarkersOf(after.state, sha2).find((m) => m.id === op.id) || null : null;
         return { ok: true, op, marker: marker2 };
       }
-      if (!(isObj10(result) && isObj10(result.error) && result.error.code === "timeline_conflict")) return { ok: false, reason: "music_marker_failed" };
+      if (!(isObj11(result) && isObj11(result.error) && result.error.code === "timeline_conflict")) return { ok: false, reason: "music_marker_failed" };
     }
     return { ok: false, reason: "music_marker_conflict" };
   }, [projectId, read2, sha2]);
@@ -122675,7 +123198,7 @@ function TakeLane({ take, index, scale, ownerScope, selected, onSelect, onPlay }
   const notesOnly = ready && !take.seconds && Boolean(take.notes);
   const plan = notesOnly ? abcNotes(take.notes) : null;
   const name2 = notesOnly ? `Take ${index + 1} · Notes` : `Take ${index + 1}`;
-  const sub = notesOnly ? null : ready ? jsx155("span", { "data-testid": "mus-take-dur", children: `${Number(take.seconds).toFixed(1)} s` }) : jsx155("span", { children: take.state === "running" ? `Running ${pct4} %` : stateWord[take.state] || take.state });
+  const sub2 = notesOnly ? null : ready ? jsx155("span", { "data-testid": "mus-take-dur", children: `${Number(take.seconds).toFixed(1)} s` }) : jsx155("span", { children: take.state === "running" ? `Running ${pct4} %` : stateWord[take.state] || take.state });
   let dashes = [];
   if (plan && plan.notes.length) {
     const pitches = plan.notes.map((n) => n.midi), lo = Math.min(...pitches), hi = Math.max(...pitches);
@@ -122700,7 +123223,7 @@ function TakeLane({ take, index, scale, ownerScope, selected, onSelect, onPlay }
       }
     },
     children: [
-      jsxs133("span", { className: "mus-head", "data-testid": "mus-take-head", title: [take.error || (notesOnly ? `${name2} · ${plan.notes.length} notes` : ready ? `Take ${index + 1} · ${clock4(take.seconds)}` : stateWord[take.state]), ...(take.warnings || []).map((w) => w.message)].filter(Boolean).join(" · "), children: [jsx155("b", { children: name2 }), sub] }),
+      jsxs133("span", { className: "mus-head", "data-testid": "mus-take-head", title: [take.error || (notesOnly ? `${name2} · ${plan.notes.length} notes` : ready ? `Take ${index + 1} · ${clock4(take.seconds)}` : stateWord[take.state]), ...(take.warnings || []).map((w) => w.message)].filter(Boolean).join(" · "), children: [jsx155("b", { children: name2 }), sub2] }),
       jsxs133("span", { className: "mus-lane", children: [
         ready && take.studio_job_id ? jsx155("span", { style: { position: "absolute", left: 0, top: 0, bottom: 0, width: `${width}%` }, children: jsx155(SoundWave, { source: { owner_scope: ownerScope, studio_job_id: take.studio_job_id }, testid: "mus-take-wave" }) }) : null,
         ...dashes,
@@ -122744,7 +123267,7 @@ function NumField({ id, control, value, onChange, label: label2 = control.label,
   ] });
 }
 var shownValue = (c, v) => c.kind === "boolean" ? v ? c.label : "" : MODEL_DEFAULT[c.id] && Number(v) === 0 ? MODEL_DEFAULT[c.id] : v === "" || v == null ? "" : UNIT[c.id] ? `${minus3(v)} ${UNIT[c.id]}` : String(v);
-var STAGE_WORDS = { both: "Notes, then song", notes: "Notes only", song: "Song from the notes" };
+var stageWords = (noun = "Notes") => ({ both: `${noun}, then song`, notes: `${noun} only`, song: `Song from the ${noun.toLowerCase()}` });
 var median = (list) => {
   const s = list.slice().sort((a, b) => a - b);
   return s.length ? s[Math.floor(s.length / 2)] : null;
@@ -122764,7 +123287,7 @@ function trainedNote(control, values2, controls) {
   }
   return "";
 }
-function ControlRow({ control, values: values2, onChange, onReset, missing = false, controls = [] }) {
+function ControlRow({ control, values: values2, onChange, onReset, missing = false, controls = [], stageNames = stageWords() }) {
   const value = controlValue(control, values2);
   const id = `mus-in-${control.id}`;
   const fact = [trainedNote(control, values2, controls), control.hint || ""].filter(Boolean).join(" · ");
@@ -122783,7 +123306,7 @@ function ControlRow({ control, values: values2, onChange, onReset, missing = fal
         const hit2 = opts.find((o) => String(o) === e.target.value);
         onChange(control.id, hit2 === void 0 ? e.target.value : hit2);
       },
-      children: opts.map((o) => jsx155("option", { value: String(o), children: o === "" ? "Any" : control.id === "stages" && STAGE_WORDS[o] ? STAGE_WORDS[o] : String(o) }, String(o)))
+      children: opts.map((o) => jsx155("option", { value: String(o), children: o === "" ? "Any" : control.id === "stages" && stageNames[o] ? stageNames[o] : String(o) }, String(o)))
     });
   } else if (control.kind === "text") {
     field = jsx155("input", { id, className: "aud-in", type: "text", value, maxLength: control.max_chars, "aria-invalid": missing ? "true" : void 0, onChange: (e) => onChange(control.id, e.target.value) });
@@ -122816,6 +123339,7 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
   const [editAbc, setEditAbc] = useState(false);
   const [stagesOpen, setStagesOpen] = useState(false);
   const [shut, setShut] = useState({});
+  const [openGroups, setOpenGroups] = useState({});
   const [hideLanes, setHideLanes] = useState(() => /* @__PURE__ */ new Set());
   const audio = useRef(null);
   const sheetRef = useRef(null);
@@ -122860,8 +123384,11 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
   const scale = Math.max(1, ...mine.map((t2) => Number(t2.seconds) || Number(t2.expected_seconds) || 0));
   const controls = Array.isArray(target.controls) ? target.controls : [];
   const hasNotes = controls.some((c) => c.id === "notes" && c.kind === "text" && c.max_chars >= LONG_TEXT);
+  const words4 = stageWords((controls.find((c) => c.id === "notes") || {}).label || "Notes");
   const takeNotes = focused && focused.notes || (mine.filter((t2) => t2.notes).slice(-1)[0] || {}).notes || "";
   const notesText = Object.prototype.hasOwnProperty.call(values2, "notes") ? values2.notes : takeNotes;
+  const takeText = (id) => id === "notes" ? takeNotes : String(focused && focused[id] || (mine.filter((t2) => t2[id]).slice(-1)[0] || {})[id] || "");
+  const shownText = (id) => Object.prototype.hasOwnProperty.call(values2, id) ? String(values2[id] ?? "") : takeText(id);
   const stop2 = () => {
     if (audio.current) audio.current.pause();
     audio.current = null;
@@ -122925,9 +123452,10 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
     setNote("");
     try {
       const stage = controls.some((c) => c.id === "stages") ? String(controlValue(controls.find((c) => c.id === "stages"), values2)) : "";
-      const payload = hasNotes && stage === "song" && !Object.prototype.hasOwnProperty.call(values2, "notes") && notesText.trim() ? { ...values2, notes: notesText } : values2;
-      const out = await generateMusic(projectRef, target.id, payload, count3);
-      const first = out && Array.isArray(out.takes) && out.takes[0];
+      let payload = hasNotes && stage === "song" && !Object.prototype.hasOwnProperty.call(values2, "notes") && notesText.trim() ? { ...values2, notes: notesText } : values2;
+      for (const c of controls) if (c.take_text && c.id !== "notes" && stage === "song" && !Object.prototype.hasOwnProperty.call(payload, c.id) && takeText(c.id).trim()) payload = { ...payload, [c.id]: takeText(c.id) };
+      const out2 = await generateMusic(projectRef, target.id, payload, count3);
+      const first = out2 && Array.isArray(out2.takes) && out2.takes[0];
       if (first) setFocusId(first.take_id);
       await refresh2();
     } catch (error) {
@@ -122972,7 +123500,8 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
   const long = controls.filter((c) => c.kind === "text" && c.max_chars >= LONG_TEXT);
   const sound2 = controls.filter((c) => c.kind === "text" && c.max_chars < LONG_TEXT);
   const stagesCtl = controls.find((c) => c.id === "stages" && c.kind === "choice");
-  const music2 = controls.filter((c) => c.kind !== "text" && c !== stagesCtl);
+  const music2 = controls.filter((c) => c.kind !== "text" && c !== stagesCtl && !c.group);
+  const groups2 = [...new Set(controls.filter((c) => c.group).map((c) => c.group))];
   const parsed = plan;
   const notesFrom = (() => {
     const t2 = focused && focused.notes ? focused : mine.filter((x) => x.notes).slice(-1)[0];
@@ -123005,6 +123534,7 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
   };
   const longSection = (c) => {
     const isNotes = c.id === "notes" && hasNotes;
+    if (c.take_text && !isNotes) return takeTextSection(c);
     const text2 = isNotes ? notesText : String(controlValue(c, values2) || "");
     const isMissing = missing === c;
     const value = isNotes ? parsed ? [parsed.key, parsed.bpm ? `${parsed.bpm} BPM` : "", parsed.meter].filter(Boolean).join(" · ") : "" : c.id === "lyrics" ? `${text2.split("\n").filter((l) => l.trim()).length} lines` : `${words(text2)} words`;
@@ -123029,6 +123559,54 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
       }) })
     }, c.id);
   };
+  function takeTextSection(c) {
+    const text2 = shownText(c.id);
+    const edited2 = Object.prototype.hasOwnProperty.call(values2, c.id);
+    const lines = text2.split("\n").filter((l) => l.trim()).length;
+    return jsx155(FwSection, {
+      id: c.id,
+      title: c.label,
+      icon: "pencil",
+      open: !shut[c.id],
+      onToggle: () => setShut((o) => ({ ...o, [c.id]: !o[c.id] })),
+      testid: `mus-sec-${c.id}`,
+      value: edited2 ? "Edited" : lines ? `${lines} lines` : "",
+      action: edited2 ? jsx155(FwButton, { variant: "ghost", icon: "restore", "aria-label": `Use the take's ${c.label.toLowerCase()}`, title: `Use the take's ${c.label.toLowerCase()}`, onClick: () => resetValue(c.id) }) : null,
+      children: jsx155("div", { className: "mus-sec-b", "data-testid": `mus-ctl-${c.id}`, children: jsx155("textarea", {
+        className: "aud-ta mus-ta",
+        rows: Math.min(10, Math.max(4, text2.split("\n").length + 1)),
+        "aria-label": c.label,
+        value: text2,
+        maxLength: c.max_chars,
+        placeholder: "Written by the model",
+        spellCheck: false,
+        onChange: (e) => setValue(c.id, e.target.value)
+      }) })
+    }, c.id);
+  }
+  const slug = (name2) => String(name2).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const groupSection = (name2) => {
+    const list = controls.filter((c) => c.group === name2);
+    const changed2 = list.filter((c) => Object.prototype.hasOwnProperty.call(values2, c.id) && values2[c.id] !== c.default);
+    return jsx155(FwSection, {
+      id: `grp-${slug(name2)}`,
+      title: name2,
+      icon: "sliders",
+      open: Boolean(openGroups[name2]),
+      onToggle: () => setOpenGroups((o) => ({ ...o, [name2]: !o[name2] })),
+      testid: `mus-sec-${slug(name2)}`,
+      value: changed2.length ? "Edited" : "Default",
+      valueTestid: `mus-sec-${slug(name2)}-value`,
+      changed: changed2.length > 0,
+      resetLabel: `Reset ${name2}`,
+      onReset: () => setValues((current2) => {
+        const next2 = { ...current2 };
+        for (const c of list) delete next2[c.id];
+        return next2;
+      }),
+      children: jsx155("div", { className: "mus-sec-b", children: list.map((c) => jsx155(ControlRow, { control: c, values: values2, onChange: setValue, onReset: resetValue, controls }, c.id)) })
+    }, `grp-${name2}`);
+  };
   const headline = (list) => {
     const pick = ["length", "key", "bpm"].map((id) => list.find((c) => c.id === id)).filter(Boolean).map((c) => shownValue(c, controlValue(c, values2))).filter(Boolean).slice(0, 2);
     return pick.length ? pick.join(" · ") : list.slice(0, 1).map((c) => shownValue(c, controlValue(c, values2))).filter(Boolean).join("");
@@ -123049,10 +123627,10 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
     open: stagesOpen,
     onToggle: () => setStagesOpen((o) => !o),
     testid: "mus-sec-stages",
-    summary: STAGE_WORDS[controlValue(stagesCtl, values2)] || String(controlValue(stagesCtl, values2)),
-    children: jsx155("div", { className: "mus-sec-b", children: jsx155(ControlRow, { control: stagesCtl, values: values2, onChange: setValue, onReset: resetValue }) })
+    summary: words4[controlValue(stagesCtl, values2)] || String(controlValue(stagesCtl, values2)),
+    children: jsx155("div", { className: "mus-sec-b", children: jsx155(ControlRow, { control: stagesCtl, values: values2, onChange: setValue, onReset: resetValue, stageNames: words4 }) })
   }, "stages") : null;
-  const settings = jsxs133("div", { children: [modelRow, ...long.map(longSection), rowSection("sound", "Sound", sound2, "music"), stagesSection, rowSection("music", "Music", music2, "grid")] });
+  const settings = jsxs133("div", { children: [modelRow, ...long.map(longSection), rowSection("sound", "Sound", sound2, "music"), stagesSection, rowSection("music", "Music", music2, "grid"), ...groups2.map(groupSection)] });
   const kv = (k, v) => [jsx155("span", { children: k }, `k${k}`), jsx155("span", { children: v }, `v${k}`)];
   const takeTab = !focused ? jsx155("div", { className: "aud-empty" }) : jsx155(FwSection, {
     id: "take",
@@ -123065,6 +123643,9 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
       ...kv("Model", target.engine_label || target.label),
       ...kv("Seed", String(focused.seed ?? "")),
       ...kv("Length", focused.seconds ? clock4(focused.seconds) : "—"),
+      // A model that ends the song itself: the ceiling asked; the format the file holds.
+      ...focused.max_seconds ? kv("Max length", clock4(focused.max_seconds)) : [],
+      ...focused.sample_rate ? kv("Format", `${Number(focused.sample_rate) / 1e3} kHz · ${focused.channels === 2 ? "stereo" : focused.channels === 1 ? "mono" : `${focused.channels} channels`}`) : [],
       ...kv("Peak", focused.peak != null ? Number(focused.peak).toFixed(3) : "—"),
       ...kv("Clipped", focused.clipped_samples != null ? String(focused.clipped_samples) : "—"),
       ...kv("Loudness", focused.loudness && focused.loudness.integrated_lufs != null ? `${minus3(focused.loudness.integrated_lufs)} LUFS` : "—"),
@@ -123733,9 +124314,9 @@ function AudioCreate({ visible = true, project: given = null, lead = null }) {
     setNote("Copying the clips and reading their words…");
     try {
       const roots = [...new Set(chosen.map((p) => parentPath(p)).filter(Boolean))];
-      const out = await importVoices(ref, chosen, roots);
-      setNote(`${out.voices.length} voice${out.voices.length === 1 ? "" : "s"} added${out.errors.length ? ` · ${out.errors.length} skipped` : ""}`);
-      log(`Imported ${out.voices.length} voice${out.voices.length === 1 ? "" : "s"}`);
+      const out2 = await importVoices(ref, chosen, roots);
+      setNote(`${out2.voices.length} voice${out2.voices.length === 1 ? "" : "s"} added${out2.errors.length ? ` · ${out2.errors.length} skipped` : ""}`);
+      log(`Imported ${out2.voices.length} voice${out2.voices.length === 1 ? "" : "s"}`);
       await reload();
     } catch (error) {
       setNote(error.message);
@@ -123748,8 +124329,8 @@ function AudioCreate({ visible = true, project: given = null, lead = null }) {
     setBusy("words");
     setNote("Reading the clip’s words…");
     try {
-      const out = await transcribeVoice(ref, voice.id);
-      setNote(out.words ? "Words read from the clip." : out.message);
+      const out2 = await transcribeVoice(ref, voice.id);
+      setNote(out2.words ? "Words read from the clip." : out2.message);
       await reload();
     } catch (error) {
       setNote(error.message);
@@ -123764,8 +124345,8 @@ function AudioCreate({ visible = true, project: given = null, lead = null }) {
     setBusy("generate");
     setNote("");
     try {
-      const out = await generateLine(ref, line.id, target.id, count3, values2);
-      if (out.warnings && out.warnings.length) setNote(out.warnings.join(" "));
+      const out2 = await generateLine(ref, line.id, target.id, count3, values2);
+      if (out2.warnings && out2.warnings.length) setNote(out2.warnings.join(" "));
       log(`Generate × ${count3} · ${target.engine_label || target.label}`);
       await refreshTakes();
     } catch (error) {
@@ -123895,9 +124476,9 @@ function AudioCreate({ visible = true, project: given = null, lead = null }) {
     let made = 0, last2 = "";
     for (const path of chosen) {
       try {
-        const out = await importTake(ref, line.id, path, [parentPath(path)].filter(Boolean));
+        const out2 = await importTake(ref, line.id, path, [parentPath(path)].filter(Boolean));
         made += 1;
-        last2 = out.studio_job_id;
+        last2 = out2.studio_job_id;
       } catch (error) {
         setNote(error.message);
       }
@@ -123917,10 +124498,10 @@ function AudioCreate({ visible = true, project: given = null, lead = null }) {
     const maxPause = pauseMax === "" ? null : Number(pauseMax), endPause = pauseEnd === "" ? null : Number(pauseEnd);
     setBusy("recut");
     try {
-      const out = await recutTake(ref, take.studio_job_id, { maxPause, endPause });
-      const d = Math.round((out.seconds_before - out.seconds) * 100) / 100;
+      const out2 = await recutTake(ref, take.studio_job_id, { maxPause, endPause });
+      const d = Math.round((out2.seconds_before - out2.seconds) * 100) / 100;
       setNote(`New take · ${Math.abs(d).toFixed(2)} s ${d >= 0 ? "shorter" : "longer"}`);
-      setFocusTake(out.studio_job_id);
+      setFocusTake(out2.studio_job_id);
       await refreshTakes();
       await reloadHistory();
     } catch (error) {
@@ -123934,9 +124515,9 @@ function AudioCreate({ visible = true, project: given = null, lead = null }) {
     setBusy("takewords");
     setNote("Reading the take’s words…");
     try {
-      const out = await readTakeWords(ref, take.studio_job_id);
-      setNote(out.words ? `${out.words.length} words placed on the time` : out.message);
-      if (out.words) log(`Words of take ${takes.indexOf(take) + 1}`);
+      const out2 = await readTakeWords(ref, take.studio_job_id);
+      setNote(out2.words ? `${out2.words.length} words placed on the time` : out2.message);
+      if (out2.words) log(`Words of take ${takes.indexOf(take) + 1}`);
       await refreshTakes();
     } catch (error) {
       setNote(error.message);
@@ -124205,9 +124786,9 @@ function useAudioProbe(path, approvedRoots) {
       return void 0;
     }
     setProbe(null);
-    rest("/media/probe", { method: "POST", body: { path, ...requestContext(approvedRoots || []) }, timeoutMs: 3e4 }).then((out) => {
-      if (out && !out.error && (out.sample_rate || out.channels)) {
-        const p = { sample_rate: out.sample_rate, channels: out.channels };
+    rest("/media/probe", { method: "POST", body: { path, ...requestContext(approvedRoots || []) }, timeoutMs: 3e4 }).then((out2) => {
+      if (out2 && !out2.error && (out2.sample_rate || out2.channels)) {
+        const p = { sample_rate: out2.sample_rate, channels: out2.channels };
         PROBES.set(path, p);
         if (live2) setProbe(p);
       }
@@ -124250,7 +124831,7 @@ var STEM_LANE_H = 24;
 var STEM_GAP = 2;
 var audioStemsHeight = (stems) => stems > 0 ? (stems + 1) * STEM_LANE_H + stems * STEM_GAP : 0;
 var audioWaveHeight = (stems) => stems > 0 ? Math.max(80, AUDIO_WAVE_H - audioStemsHeight(stems)) : AUDIO_WAVE_H;
-var failure4 = (out) => out && out.error && (out.error.message || out.error) || out && out.detail || "Stems are unavailable.";
+var failure4 = (out2) => out2 && out2.error && (out2.error.message || out2.error) || out2 && out2.detail || "Stems are unavailable.";
 function stemPath(peaks) {
   if (!peaks || !peaks.length) return "";
   const n = peaks.length, top2 = [], bottom = [];
@@ -124279,11 +124860,11 @@ function AudioStems({ track, approvedRoots, project: given = null, visible = tru
   const read2 = async () => {
     if (!track) return;
     try {
-      const out = await rest("/audio/stems/read", { method: "POST", body: body2, timeoutMs: 3e4 });
-      if (out && out.ok) {
-        setInfo(out);
-        setResult(out.result || null);
-      } else setNote(failure4(out));
+      const out2 = await rest("/audio/stems/read", { method: "POST", body: body2, timeoutMs: 3e4 });
+      if (out2 && out2.ok) {
+        setInfo(out2);
+        setResult(out2.result || null);
+      } else setNote(failure4(out2));
     } catch {
       setNote("Stems are unavailable.");
     }
@@ -124300,23 +124881,23 @@ function AudioStems({ track, approvedRoots, project: given = null, visible = tru
     if (!job || job.status !== "running") return void 0;
     let live2 = true;
     const t2 = setInterval(async () => {
-      const out = await rest("/audio/stems/status", { method: "POST", body: { job_id: job.job_id }, timeoutMs: 15e3 }).catch(() => null);
-      if (!live2 || !out) return;
-      if (!out.ok) {
+      const out2 = await rest("/audio/stems/status", { method: "POST", body: { job_id: job.job_id }, timeoutMs: 15e3 }).catch(() => null);
+      if (!live2 || !out2) return;
+      if (!out2.ok) {
         setJob2(null);
         job.settle && job.settle();
         return;
       }
-      setJob2((j) => ({ ...j, ...out }));
-      if (out.status === "done") {
-        setResult(out.result);
+      setJob2((j) => ({ ...j, ...out2 }));
+      if (out2.status === "done") {
+        setResult(out2.result);
         job.settle && job.settle();
       }
-      if (out.status === "error") {
-        setNote(failure4(out));
+      if (out2.status === "error") {
+        setNote(failure4(out2));
         job.settle && job.settle();
       }
-      if (out.status === "stopped") {
+      if (out2.status === "stopped") {
         setNote("Stopped; nothing was kept.");
         job.settle && job.settle();
       }
@@ -124330,28 +124911,28 @@ function AudioStems({ track, approvedRoots, project: given = null, visible = tru
     if (!track) return { ok: false, reason_code: "stems_no_file", message: "No sound file open" };
     if (want !== split) setSplit(want);
     setNote("");
-    const out = await rest("/audio/stems/start", { method: "POST", body: { ...body2, split: want }, timeoutMs: 6e4 }).catch(() => null);
-    if (!out || !out.ok) {
-      const message = failure4(out);
+    const out2 = await rest("/audio/stems/start", { method: "POST", body: { ...body2, split: want }, timeoutMs: 6e4 }).catch(() => null);
+    if (!out2 || !out2.ok) {
+      const message = failure4(out2);
       setNote(message);
-      return { ok: false, reason_code: out && out.error && out.error.code || "stems_unavailable", message };
+      return { ok: false, reason_code: out2 && out2.error && out2.error.code || "stems_unavailable", message };
     }
-    if (out.status === "done") {
-      setResult(out.result);
+    if (out2.status === "done") {
+      setResult(out2.result);
       return { ok: true, status: "done", job_id: null };
     }
-    let settle = null;
+    let settle2 = null;
     frameJob("music", "Stems", () => new Promise((resolve) => {
-      settle = resolve;
+      settle2 = resolve;
     })).catch(() => {
     });
-    setJob2({ ...out, settle: () => settle && settle() });
-    return { ok: true, status: out.status, job_id: out.job_id };
+    setJob2({ ...out2, settle: () => settle2 && settle2() });
+    return { ok: true, status: out2.status, job_id: out2.job_id };
   };
   const stop2 = async () => {
     if (!job) return { ok: false, reason_code: "stems_not_running", message: "No separation is running." };
-    const out = await rest("/audio/stems/stop", { method: "POST", body: { job_id: job.job_id }, timeoutMs: 15e3 }).catch(() => null);
-    return out && out.ok ? { ok: true, status: out.status, job_id: job.job_id } : { ok: false, reason_code: "stems_stop_failed", message: "Could not stop." };
+    const out2 = await rest("/audio/stems/stop", { method: "POST", body: { job_id: job.job_id }, timeoutMs: 15e3 }).catch(() => null);
+    return out2 && out2.ok ? { ok: true, status: out2.status, job_id: job.job_id } : { ok: false, reason_code: "stems_stop_failed", message: "Could not stop." };
   };
   const stems = result && result.stems || [];
   const isAudible = (id) => !mute.includes(id) && (!solo.length || solo.includes(id));
@@ -124378,13 +124959,13 @@ function AudioStems({ track, approvedRoots, project: given = null, visible = tru
       setNote("Every stem is muted.");
       return { ok: false, reason_code: "stems_all_muted", message: "Every stem is muted." };
     }
-    const out = await rest("/audio/stems/sound", { method: "POST", body: { ...body2, audible }, timeoutMs: 12e4 }).catch(() => null);
-    if (!out || !out.ok) {
-      setNote(failure4(out));
-      return { ok: false, reason_code: "stems_sound_failed", message: failure4(out) };
+    const out2 = await rest("/audio/stems/sound", { method: "POST", body: { ...body2, audible }, timeoutMs: 12e4 }).catch(() => null);
+    if (!out2 || !out2.ok) {
+      setNote(failure4(out2));
+      return { ok: false, reason_code: "stems_sound_failed", message: failure4(out2) };
     }
-    const bytes = Uint8Array.from(atob(out.data_b64), (c) => c.charCodeAt(0));
-    const el = new Audio(URL.createObjectURL(new Blob([bytes], { type: out.mime })));
+    const bytes = Uint8Array.from(atob(out2.data_b64), (c) => c.charCodeAt(0));
+    const el = new Audio(URL.createObjectURL(new Blob([bytes], { type: out2.mime })));
     audio.current = el;
     el.addEventListener("ended", stopSound2);
     await el.play().catch(() => {
@@ -124396,13 +124977,13 @@ function AudioStems({ track, approvedRoots, project: given = null, visible = tru
       setNote("No project open");
       return { ok: false, reason_code: "stems_no_project", message: "No project open" };
     }
-    const out = await rest("/audio/stems/to-media", { method: "POST", body: { ...body2, project_ref: { project_id: project.project_id } }, timeoutMs: 12e4 }).catch(() => null);
-    if (!out || !out.ok) {
-      setNote(failure4(out));
-      return { ok: false, reason_code: "stems_to_media_failed", message: failure4(out) };
+    const out2 = await rest("/audio/stems/to-media", { method: "POST", body: { ...body2, project_ref: { project_id: project.project_id } }, timeoutMs: 12e4 }).catch(() => null);
+    if (!out2 || !out2.ok) {
+      setNote(failure4(out2));
+      return { ok: false, reason_code: "stems_to_media_failed", message: failure4(out2) };
     }
-    setNote(`${out.added.length} stems added to Media (Stems/${out.folder}).`);
-    return { ok: true, added: out.added.map((a) => a.item_id) };
+    setNote(`${out2.added.length} stems added to Media (Stems/${out2.folder}).`);
+    return { ok: true, added: out2.added.map((a) => a.item_id) };
   };
   const setStem = (id, kind, on) => {
     if (!stems.some((s) => s.id === id)) return { ok: false, reason_code: "stems_unknown", message: "No such stem." };
@@ -124513,7 +125094,7 @@ var press = (run) => ({ role: "button", tabIndex: 0, onClick: run, onKeyDown: (e
   }
 } });
 var tip = (label2, el) => label2 ? jsx160(Tip8, { label: label2, children: el }) : el;
-var failure5 = (out) => out && out.error && (out.error.message || out.error) || out && out.message || "The engine did not answer.";
+var failure5 = (out2) => out2 && out2.error && (out2.error.message || out2.error) || out2 && out2.message || "The engine did not answer.";
 var $rack = atom39({});
 var rackOf = (chain) => $rack.get()[chain] || { edits: {}, bypass: {}, pins: {} };
 var setRack = (chain, fn) => $rack.set({ ...$rack.get(), [chain]: fn(rackOf(chain)) });
@@ -124547,9 +125128,9 @@ function useRackKnobs(ctx, stages) {
     let live2 = true;
     setKnobs({});
     for (const st of stages) {
-      void readKnobs({ chain: ctx.chain, stage: st.index }).then((out) => {
+      void readKnobs({ chain: ctx.chain, stage: st.index }).then((out2) => {
         if (!live2) return;
-        let list = out && out.ok !== false ? out.knobs.filter((k) => !k.locked) : [];
+        let list = out2 && out2.ok !== false ? out2.knobs.filter((k) => !k.locked) : [];
         if (!list.some((k) => k.param === "stage_mix")) list = [{ param: "stage_mix", label: "Mix", position: Number.isFinite(st.stage_mix) ? st.stage_mix : 1, range: [0, 1], scale: "linear" }, ...list];
         setKnobs((cur) => ({ ...cur, [st.index]: list }));
       });
@@ -124577,7 +125158,7 @@ function RackKnob({ ctx, lanes, stage, knob, value, moved, onMove, main = false 
         "aria-label": `${lane ? "Edit" : "Add"} the ${label2} lane`,
         "aria-pressed": Boolean(lane),
         ...press(() => openLane(ctx, lanes, stage, knob, value)),
-        children: "〰"
+        children: "〰︎"
       })
     )
   ] });
@@ -124660,20 +125241,20 @@ function AutomationRack({ ctx, stages }) {
       replace: !example || (ctx.names || []).includes(target),
       stages: stages.map((st) => {
         const e = { ...rack.edits[st.index] || {} };
-        const out2 = { keep: st.index };
+        const out3 = { keep: st.index };
         if (Object.prototype.hasOwnProperty.call(e, "stage_mix")) {
-          out2.stage_mix = e.stage_mix;
+          out3.stage_mix = e.stage_mix;
           delete e.stage_mix;
         }
-        if (Object.keys(e).length) out2.knobs = e;
-        if (Object.prototype.hasOwnProperty.call(rack.bypass, st.index)) out2.bypass = rack.bypass[st.index];
-        return out2;
+        if (Object.keys(e).length) out3.knobs = e;
+        if (Object.prototype.hasOwnProperty.call(rack.bypass, st.index)) out3.bypass = rack.bypass[st.index];
+        return out3;
       })
     };
-    const out = await rest("/audio/effects/chain/save", { method: "POST", body: body2, timeoutMs: 6e4 }).catch(() => null);
+    const out2 = await rest("/audio/effects/chain/save", { method: "POST", body: body2, timeoutMs: 6e4 }).catch(() => null);
     setBusy(false);
-    if (!out || !out.ok) {
-      setNote(failure5(out));
+    if (!out2 || !out2.ok) {
+      setNote(failure5(out2));
       return;
     }
     forgetKnobs(ctx.chain);
@@ -124681,7 +125262,7 @@ function AutomationRack({ ctx, stages }) {
     if (target !== ctx.chain && !lanesOf(laneKey(ctx.project, ctx.track, target)).length && lanes.length) setLanes(laneKey(ctx.project, ctx.track, target), lanes);
     setRack(ctx.chain, (r) => ({ ...r, edits: {}, bypass: {} }));
     if (target !== ctx.chain) setRack(target, () => ({ edits: {}, bypass: {}, pins: rack.pins }));
-    if (ctx.saved) ctx.saved(out.saved || target);
+    if (ctx.saved) ctx.saved(out2.saved || target);
   };
   return jsxs138("div", { className: "mpro-trk fxa-row is-rack", "data-testid": "fxr-row", children: [
     jsxs138("div", { className: "mpro-hd fxr-hd", children: [
@@ -124754,8 +125335,8 @@ var tip2 = (label2, el) => label2 ? jsx161(Tip9, { label: label2, children: el }
 function useAutomationHeight() {
   const ctx = useValue41($automation), ui = useValue41($automationUi);
   const lanes = useLanes(ctx && ui.shown ? ctx.key : null);
-  const sub = Boolean(lanes.find((l) => laneId(l) === ui.armed) || ui.sel && lanes.some((l) => laneId(l) === ui.sel.lane));
-  return ctx && ui.shown ? HEAD_ROW_H + (ui.rack ? RACK_H : 0) + (sub ? SUB_ROW_H2 : 0) + lanes.length * LANE_ROW_H : 0;
+  const sub2 = Boolean(lanes.find((l) => laneId(l) === ui.armed) || ui.sel && lanes.some((l) => laneId(l) === ui.sel.lane));
+  return ctx && ui.shown ? HEAD_ROW_H + (ui.rack ? RACK_H : 0) + (sub2 ? SUB_ROW_H2 : 0) + lanes.length * LANE_ROW_H : 0;
 }
 function useChain(ctx) {
   const [stages, setStages] = useState(null);
@@ -124765,8 +125346,8 @@ function useChain(ctx) {
       return void 0;
     }
     let live2 = true;
-    void rest("/audio/effects/chain", { method: "POST", body: { name: ctx.chain }, timeoutMs: 3e4 }).catch(() => null).then((out) => {
-      if (live2) setStages(out && out.ok ? out.chain : { stages: [] });
+    void rest("/audio/effects/chain", { method: "POST", body: { name: ctx.chain }, timeoutMs: 3e4 }).catch(() => null).then((out2) => {
+      if (live2) setStages(out2 && out2.ok ? out2.chain : { stages: [] });
     });
     return () => {
       live2 = false;
@@ -124788,8 +125369,8 @@ function AddLane({ ctx, lanes, stages }) {
     let live2 = true;
     setKnobs(null);
     setParam("");
-    void readKnobs({ chain: ctx.chain, stage: Number(pick) }).then((out) => {
-      if (live2) setKnobs(out && out.ok !== false ? out.knobs.filter((k) => !k.locked) : []);
+    void readKnobs({ chain: ctx.chain, stage: Number(pick) }).then((out2) => {
+      if (live2) setKnobs(out2 && out2.ok !== false ? out2.knobs.filter((k) => !k.locked) : []);
     });
     return () => {
       live2 = false;
@@ -124798,7 +125379,7 @@ function AddLane({ ctx, lanes, stages }) {
   const taken = new Set(lanes.filter((l) => String(l.stage) === pick).map((l) => l.param));
   const choices = (knobs || []).filter((k) => !taken.has(k.param));
   const chosen = choices.find((k) => k.param === param) || mainKnob(usable.find((s) => String(s.index) === pick), choices) || choices[0] || null;
-  const add = () => {
+  const add2 = () => {
     const st = usable.find((s) => String(s.index) === pick);
     if (!chosen || !st) return;
     editLanes(ctx.key, [...lanes, laneFor(st, chosen)], `Add ${chosen.label}`);
@@ -124825,7 +125406,7 @@ function AddLane({ ctx, lanes, stages }) {
       children: choices.map((k) => jsx161("option", { value: k.param, children: k.label }, k.param))
     }, "k"),
     tip2(why || "Add a lane for this knob", jsx161("button", { type: "button", className: "fw-btn fw-btn-secondary fxa-btn fxa-cta", "data-testid": "fxa-add", "aria-disabled": why ? "true" : void 0, onClick: () => {
-      if (!why) add();
+      if (!why) add2();
     }, children: "+ Lane" }))
   ] });
 }
@@ -124956,11 +125537,11 @@ function AutomationLanes({ viewStart = 0, viewEnd = 0 }) {
         jsx161(AddLane, { ctx, lanes, stages }, "add"),
         seg("fxa-tool", ui.tool, [
           { id: "point", label: "Points", title: "Click adds a point, drag moves it · Ctrl+drag chooses a stretch" },
-          { id: "select", label: "Select", title: "Drag a box: the stretch to copy, repeat, remove or fill" },
+          { id: "select", label: "Select", title: "Range selection for copy, repeat, remove or fill (drag a rectangle)" },
           { id: "draw", label: "Draw", title: "Paint the curve" }
         ], (id) => setAutomationUi({ tool: id })),
         seg("fxa-snap", snap, choices.map((c) => ({ ...c, title: c.id === "off" ? "No snap" : `Snap to ${c.label}` })), (id) => setAutomationUi({ snap: id })),
-        jsx161("span", { className: "fxa-hint", children: lanes.length ? "Click a lane name to edit it on the waveform · drag a round middle handle to bend · right-click a point removes it, the curve changes its shape · Shift: no snap" : `Knobs of ${ctx.chain} that move over the song` }, "h")
+        jsx161("span", { className: "fxa-hint", children: lanes.length ? "Clicking a lane name opens it on the waveform · Dragging the round center handle bends the curve · Right-click removes a point or changes the curve shape · Shift disables snapping" : `Knobs of ${ctx.chain} that move over the song` }, "h")
       ] }, "bar")
     ] }, "head"),
     ui.rack ? jsx161(AutomationRack, { ctx: { ...ctx, example: Boolean(info && info.example) }, stages }, "rack") : null,
@@ -124976,9 +125557,9 @@ function AutomationLanes({ viewStart = 0, viewEnd = 0 }) {
           small("fxa-repeat", "Repeat after itself (Ctrl+B)", tools.repeat),
           small("fxa-remove", "Remove the points (Delete)", tools.remove),
           jsx161("span", { className: "fxa-fill-l", children: "Fill" }, "fl"),
-          seg("fxa-fill", "", [{ id: "sine", label: "∿ Sine", title: "Smooth swings inside the box" }, { id: "saw", label: "⩘ Saw", title: "Ramps up, then drops" }, { id: "square", label: "⊓ Square", title: "High, then low" }], (id) => tools.fill(id)),
+          seg("fxa-fill", "", [{ id: "sine", label: "∿ Sine", title: "Smooth swings inside the box" }, { id: "saw", label: "⩘ Saw", title: "Gradual rise, sharp drop" }, { id: "square", label: "⊓ Square", title: "Alternates between high and low" }], (id) => tools.fill(id)),
           seg("fxa-every", every, everyChoices.map((c) => ({ ...c, title: `One cycle every ${c.label}` })), (id) => setAutomationUi({ every: id }))
-        ] }, "sel") : ui.clip && armedLane ? small("fxa-paste", "Paste at the playhead (Ctrl+V)", tools.paste) : jsx161("span", { className: "fxa-hint", children: "Select tool or Ctrl+drag: choose a stretch to copy, repeat or fill" }, "h")
+        ] }, "sel") : ui.clip && armedLane ? small("fxa-paste", "Paste at the playhead (Ctrl+V)", tools.paste) : jsx161("span", { className: "fxa-hint", children: "With Select or Ctrl+drag, you can mark a range to copy, repeat or fill." }, "h")
       ] }, "bar")
     ] }, "sub") : null,
     ...lanes.map((lane, i2) => {
@@ -125131,11 +125712,11 @@ function AudioUseInCut({ song, why = "", onUse, dragType, note = "", effects = n
   const sources = effects ? [...SOURCES, { id: "fx", label: `Effects · ${effects.chain}`, whole: false, fx: true }] : SOURCES;
   const pick = sources.find((s) => s.id === source) || SOURCES[0];
   const hasRange = Boolean(song && song.range && !(song.range.start <= 1e-6 && song.range.end >= song.seconds - 1e-6));
-  const whole2 = pick.whole || !hasRange;
-  const fxRange = !whole2 && song ? { start: song.range.start, end: Math.min(song.range.end, effects ? effects.seconds : song.range.end) } : null;
-  const payload = !song ? null : pick.fx ? { file: true, effects: true, path: null, seconds: effects.seconds, name: `${song.name || "song"} · ${effects.chain}`.slice(0, 80), range: fxRange && fxRange.end > fxRange.start ? fxRange : null, replaces: effects.track } : { ...song, range: whole2 ? null : song.range };
+  const whole3 = pick.whole || !hasRange;
+  const fxRange = !whole3 && song ? { start: song.range.start, end: Math.min(song.range.end, effects ? effects.seconds : song.range.end) } : null;
+  const payload = !song ? null : pick.fx ? { file: true, effects: true, path: null, seconds: effects.seconds, name: `${song.name || "song"} · ${effects.chain}`.slice(0, 80), range: fxRange && fxRange.end > fxRange.start ? fxRange : null } : { ...song, range: whole3 ? null : song.range };
   const off = !payload;
-  const what = !payload ? "" : `${whole2 ? "the whole song" : `${clock6(song.range.start)}–${clock6(song.range.end)} of the song`}${pick.fx ? ` with ${effects.chain}` : ""}`;
+  const what = !payload ? "" : `${whole3 ? "the whole song" : `${clock6(song.range.start)}–${clock6(song.range.end)} of the song`}${pick.fx ? ` with ${effects.chain}` : ""}`;
   return jsxs140("div", { className: "aud-use", "data-testid": "aud-use", children: [
     jsx162("select", {
       className: "fw-select aud-use-src",
@@ -125183,8 +125764,8 @@ function rangeOps2(timeline, entry2, range) {
   const fps = rate ? rate.num / rate.den : 0;
   const frames = fps > 0 ? Math.floor(Number(entry2.samples) * rate.num / (Number(entry2.sample_rate) * rate.den)) : 0;
   if (!(frames > 0)) return null;
-  const sourceIn = Math.min(frames - 1, Math.max(0, Math.round(range.start * fps)));
-  const duration = Math.max(1, Math.min(frames, Math.floor(range.end * fps)) - sourceIn);
+  const sourceIn = range ? Math.min(frames - 1, Math.max(0, Math.round(range.start * fps))) : 0;
+  const duration = range ? Math.max(1, Math.min(frames, Math.floor(range.end * fps)) - sourceIn) : frames;
   return [{ op: "place_audio", at_frame: 0, role: "music", clip: {
     source: { kind: "media", ref: entry2.ref },
     source_rate: { num: rate.num, den: rate.den },
@@ -125194,15 +125775,8 @@ function rangeOps2(timeline, entry2, range) {
     duration_frames: duration
   } }];
 }
-function songClipsOf(timeline, path, ref = null) {
-  const name2 = String(path || "").split(/[\\/]/).pop();
-  const stem = name2.replace(/\.[^.]+$/, "");
-  const ids = [];
-  for (const t2 of timeline && timeline.tracks || []) {
-    if (t2.kind !== "audio" || t2.role !== "music" || t2.locked) continue;
-    for (const i2 of t2.items || []) if (i2.type === "clip" && i2.source && (ref ? i2.source.ref === ref : i2.label === name2 || i2.label === stem)) ids.push(i2.id);
-  }
-  return { ids };
+function musicClips(timeline) {
+  return (timeline && timeline.tracks || []).filter((t2) => t2.kind === "audio" && t2.role === "music" && !t2.locked).flatMap((t2) => t2.items || []).filter((i2) => i2.type === "clip" && i2.source);
 }
 async function useSongFileInCut(project, payload) {
   const projectRef = project && project.project_id ? { project_id: project.project_id } : null;
@@ -125211,27 +125785,30 @@ async function useSongFileInCut(project, payload) {
   const revision = read2 && Number.isInteger(read2.revision) ? read2.revision : 0;
   const st = read2 && read2.state;
   const timeline = st && Array.isArray(st.timelines) ? st.timelines.find((t2) => t2.id === st.active) || st.timelines[0] : null;
-  const known = songClipsOf(timeline, payload.path);
-  const dry = payload.replaces ? songClipsOf(timeline, payload.replaces).ids : [];
-  if (payload.range || known.ids.length || dry.length) {
+  const clips = musicClips(timeline);
+  const name2 = String(payload.path).split(/[\\/]/).pop();
+  const stem = name2.replace(/\.[^.]+$/, "");
+  if (payload.effects || payload.range || clips.some((i2) => i2.label === name2 || i2.label === stem)) {
     const reg = await rest("/projects/timeline/audio/add", { method: "POST", body: { project_ref: projectRef, paths: [payload.path] }, timeoutMs: 3e5 });
     const entry2 = reg && !reg.error && Array.isArray(reg.audio) ? reg.audio[0] : null;
     if (!entry2) return { ok: false, reason: reg && reg.error && reg.error.code || reg && reg.errors && reg.errors[0] && reg.errors[0].code || "not_placed" };
-    const range = payload.range || { start: 0, end: payload.seconds };
-    const placed = rangeOps2(timeline, entry2, range);
+    if (payload.effects && (!entry2.ref || entry2.ref !== payload.wetRef)) return { ok: false, reason: "effects_result_not_confirmed" };
+    const range = payload.range || (payload.effects ? null : { start: 0, end: payload.seconds });
+    const firstWhole = payload.effects && !payload.range && read2 && read2.exists === false && read2.revision === 0 && read2.state === null;
+    const placed = firstWhole ? [{ op: "place_audio", at_frame: 0, role: "music", clip: { source: { kind: "media", ref: entry2.ref } } }] : rangeOps2(timeline, entry2, range);
     if (!placed) return { ok: false, reason: "not_placed" };
-    const same3 = [.../* @__PURE__ */ new Set([...songClipsOf(timeline, payload.path, entry2.ref).ids, ...dry])];
+    const same3 = clips.filter((i2) => i2.source.kind === "media" && i2.source.ref && (i2.source.ref === entry2.ref || payload.effects && i2.source.ref === payload.dryRef)).map((i2) => i2.id);
     const ops = [...same3.length ? [{ op: "delete", clips: same3 }] : [], ...placed];
     const what = payload.range ? `${clock6(range.start)}–${clock6(range.end)} of ${payload.name || "the song"}` : payload.name || "the song";
-    const out2 = await rest("/projects/timeline/apply", { method: "POST", body: { project_ref: projectRef, expected_revision: revision, ops, label: `${same3.length ? "Replace" : "Add"} ${what}`.slice(0, 120), by: "artist" }, timeoutMs: 3e4 });
-    if (!out2 || out2.error || !Number.isInteger(out2.revision)) return { ok: false, reason: out2 && out2.error && out2.error.code || "not_placed" };
+    const out3 = await rest("/projects/timeline/apply", { method: "POST", body: { project_ref: projectRef, expected_revision: revision, ops, label: `${same3.length ? "Replace" : "Add"} ${what}`.slice(0, 120), by: "artist" }, timeoutMs: 3e4 });
+    if (!out3 || out3.error || !Number.isInteger(out3.revision)) return { ok: false, reason: out3 && out3.error && out3.error.code || "not_placed" };
     requestPage("timeline");
-    return { ok: true, placed: { revision: out2.revision, created: out2.created || [] } };
+    return { ok: true, placed: { revision: out3.revision, created: out3.created || [] } };
   }
-  const out = await rest("/projects/timeline/audio/add", { method: "POST", body: { project_ref: projectRef, paths: [payload.path], place: { expected_revision: revision, at_frame: 0, by: "artist", role: "music" } }, timeoutMs: 3e5 });
-  if (!out || out.error || !out.placed) return { ok: false, reason: out && out.error && out.error.code || out && out.errors && out.errors[0] && out.errors[0].code || "not_placed" };
+  const out2 = await rest("/projects/timeline/audio/add", { method: "POST", body: { project_ref: projectRef, paths: [payload.path], place: { expected_revision: revision, at_frame: 0, by: "artist", role: "music" } }, timeoutMs: 3e5 });
+  if (!out2 || out2.error || !out2.placed) return { ok: false, reason: out2 && out2.error && out2.error.code || out2 && out2.errors && out2.errors[0] && out2.errors[0].code || "not_placed" };
   requestPage("timeline");
-  return { ok: true, placed: out.placed };
+  return { ok: true, placed: out2.placed };
 }
 function useInCutRefusal(result) {
   const code2 = result && result.reason || "not_placed";
@@ -125337,9 +125914,9 @@ function FilmSuiteMusicView({ wb, suite }) {
     const key = `${rangeProject}|${rangeSha}`;
     if (!rangeProject || !/^[0-9a-f]{64}$/.test(rangeSha || "") || rangeSave.current.restored === key) return void 0;
     let live2 = true;
-    void rest("/music/range/read", { method: "POST", body: { project_ref: { project_id: rangeProject }, track_sha256: rangeSha }, timeoutMs: 15e3 }).catch(() => null).then((out) => {
+    void rest("/music/range/read", { method: "POST", body: { project_ref: { project_id: rangeProject }, track_sha256: rangeSha }, timeoutMs: 15e3 }).catch(() => null).then((out2) => {
       if (!live2) return;
-      const r = out && out.ok === true && out.range && Number(out.range.end) > Number(out.range.start) ? { start: Number(out.range.start), end: Number(out.range.end) } : null;
+      const r = out2 && out2.ok === true && out2.range && Number(out2.range.end) > Number(out2.range.start) ? { start: Number(out2.range.start), end: Number(out2.range.end) } : null;
       if (r) {
         setArtistRange(r);
         handleMusicSelection(r, { restore: true });
@@ -125370,7 +125947,7 @@ function FilmSuiteMusicView({ wb, suite }) {
       setUseNote(`Not placed · ${added && added.message || "The Effects result could not be added to Media"}`);
       return;
     }
-    const r = await useSongFileInCut(fxForSong.project || activeProject, { ...payload, path: added.path });
+    const r = await useSongFileInCut(fxForSong.project || activeProject, { ...payload, path: added.path, dryRef: added.dryRef, wetRef: added.added });
     if (!r || !r.ok) setUseNote(useInCutRefusal(r));
   };
   const useFoot = musicTrack ? jsx163(AudioUseInCut, { song: suite.onUseSongInCut ? songPick.song || songFile : null, why: suite.onUseSongInCut ? songPick.why : "Not in a project", note: useNote, effects: suite.onUseSongInCut ? fxForSong : null, onUse: (payload) => payload && payload.effects ? void useEffects(payload) : payload && payload.file ? void useFile(payload) : suite.onUseSongInCut(payload), dragType: SONG_DRAG }, "use") : null;
@@ -126506,24 +127083,24 @@ function kfSnap(wanted, maxFrame, free) {
   return Math.abs(wanted - second) <= SNAP_FRAMES && second <= maxFrame ? second : frame;
 }
 function kfPackUnder(list, cap3) {
-  const out = [...list];
+  const out2 = [...list];
   let ceiling = cap3;
-  for (let index = out.length - 1; index >= 0; index -= 1) {
-    if (out[index].frame > ceiling) out[index] = { ...out[index], frame: Math.max(0, ceiling) };
-    ceiling = out[index].frame - 1;
+  for (let index = out2.length - 1; index >= 0; index -= 1) {
+    if (out2[index].frame > ceiling) out2[index] = { ...out2[index], frame: Math.max(0, ceiling) };
+    ceiling = out2[index].frame - 1;
   }
-  return out;
+  return out2;
 }
 function kfScaled(list, factor, cap3) {
-  const out = [];
+  const out2 = [];
   let last2 = -1;
   for (const row2 of [...list].sort(byFrame)) {
     let frame = Math.max(0, Math.round((Number(row2.frame) || 0) * factor));
     if (frame <= last2) frame = last2 + 1;
     last2 = frame;
-    out.push({ ...row2, frame });
+    out2.push({ ...row2, frame });
   }
-  return kfPackUnder(out, cap3);
+  return kfPackUnder(out2, cap3);
 }
 function kfPlace(x, w, lo, hi) {
   const want = x - w / 2;
@@ -126641,7 +127218,7 @@ var thumbs = /* @__PURE__ */ new Map();
 function guideThumb(guide, frame, roots) {
   const key = `${guide.sha256}:${frame}`;
   if (!thumbs.has(key)) {
-    thumbs.set(key, rest("/media/frame", { method: "POST", body: { path: guide.path, frame, fps: Number(guide.fps) || FPS, width: THUMB_W, ...requestContext(roots) }, timeoutMs: 3e4 }).then((out) => out && typeof out.data_url === "string" ? out.data_url : "").catch(() => ""));
+    thumbs.set(key, rest("/media/frame", { method: "POST", body: { path: guide.path, frame, fps: Number(guide.fps) || FPS, width: THUMB_W, ...requestContext(roots) }, timeoutMs: 3e4 }).then((out2) => out2 && typeof out2.data_url === "string" ? out2.data_url : "").catch(() => ""));
   }
   return thumbs.get(key);
 }
@@ -126847,7 +127424,7 @@ function KeyframeEditor({
   }, [ownerScope]);
   const boxRef = useRef(null);
   const drag = useRef(null);
-  const full = rows.length >= limit;
+  const full2 = rows.length >= limit;
   const selected = rows.find((row2) => row2.id === selectedId) || rows[0] || null;
   const selIndex = selected ? rows.indexOf(selected) : -1;
   useLayoutEffect(() => {
@@ -126892,7 +127469,7 @@ function KeyframeEditor({
     while (taken.has(next) && next > 0) next -= 1;
     return next;
   };
-  const add = () => {
+  const add2 = () => {
     const row2 = newKeyframe(nextFreeFrame(rows));
     commit([...value, row2]);
     setSelectedId(row2.id);
@@ -127259,8 +127836,8 @@ function KeyframeEditor({
     { id: "pick", label: "Choose picture…", keys: "Enter", run: () => void browseInto(menu.id) },
     { id: "remove", label: "Remove keyframe", keys: "Del", why: rows.length <= 1 ? "The last keyframe stays" : "", run: () => remove2(menu.id) }
   ] : chain ? [{ id: "add", label: "Add mark here", run: () => void chain.ops.add(menu.frame) }] : [
-    { id: "add", label: `Add keyframe at frame ${menu.frame}`, why: full ? `${limit} keyframes at most` : "", run: () => void browseAt(menu.frame) },
-    { id: "images", label: "Add images…", why: full ? `${limit} keyframes at most` : "", run: () => void browseMany() }
+    { id: "add", label: `Add keyframe at frame ${menu.frame}`, why: full2 ? `${limit} keyframes at most` : "", run: () => void browseAt(menu.frame) },
+    { id: "images", label: "Add images…", why: full2 ? `${limit} keyframes at most` : "", run: () => void browseMany() }
   ];
   const menuEl = menu ? [
     jsx167("div", { className: "fw-menu-scrim fsh-kf-scrim", onPointerDown: () => setMenu(null), onContextMenu: (event) => {
@@ -127302,7 +127879,7 @@ function KeyframeEditor({
   const layout2 = kfLayout(rows.map((row2) => xOf2(row2.frame)), geo.cardW, inset, inset + laneW);
   const layoutOf2 = new Map(rows.map((row2, i2) => [row2.id, layout2[i2]]));
   const placeOfRow = (row2) => layoutOf2.get(row2.id) || { ...kfPlace(xOf2(row2.frame), geo.cardW, inset, inset + laneW), width: geo.cardW };
-  const slot = full || chain && chain.placement === "first_last" ? null : kfSlotPlace(rows.map((row2) => {
+  const slot = full2 || chain && chain.placement === "first_last" ? null : kfSlotPlace(rows.map((row2) => {
     const p = placeOfRow(row2);
     return { l: p.left, r: p.left + p.width };
   }), inset, inset + laneW, geo.picW);
@@ -127457,8 +128034,8 @@ ${role ? `${role} (${roleWords[role]}) · ` : ""}${placeOf2(frame)} · drag to m
         jsxs145("span", { className: "fsh-kf-acts", children: [
           chain ? null : depth2 ? jsx167(FwButton, { variant: "ghost", icon: "restore", title: "Undo (Ctrl+Z)", onClick: undo2, children: "Undo" }, "u") : null,
           rows.length > 1 && !chain ? jsx167(FwButton, { variant: "ghost", icon: "sliders", title: "Space the keyframes evenly over the take", onClick: distribute, children: "Space evenly" }, "s") : null,
-          chain ? null : jsx167(FwButton, { variant: "ghost", icon: "image", "data-testid": "fsh-kf-add-images", "aria-label": "Add images", disabled: full, title: "Add images as keyframes", onClick: () => void browseMany() }, "i"),
-          chain ? null : jsx167(FwButton, { variant: "ghost", icon: "plus", "data-testid": "fsh-kf-add", "aria-label": "Add keyframe", disabled: full, title: "Add keyframe one second after the last", onClick: add }, "k")
+          chain ? null : jsx167(FwButton, { variant: "ghost", icon: "image", "data-testid": "fsh-kf-add-images", "aria-label": "Add images", disabled: full2, title: "Add images as keyframes", onClick: () => void browseMany() }, "i"),
+          chain ? null : jsx167(FwButton, { variant: "ghost", icon: "plus", "data-testid": "fsh-kf-add", "aria-label": "Add keyframe", disabled: full2, title: "Add keyframe one second after the last", onClick: add2 }, "k")
         ] }, "a")
       ] }, "bar"),
       reconcile ? jsxs145("div", { className: "fsh-kf-warn", role: "status", children: [
@@ -129579,8 +130156,8 @@ var fpsOf3 = (job) => {
   return v > 0 ? v : FPS_DEFAULT;
 };
 async function reviewCall(path, body2) {
-  const out = await rest(`/projects/review/${path}`, { method: "POST", body: body2, timeoutMs: 3e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
-  return out || { error: { message: "No answer." } };
+  const out2 = await rest(`/projects/review/${path}`, { method: "POST", body: body2, timeoutMs: 3e4 }).catch((e) => ({ error: { message: String(e && e.message || e) } }));
+  return out2 || { error: { message: "No answer." } };
 }
 function FshReview({ wb, job }) {
   const labels = useValue43($shootTakeLabels) || {};
@@ -129632,11 +130209,11 @@ function FshReview({ wb, job }) {
     if (!pid) return void 0;
     let live2 = true;
     const read2 = async () => {
-      const out = await reviewCall("read", { project_ref: ref });
-      if (!live2 || !out || !Array.isArray(out.comparisons)) return;
-      setComparisons(out.comparisons);
+      const out2 = await reviewCall("read", { project_ref: ref });
+      if (!live2 || !out2 || !Array.isArray(out2.comparisons)) return;
+      setComparisons(out2.comparisons);
       const gone2 = $removedTakes.get()[imageOwnerScope(wb.activeProject || context && context.project || null)] || [];
-      const next = out.comparisons.find((c) => !c.decision && c.by === "hermes" && !seen.current.has(c.comparison_id) && !gone2.includes(c.a && c.a.id) && !gone2.includes(c.b && c.b.id));
+      const next = out2.comparisons.find((c) => !c.decision && c.by === "hermes" && !seen.current.has(c.comparison_id) && !gone2.includes(c.a && c.a.id) && !gone2.includes(c.b && c.b.id));
       setPending(next || null);
     };
     void read2();
@@ -129652,15 +130229,15 @@ function FshReview({ wb, job }) {
     if (!ref || !other || busy2) return;
     setBusy(true);
     setIssue2("");
-    const out = await reviewCall("start", { project_ref: ref, shot: reviewShotKey([job.id, other], markItems), blind, by: "artist", takes: [job, others.find((o) => o.id === other)].map((j) => ({ id: j.id, label: label2(j.id), ...j.savedPath ? { path: j.savedPath } : {} })) });
+    const out2 = await reviewCall("start", { project_ref: ref, shot: reviewShotKey([job.id, other], markItems), blind, by: "artist", takes: [job, others.find((o) => o.id === other)].map((j) => ({ id: j.id, label: label2(j.id), ...j.savedPath ? { path: j.savedPath } : {} })) });
     setBusy(false);
-    if (!out.comparison) {
-      setIssue2(out.error && out.error.message || "The comparison could not start.");
+    if (!out2.comparison) {
+      setIssue2(out2.error && out2.error.message || "The comparison could not start.");
       return;
     }
-    seen.current.add(out.comparison.comparison_id);
+    seen.current.add(out2.comparison.comparison_id);
     setPicking(false);
-    setActive(out.comparison);
+    setActive(out2.comparison);
   };
   const why = !ref ? "Compare needs a project" : !others.length ? "Compare needs a second finished take" : "";
   const children = [
@@ -129829,25 +130406,25 @@ function ReviewView({ wb, cmp: start, anchor: anchor2, projectRef, seekTo: seekT
   const note = async () => {
     const text2 = noteText.trim();
     if (!text2) return;
-    const out = await reviewCall("note", { project_ref: projectRef, comparison_id: cmp.comparison_id, frame, text: text2, by: "artist" });
-    if (!out.note) {
-      setIssue2(out.error && out.error.message || "The note was not kept.");
+    const out2 = await reviewCall("note", { project_ref: projectRef, comparison_id: cmp.comparison_id, frame, text: text2, by: "artist" });
+    if (!out2.note) {
+      setIssue2(out2.error && out2.error.message || "The note was not kept.");
       return;
     }
     setNoteText("");
     setIssue2("");
-    setCmp((c) => ({ ...c, notes: [...c.notes || [], out.note] }));
+    setCmp((c) => ({ ...c, notes: [...c.notes || [], out2.note] }));
   };
   const decide = async (slot) => {
-    const out = await reviewCall("decide", { project_ref: projectRef, comparison_id: cmp.comparison_id, chosen: slot, by: "artist" });
-    if (!out.decision) {
-      setIssue2(out.error && out.error.message || "The choice was not kept.");
+    const out2 = await reviewCall("decide", { project_ref: projectRef, comparison_id: cmp.comparison_id, chosen: slot, by: "artist" });
+    if (!out2.decision) {
+      setIssue2(out2.error && out2.error.message || "The choice was not kept.");
       return;
     }
     setIssue2("");
     setFlicker(false);
-    setCmp((c) => ({ ...c, decision: out.decision }));
-    if (onDecided) onDecided({ ...cmp, decision: out.decision });
+    setCmp((c) => ({ ...c, decision: out2.decision }));
+    if (onDecided) onDecided({ ...cmp, decision: out2.decision });
   };
   const name2 = (slot) => named ? `${slot.toUpperCase()} · ${cmp[slot].label || "Take"}` : slot.toUpperCase();
   const pane = (slot, ref, job) => jsxs150("figure", { className: cn61("frv-pane", mode === "toggle" && shown !== slot && "is-hidden"), "data-testid": `review-pane-${slot}`, "data-slot": slot, children: [
@@ -130034,8 +130611,8 @@ function useShotNotes(wb, takeIds) {
     }
     let live2 = true;
     const read2 = async () => {
-      const out = await reviewCall("read", { project_ref: ref });
-      if (live2 && out && Array.isArray(out.comparisons)) setList(out.comparisons);
+      const out2 = await reviewCall("read", { project_ref: ref });
+      if (live2 && out2 && Array.isArray(out2.comparisons)) setList(out2.comparisons);
     };
     void read2();
     const t2 = setInterval(read2, NOTES_POLL_MS);
@@ -130323,8 +130900,8 @@ function FshTakeSync({ wb, job }) {
   useEffect(() => {
     if (!ref || !id) return void 0;
     let live2 = true;
-    void rest("/scene/map", { method: "POST", body: { project_ref: ref, take_id: id } }).then((out) => {
-      if (live2 && out && out.map) setMap(out.map);
+    void rest("/scene/map", { method: "POST", body: { project_ref: ref, take_id: id } }).then((out2) => {
+      if (live2 && out2 && out2.map) setMap(out2.map);
     }).catch(() => {
     });
     return () => {
@@ -130353,13 +130930,13 @@ function FshTakeSync({ wb, job }) {
     setBusy(true);
     setIssue2("");
     try {
-      let out = await rest("/scene/analyse", { method: "POST", body: { project_ref: ref, take_id: id, parts: ["sync", "motion"], refresh: Boolean(map && map.sync) }, timeoutMs: 6e4 });
-      for (let i2 = 0; out && out.state === "running" && out.job_id && i2 < 900; i2++) {
+      let out2 = await rest("/scene/analyse", { method: "POST", body: { project_ref: ref, take_id: id, parts: ["sync", "motion"], refresh: Boolean(map && map.sync) }, timeoutMs: 6e4 });
+      for (let i2 = 0; out2 && out2.state === "running" && out2.job_id && i2 < 900; i2++) {
         await new Promise((r) => setTimeout(r, 1e3));
-        out = await rest("/scene/map", { method: "POST", body: { job_id: out.job_id } });
+        out2 = await rest("/scene/map", { method: "POST", body: { job_id: out2.job_id } });
       }
-      if (out && out.map) setMap(out.map);
-      else setIssue2(out && out.error && out.error.message || "Sync could not be measured.");
+      if (out2 && out2.map) setMap(out2.map);
+      else setIssue2(out2 && out2.error && out2.error.message || "Sync could not be measured.");
     } catch (error) {
       setIssue2(String(error && error.message || error));
     } finally {
@@ -130435,16 +131012,16 @@ function FshUpscaleBox({ wb, job }) {
     if (!open || !job) return void 0;
     let live2 = true;
     const body2 = { studio_job_id: job.id, settings: s ? settingsOf(s) : {}, ...scope };
-    rest("/generation/take/upscale/settings", { method: "POST", body: body2, timeoutMs: 3e4 }).then((answer) => {
+    rest("/generation/take/upscale/settings", { method: "POST", body: body2, timeoutMs: 3e4 }).then((answer2) => {
       if (!live2) return;
-      if (!answer || answer.error) {
-        setIssue2(tidyError(String(answer && answer.error || "The settings could not be read.")));
-        setInfo(answer && answer.options ? answer : info);
+      if (!answer2 || answer2.error) {
+        setIssue2(tidyError(String(answer2 && answer2.error || "The settings could not be read.")));
+        setInfo(answer2 && answer2.options ? answer2 : info);
         return;
       }
       setIssue2("");
-      setInfo(answer);
-      if (!s) setS({ ...answer.settings, width: answer.plan ? answer.plan.canvas.width : 1920, height: answer.plan ? answer.plan.canvas.height : 1080 });
+      setInfo(answer2);
+      if (!s) setS({ ...answer2.settings, width: answer2.plan ? answer2.plan.canvas.width : 1920, height: answer2.plan ? answer2.plan.canvas.height : 1080 });
     }).catch((error) => {
       if (live2) setIssue2(tidyError(error instanceof Error ? error.message : "The settings could not be read."));
     });
@@ -130754,18 +131331,18 @@ var FAMILY_OF = (target) => target && typeof target.model_family === "string" ? 
 function FshModelFiles({ target }) {
   const family = FAMILY_OF(target);
   const [open, setOpen] = useState(false);
-  const [answer, setAnswer] = useState(null);
+  const [answer2, setAnswer] = useState(null);
   useEffect(() => {
-    if (!open || answer || !rest) return;
-    rest("/models/catalog", { method: "POST", body: {}, timeoutMs: 45e3 }).then((out) => setAnswer(out && Array.isArray(out.families) ? out : { error: true })).catch(() => setAnswer({ error: true }));
+    if (!open || answer2 || !rest) return;
+    rest("/models/catalog", { method: "POST", body: {}, timeoutMs: 45e3 }).then((out2) => setAnswer(out2 && Array.isArray(out2.families) ? out2 : { error: true })).catch(() => setAnswer({ error: true }));
   }, [open]);
   if (!family) return null;
-  const fam = answer && answer.families ? answer.families.find((item) => item.id === family) : null;
+  const fam = answer2 && answer2.families ? answer2.families.find((item) => item.id === family) : null;
   const variant2 = fam && Array.isArray(fam.variants) ? fam.variants[0] : null;
   const roles = variant2 && variant2.files && typeof variant2.files === "object" ? Object.entries(variant2.files) : [];
   return jsxs155("span", { className: "fsh-mfiles", children: [
     jsx177(FwButton, { icon: "layers", variant: "ghost", "data-testid": "fsh-model-files", "aria-label": "Model files", "aria-expanded": open, title: "Model files", onClick: () => setOpen(!open) }, "b"),
-    open ? jsx177("div", { className: "fsh-mfiles-pop", role: "dialog", "aria-label": "Model files", "data-testid": "fsh-model-files-pop", children: !answer ? jsx177("p", { className: "fw-faint", children: "Loading…" }) : answer.error || !variant2 ? jsx177("p", { className: "fw-faint", children: "Model files are unavailable." }) : jsx177("dl", { className: "fw-meta", children: roles.flatMap(([role, files2]) => {
+    open ? jsx177("div", { className: "fsh-mfiles-pop", role: "dialog", "aria-label": "Model files", "data-testid": "fsh-model-files-pop", children: !answer2 ? jsx177("p", { className: "fw-faint", children: "Loading…" }) : answer2.error || !variant2 ? jsx177("p", { className: "fw-faint", children: "Model files are unavailable." }) : jsx177("dl", { className: "fw-meta", children: roles.flatMap(([role, files2]) => {
       const list = Array.isArray(files2) ? files2 : [];
       const present = list.filter((file) => file && file.present);
       const text2 = present.length ? present.map((file) => file.name).join(", ") : `Missing (${list.length} known)`;
@@ -130977,8 +131554,8 @@ function TakeInWindow({ path, label: label2, fps = 24, frames, role, outFrame = 
   const [playing, setPlaying] = useState(false);
   const last2 = Math.max(1, Math.round(Number(frames) || 0) - 1);
   const edge = role === "prepend" ? 0 : last2;
-  const out = Number.isInteger(outFrame) && outFrame >= 0 && outFrame <= last2 ? outFrame : edge;
-  const park = Number.isInteger(used) && used >= 0 && used <= last2 ? used : out;
+  const out2 = Number.isInteger(outFrame) && outFrame >= 0 && outFrame <= last2 ? outFrame : edge;
+  const park = Number.isInteger(used) && used >= 0 && used <= last2 ? used : out2;
   const [pos2, setPos] = useState(park);
   const posRef = useRef(park);
   const windowRef = useRef(null);
@@ -131061,8 +131638,8 @@ function TakeInWindow({ path, label: label2, fps = 24, frames, role, outFrame = 
   };
   const tc3 = (frame) => formatFrameTimecode(frame, fps);
   const btn = (testid, icon, title, onClick, extra = {}) => jsx179("button", { type: "button", className: "fsh-pbtn fw-b", "data-testid": testid, title, "aria-label": title, onClick, ...extra, children: fshGlyph(icon) }, testid);
-  const shownOut = Number.isInteger(used) ? used : out;
-  return jsxs157("div", { className: "fsh-in", "data-testid": "fsh-in", "data-path": path, "data-pos": pos2, "data-out": out, "data-used": Number.isInteger(used) ? used : "", role: "group", "aria-label": `IN · ${label2}`, tabIndex: 0, onKeyDown: onKey, children: [
+  const shownOut = Number.isInteger(used) ? used : out2;
+  return jsxs157("div", { className: "fsh-in", "data-testid": "fsh-in", "data-path": path, "data-pos": pos2, "data-out": out2, "data-used": Number.isInteger(used) ? used : "", role: "group", "aria-label": `IN · ${label2}`, tabIndex: 0, onKeyDown: onKey, children: [
     jsx179("style", { children: TAKE_IN_CSS }, "css"),
     jsx179("div", { className: "fsh-in-pic", children: jsx179("video", {
       ref: videoRef,
@@ -131119,7 +131696,7 @@ function TakeInWindow({ path, label: label2, fps = 24, frames, role, outFrame = 
           style: { left: `${held.from / last2 * 100}%`, width: `${(held.to - held.from) / last2 * 100}%` }
         }, "h") : null
       ] }, "track"),
-      onOut && role !== "bridge" ? btn("fsh-in-set-out", "place", "Set IN at the playhead (I)", setOut, { disabled: pos2 === out }) : null,
+      onOut && role !== "bridge" ? btn("fsh-in-set-out", "place", "Set IN at the playhead (I)", setOut, { disabled: pos2 === out2 }) : null,
       jsx179("span", { className: "fsh-tc fsh-in-out", "data-testid": "fsh-in-out", title: used === null && onOut && role !== "bridge" ? "Too close to the take's start: no room to continue from this frame" : role === "prepend" ? "The new take leads into this frame" : "The new take continues from this frame", children: `IN ${tc3(shownOut)}` }, "o")
     ] }, "bar")
   ] });
@@ -131145,12 +131722,12 @@ function continueFacts(wb, takes, fps, argsOf) {
   const frames = mctx && Number(mctx.delivered_frames) || Math.round((Number(argsOf({ kind: "job", job: take ? take.job : {} }).duration_seconds) || 5) * fps) + 1;
   const last2 = Math.max(1, frames - 1);
   const picked = wb.continueOut && wb.continueOut.path === path && Number.isInteger(wb.continueOut.frame) ? wb.continueOut.frame : null;
-  const out = picked !== null && picked <= last2 ? picked : role === "prepend" ? 0 : last2;
-  const used = role === "bridge" ? null : continueUsedFrame(mctx, role, out, frames);
+  const out2 = picked !== null && picked <= last2 ? picked : role === "prepend" ? 0 : last2;
+  const used = role === "bridge" ? null : continueUsedFrame(mctx, role, out2, frames);
   const bound = role === "bridge" ? null : windowBound(windowFacts(mctx, frames), role === "extend" ? "tail" : "head");
   const held = !bound ? null : bound.kind === "min" ? bound.frame > 0 ? { from: 0, to: bound.frame } : null : bound.frame < last2 ? { from: bound.frame, to: last2 } : null;
   const refused = role !== "bridge" && used === null;
-  return { role, path, take, label: take ? take.label : basename(path), frames, picked, out, used, bound, held, refused };
+  return { role, path, take, label: take ? take.label : basename(path), frames, picked, out: out2, used, bound, held, refused };
 }
 function continueLine(facts, fps, seconds2) {
   if (!facts || facts.role !== "extend" && facts.role !== "prepend") return "";
@@ -131919,10 +132496,10 @@ function FshSoundSection({ wb, target }) {
   const track = soundOffered(target, "sound_track");
   if (!refs && !clipSound && !track) return null;
   const sound2 = wb.catalogSound;
-  const answer = wb.soundCheck && wb.soundCheck.answer;
-  const measuredOf = (key) => (answer && Array.isArray(answer.items) ? answer.items.find((item) => item.key === key) : null) || null;
+  const answer2 = wb.soundCheck && wb.soundCheck.answer;
+  const measuredOf = (key) => (answer2 && Array.isArray(answer2.items) ? answer2.items.find((item) => item.key === key) : null) || null;
   const clips = (Array.isArray(wb.catalogMedia.reference_videos) ? wb.catalogMedia.reference_videos : []).filter(Boolean);
-  const full = sound2.audios.length >= SOUND_MAX_FILES;
+  const full2 = sound2.audios.length >= SOUND_MAX_FILES;
   const approve = async (paths) => {
     const roots = [...new Set(paths.filter((path) => !isUrl(path) && !wb.approvedRoots.some((root) => mediaPathInRoot(path, root))).map(parentPath).filter(Boolean))];
     const wide = roots.find((root) => /whole drive|home folder/.test(mediaRootLargeReason(root, [])));
@@ -131993,9 +132570,9 @@ function FshSoundSection({ wb, target }) {
     const base2 = Math.max(5, Math.round((/^\d+$/.test(durationText2.trim()) ? Number(durationText2) : 5) * 24));
     return base2 + ((5 - base2) % 17 + 17) % 17;
   })();
-  const shot = answer && Number.isFinite(Number(answer.shot_seconds)) ? Number(answer.shot_seconds) : wb.takeLength ? wb.takeLength.seconds : frames / 24;
-  const total = answer && Number.isFinite(Number(answer.total_seconds)) ? Number(answer.total_seconds) : null;
-  const problem = answer && answer.problem && answer.problem_field !== "duration_seconds" ? answer.problem : "";
+  const shot = answer2 && Number.isFinite(Number(answer2.shot_seconds)) ? Number(answer2.shot_seconds) : wb.takeLength ? wb.takeLength.seconds : frames / 24;
+  const total = answer2 && Number.isFinite(Number(answer2.total_seconds)) ? Number(answer2.total_seconds) : null;
+  const problem = answer2 && answer2.problem && answer2.problem_field !== "duration_seconds" ? answer2.problem : "";
   const overBy = total !== null && total > 15 + 1e-6 ? `${(Math.round((total - 15) * 10) / 10).toFixed(1)} s too long` : "";
   const addTyped = () => {
     const value = typed.trim();
@@ -132014,8 +132591,8 @@ function FshSoundSection({ wb, target }) {
       }, "n"),
       overBy ? jsx181("span", { className: "fss-total is-over", "data-testid": "fsh-sound-over", children: overBy }, "o") : null,
       jsx181("span", { className: "fw-grow" }, "g"),
-      music2 ? jsx181("button", { type: "button", className: "fw-btn fw-btn-secondary fss-add", "data-testid": "fsh-sound-from-music", disabled: full, title: `Add the Music selection: ${musicTitle}`, onClick: () => void addAudios([music2.path], musicSpan, "music_bed"), children: "From Music" }, "m") : null,
-      jsx181("button", { type: "button", className: "fw-btn fw-btn-secondary fss-add", "data-testid": "fsh-sound-add", disabled: full, title: full ? `At most ${SOUND_MAX_FILES} files` : "Add voice or music files (WAV, MP3, FLAC, M4A, OGG, Opus)", onClick: async () => {
+      music2 ? jsx181("button", { type: "button", className: "fw-btn fw-btn-secondary fss-add", "data-testid": "fsh-sound-from-music", disabled: full2, title: `Add the Music selection: ${musicTitle}`, onClick: () => void addAudios([music2.path], musicSpan, "music_bed"), children: "From Music" }, "m") : null,
+      jsx181("button", { type: "button", className: "fw-btn fw-btn-secondary fss-add", "data-testid": "fsh-sound-add", disabled: full2, title: full2 ? `At most ${SOUND_MAX_FILES} files` : "Add voice or music files (WAV, MP3, FLAC, M4A, OGG, Opus)", onClick: async () => {
         const paths = await pick(true);
         if (paths && paths.length) await addAudios(paths);
       }, children: "Add…" }, "a")
@@ -132039,7 +132616,7 @@ function FshSoundSection({ wb, target }) {
         placeholder: "Voice or music: path",
         spellCheck: false,
         value: typed,
-        disabled: full,
+        disabled: full2,
         onChange: (event) => setTyped(event.target.value),
         onKeyDown: (event) => {
           if (event.key === "Enter") {
@@ -132174,9 +132751,9 @@ async function playerFrame(video) {
   }
 }
 async function backendFrame(job, frame, fps, roots) {
-  const out = await rest("/media/frame", { method: "POST", body: { path: job.savedPath, frame, fps, width: 640, ...requestContext(roots) }, timeoutMs: 6e4 });
-  if (!out || out.error || typeof out.data_url !== "string") throw new Error(out && out.error && (out.error.message || out.error) || "No frame could be read from this take");
-  const bytes = Uint8Array.from(atob(out.data_url.split(",")[1] || ""), (c) => c.charCodeAt(0));
+  const out2 = await rest("/media/frame", { method: "POST", body: { path: job.savedPath, frame, fps, width: 640, ...requestContext(roots) }, timeoutMs: 6e4 });
+  if (!out2 || out2.error || typeof out2.data_url !== "string") throw new Error(out2 && out2.error && (out2.error.message || out2.error) || "No frame could be read from this take");
+  const bytes = Uint8Array.from(atob(out2.data_url.split(",")[1] || ""), (c) => c.charCodeAt(0));
   return new Blob([bytes], { type: "image/jpeg" });
 }
 async function frameToKeyframe({ wb, video, job, label: label2, fps, ownerScope, maxFrame, max }) {
@@ -132226,11 +132803,11 @@ async function addTakeToCut(project, job, label2) {
     const read2 = await rest("/projects/timeline/read", { method: "POST", body: { project_ref: ref, resolve: false }, timeoutMs: 3e4 });
     if (!read2 || read2.error) return { ok: false, text: tidyError(String(read2 && read2.error && (read2.error.message || read2.error) || "The cut could not be read")) };
     const revision = Number(read2.revision) || 0;
-    const out = await rest("/projects/timeline/apply", { method: "POST", body: cutApplyBody(project, revision, job, label2), timeoutMs: 6e4 });
-    const code2 = out && out.error && (out.error.code || "");
+    const out2 = await rest("/projects/timeline/apply", { method: "POST", body: cutApplyBody(project, revision, job, label2), timeoutMs: 6e4 });
+    const code2 = out2 && out2.error && (out2.error.code || "");
     if (code2 === "timeline_conflict" && attempt === 0) continue;
-    if (!out || out.error) return { ok: false, text: tidyError(String(out && out.error && (out.error.message || out.error) || "The take could not be added")) };
-    return { ok: true, revision: out.revision, text: `${label2} is in the cut, at the end of V1 · Ctrl+Z in Cut undoes` };
+    if (!out2 || out2.error) return { ok: false, text: tidyError(String(out2 && out2.error && (out2.error.message || out2.error) || "The take could not be added")) };
+    return { ok: true, revision: out2.revision, text: `${label2} is in the cut, at the end of V1 · Ctrl+Z in Cut undoes` };
   }
   return { ok: false, text: "The cut changed meanwhile" };
 }
@@ -132288,16 +132865,16 @@ function ChainShootButton({ chain, short }) {
   const takes = chain.chain && Array.isArray(chain.chain.takes) ? chain.chain.takes.length : 0;
   const n = chain.why.length;
   const again = takes > 0 && n > 0;
-  const full = again ? `Generate again · ${n} change${n === 1 ? "" : "s"}` : "Generate";
-  const text2 = chain.busy === "shoot" ? "Sending…" : again && short ? `Again · ${n}` : full;
-  const title = !chain.ready ? chain.reason || "Not ready" : again ? `${full}:
+  const full2 = again ? `Generate again · ${n} change${n === 1 ? "" : "s"}` : "Generate";
+  const text2 = chain.busy === "shoot" ? "Sending…" : again && short ? `Again · ${n}` : full2;
+  const title = !chain.ready ? chain.reason || "Not ready" : again ? `${full2}:
 ${chain.why.join("\n")}` : takes ? "Generate: nothing changed since the last take" : "Generate: the pictures at their marks, the guide as motion";
   return jsx182("button", {
     type: "button",
     className: "fw-btn fw-btn-primary fw-btn-lg fw-generate fsh-chain-shoot",
     "data-testid": "fsh-chain-shoot",
     "data-changes": n,
-    "aria-label": full,
+    "aria-label": full2,
     disabled: !chain.ready || Boolean(chain.busy),
     title,
     onClick: () => void chain.shoot(),
@@ -132342,11 +132919,11 @@ async function chainToCut(project, chain, job, label2) {
     if (!read2 || read2.error) return { ok: false, text: tidyError(String(read2 && read2.error && (read2.error.message || read2.error) || "The cut could not be read")) };
     const plan = chainCutOps(read2.state, job.id, label2, guideRef, guideName);
     const body2 = { project_ref: ref, expected_revision: Number(read2.revision) || 0, by: "artist", label: `Video: ${label2} on V1, guide ${guideName} on ${plan.track}`.slice(0, 120), ops: plan.ops };
-    const out = await rest("/projects/timeline/apply", { method: "POST", body: body2, timeoutMs: 6e4 });
-    const code2 = out && out.error && (out.error.code || "");
+    const out2 = await rest("/projects/timeline/apply", { method: "POST", body: body2, timeoutMs: 6e4 });
+    const code2 = out2 && out2.error && (out2.error.code || "");
     if (code2 === "timeline_conflict" && attempt === 0) continue;
-    if (!out || out.error) return { ok: false, text: tidyError(String(out && out.error && (out.error.message || out.error) || "The take could not be placed")) };
-    return { ok: true, revision: out.revision, text: `${label2} is on V1 and its guide on ${plan.track} at the same start · Ctrl+Z in Cut undoes both` };
+    if (!out2 || out2.error) return { ok: false, text: tidyError(String(out2 && out2.error && (out2.error.message || out2.error) || "The take could not be placed")) };
+    return { ok: true, revision: out2.revision, text: `${label2} is on V1 and its guide on ${plan.track} at the same start · Ctrl+Z in Cut undoes both` };
   }
   return { ok: false, text: "The cut changed meanwhile" };
 }
@@ -132794,8 +133371,8 @@ function FilmSuiteShootView({ wb, suite }) {
     if (cutWhy || cutBusy) return;
     setCutBusy(true);
     try {
-      const out = chainTake ? await chainToCut(project, chain, stageJob, stage ? stage.label : "Take") : await addTakeToCut(project, stageJob, stage ? stage.label : "Take");
-      say(out.text, out.ok ? "ok" : "warn");
+      const out2 = chainTake ? await chainToCut(project, chain, stageJob, stage ? stage.label : "Take") : await addTakeToCut(project, stageJob, stage ? stage.label : "Take");
+      say(out2.text, out2.ok ? "ok" : "warn");
     } finally {
       setCutBusy(false);
     }
@@ -133529,8 +134106,13 @@ var FILM_SUITE_PAGE_CSS = FW_SPIN_CSS + `
 .fsp[data-wc-room=below]{box-sizing:border-box;padding-top:var(--fsp-wc-top)}
 .fsp[data-wc-room=side] .fw.is-right>.fw-insp,.fsp[data-wc-room=side] .fw.fsh>.fw-insp,.fsp[data-wc-room=side] .tlv-main>.tli,.fsp[data-wc-room=side] .tlv-over,
 .fsp[data-wc-room=side] .fim.fmu[data-aei=docked] .aei.mpro-aside,.fsp[data-wc-room=side] .tldp:not(.is-compact) .tldq{padding-top:var(--fsp-wc-top)}
+/* In compact Deliver the window controls extend past the cut header into the notice below it. */
+.fsp[data-wc-room=side] .tldp.is-compact .tlv-hermes,
 .fsp[data-wc-room=side] .fss2-top,.fsp[data-wc-room=side] .fw.no-controls .fw-bar,.fsp[data-wc-room=side] .tlv-main:not(:has(>.tli)) .tlv-bar,
 .fsp[data-wc-room=side] .fim.fmu:not([data-aei=docked])>.fmu-head,.fsp[data-wc-room=side] .tldp.is-compact .tldp-cuthead{padding-right:var(--fsp-wc-right)}
+/* Audio without the docked inspector: the tool row right under the track header is the second full-width row, and the
+   buttons (--fsp-wc-top 55 px) reach below the header's 36 px into it, so that row ends before them as well. */
+.fsp[data-wc-room=side] .fim.fmu:not([data-aei=docked]) .mpro-col>.atr:first-child{padding-right:var(--fsp-wc-right)}
 /* Script: the inspector column and the narrow drawers start under the page's own top bar. */
 .fsp[data-wc-room=side] .fss2-insp{padding-top:max(0px,calc(var(--fsp-wc-top) - var(--fw-bar-h,36px)))}
 @container fim (max-width:899px){
@@ -133539,6 +134121,13 @@ var FILM_SUITE_PAGE_CSS = FW_SPIN_CSS + `
   .fsp[data-wc-room=side] .fw.is-right>.fw-insp,.fsp[data-wc-room=side] .fw.fsh>.fw-insp{padding-top:0}
   .fsp[data-wc-room=side] .fw[data-sheet]:not([data-ws=edit][data-sheet=controls])>.fw-insp,.fsp[data-wc-room=side] .fw[data-sheet=dock]>.fw-dock{padding-top:var(--fsp-wc-top)}
 }
+/* The Media library replaces the page below the frame bar. Its tool bar is the top row up to the right
+   edge and ends before the buttons; its Details column starts below them. The large view covers the page and measures
+   its own box (media-compare.js, useWindowControlsRoom on the dialog): its top bar ends before the buttons and is as
+   tall as they reach, so the picture and the info column start below them. */
+.fsp[data-wc-room=side] .fml-bar,.fsp[data-wc-room=side] .fsp-media.is-narrow .fml-bar{padding-right:var(--fsp-wc-right)}
+.fsp[data-wc-room=side] .fml-insp{padding-top:max(0px,calc(var(--fsp-wc-top) - var(--fw-bar-h,36px)))}
+.fsp-lb[data-wc-room] .fsp-lb-top{box-sizing:border-box;padding-right:var(--fsp-wc-right);min-height:var(--fsp-wc-top)}
 `;
 var FILM_SUITE_PAGE_CSS_ALL = FILM_SUITE_PAGE_CSS + EMPTY_WELL_CSS;
 
@@ -133586,8 +134175,8 @@ function ProjectMenu({ project, anchorRef, onClose, onAll, onSettings }) {
   useDismiss(ref, anchorRef, onClose);
   useEffect(() => {
     let live2 = true;
-    Promise.resolve(rest("/projects/recent", { method: "GET", timeoutMs: 3e4 })).then((out) => {
-      if (live2) setRecent(Array.isArray(out && out.projects) ? out.projects : []);
+    Promise.resolve(rest("/projects/recent", { method: "GET", timeoutMs: 3e4 })).then((out2) => {
+      if (live2) setRecent(Array.isArray(out2 && out2.projects) ? out2.projects : []);
     }).catch(() => {
       if (live2) setRecent([]);
     });
@@ -133701,10 +134290,10 @@ function ValueField({ value, onApply, testid, label: label2, title }) {
   });
 }
 var SEP_RE = /[\\/]/;
-function middleCut(full, room2, measure) {
-  if (!full || measure(full) <= room2) return full || "";
-  const parts = full.split(SEP_RE);
-  const sep = (full.match(SEP_RE) || ["/"])[0];
+function middleCut(full2, room2, measure) {
+  if (!full2 || measure(full2) <= room2) return full2 || "";
+  const parts = full2.split(SEP_RE);
+  const sep = (full2.match(SEP_RE) || ["/"])[0];
   const head2 = parts[0] + sep + "…" + sep;
   for (let k = parts.length - 2; k >= 1; k--) {
     const tail2 = parts.slice(parts.length - k).join(sep);
@@ -133789,7 +134378,7 @@ function ProjectSettingsSheet({ project, anchorRef, onClose }) {
   const [copied, setCopied] = useState("");
   useDismiss(ref, anchorRef, onClose);
   const ref0 = musicProjectRef(project);
-  const load = () => Promise.resolve(rest("/projects/state", { method: "POST", body: { project_ref: ref0 }, timeoutMs: 3e4 })).then((out) => setRead(out && typeof out === "object" ? out : {})).catch(() => setRead({}));
+  const load = () => Promise.resolve(rest("/projects/state", { method: "POST", body: { project_ref: ref0 }, timeoutMs: 3e4 })).then((out2) => setRead(out2 && typeof out2 === "object" ? out2 : {})).catch(() => setRead({}));
   useEffect(() => {
     void load();
   }, [project && project.project_id]);
@@ -133820,9 +134409,9 @@ function ProjectSettingsSheet({ project, anchorRef, onClose }) {
   }, []);
   const write2 = async (folder) => {
     setNote("");
-    const out = await Promise.resolve(rest("/projects/settings/output", { method: "PUT", body: { project_ref: ref0, output_folder: folder }, timeoutMs: 3e4 })).catch((e) => ({ ok: false, message: String(e && e.message || e) }));
-    if (!out || out.ok === false) {
-      setNote(out && out.message || "The output folder was not changed.");
+    const out2 = await Promise.resolve(rest("/projects/settings/output", { method: "PUT", body: { project_ref: ref0, output_folder: folder }, timeoutMs: 3e4 })).catch((e) => ({ ok: false, message: String(e && e.message || e) }));
+    if (!out2 || out2.ok === false) {
+      setNote(out2 && out2.message || "The output folder was not changed.");
       return;
     }
     await load();
@@ -133861,21 +134450,21 @@ function ProjectSettingsSheet({ project, anchorRef, onClose }) {
       revert();
       return;
     }
-    const out = await Promise.resolve(rest("/projects/rename", { method: "POST", body: { project_ref: ref0, name: clean3 }, timeoutMs: 3e4 })).catch((e) => ({ ok: false, message: String(e && e.message || e) }));
-    if (!out || out.ok === false) {
+    const out2 = await Promise.resolve(rest("/projects/rename", { method: "POST", body: { project_ref: ref0, name: clean3 }, timeoutMs: 3e4 })).catch((e) => ({ ok: false, message: String(e && e.message || e) }));
+    if (!out2 || out2.ok === false) {
       revert();
-      setNote(out && out.message || "The project was not renamed.");
+      setNote(out2 && out2.message || "The project was not renamed.");
       return;
     }
-    applyProjectName(project.project_id, out.name || clean3);
+    applyProjectName(project.project_id, out2.name || clean3);
     await load();
   };
   const writeTemplate = async (next, revert) => {
     setNote("");
-    const out = await Promise.resolve(rest("/projects/settings/naming", { method: "PUT", body: { project_ref: ref0, template: next }, timeoutMs: 3e4 })).catch((e) => ({ ok: false, message: String(e && e.message || e) }));
-    if (!out || out.ok === false) {
+    const out2 = await Promise.resolve(rest("/projects/settings/naming", { method: "PUT", body: { project_ref: ref0, template: next }, timeoutMs: 3e4 })).catch((e) => ({ ok: false, message: String(e && e.message || e) }));
+    if (!out2 || out2.ok === false) {
       if (revert) revert();
-      setNote(out && out.message || "The file names were not changed.");
+      setNote(out2 && out2.message || "The file names were not changed.");
       return;
     }
     await load();
@@ -134330,8 +134919,8 @@ function useSuiteBridge(snapshot, onAction, fixedId) {
     if (!force && body2 === s.last) return;
     s.last = body2;
     try {
-      const out = await rest("/suite/bridge/state", { method: "POST", body: { window_id: windowId, state: { schema: "studio.suite-ui-state/1", ...latest.current } }, timeoutMs: 5e3 });
-      if (!out || out.ok !== true) {
+      const out2 = await rest("/suite/bridge/state", { method: "POST", body: { window_id: windowId, state: { schema: "studio.suite-ui-state/1", ...latest.current } }, timeoutMs: 5e3 });
+      if (!out2 || out2.ok !== true) {
         s.restUntil = Date.now() + SUITE_BRIDGE_REST_MS;
         s.last = "";
       }
@@ -134357,12 +134946,12 @@ function useSuiteBridge(snapshot, onAction, fixedId) {
     s.busy = true;
     s.again = false;
     try {
-      const out = await rest("/suite/bridge/actions", { method: "POST", body: { window_id: windowId }, timeoutMs: 5e3 });
-      if (!out || out.ok !== true) {
+      const out2 = await rest("/suite/bridge/actions", { method: "POST", body: { window_id: windowId }, timeoutMs: 5e3 });
+      if (!out2 || out2.ok !== true) {
         s.restUntil = Date.now() + SUITE_BRIDGE_REST_MS;
         return;
       }
-      for (const action of Array.isArray(out.actions) ? out.actions : []) {
+      for (const action of Array.isArray(out2.actions) ? out2.actions : []) {
         if (!action || s.seen.has(action.action_id)) continue;
         s.seen.add(action.action_id);
         let ack;
@@ -134851,8 +135440,8 @@ function FilmSuiteWorkspace({ startOpen, chooser, decision, windowId }) {
       if (kind === "media_select") {
         const id = c.idOf(p.id);
         if (!id || !c.ids.includes(id)) return { ok: false, reason_code: "media_not_shown", message: "That item is not in the Media column with this bin and filter.", applied: null };
-        const out = inMedia ? c.pick(id) : c.select(id);
-        return { ok: true, reason_code: null, message: null, applied: { selected: p.id, opened: out.opened || null } };
+        const out2 = inMedia ? c.pick(id) : c.select(id);
+        return { ok: true, reason_code: null, message: null, applied: { selected: p.id, opened: out2.opened || null } };
       }
       const patch = {};
       for (const key of ["bin", "types", "query", "sort"]) if (p[key] !== void 0) patch[key] = p[key];
@@ -135115,26 +135704,26 @@ function AddressRow({ rest: rest2, field, epoch, onSettings }) {
   const value = draft.trim();
   const unchanged = value === saved;
   const missed = Boolean(result && !result.ok && !result.text);
-  const answers = (answer, shown) => ({ ok: true, text: answer.address === shown ? "" : [answer.address, answer.version ? `ComfyUI ${answer.version}` : ""].filter(Boolean).join(" · ") });
+  const answers = (answer2, shown) => ({ ok: true, text: answer2.address === shown ? "" : [answer2.address, answer2.version ? `ComfyUI ${answer2.version}` : ""].filter(Boolean).join(" · ") });
   const miss = (reason) => String(reason || "No answer").replace(/^No ComfyUI answers at /, "No answer at ");
   const test = async () => {
     setBusy("test");
     try {
       if (!value) {
-        let answer2 = null;
+        let answer3 = null;
         for (const port of LOCAL_PORTS) {
-          answer2 = await rest2("/settings/test", { method: "POST", body: { comfy_url: `http://127.0.0.1:${port}` } });
-          if (answer2 && answer2.ok) break;
+          answer3 = await rest2("/settings/test", { method: "POST", body: { comfy_url: `http://127.0.0.1:${port}` } });
+          if (answer3 && answer3.ok) break;
         }
         const data = await rest2("/settings");
         const now = data && data.settings && data.settings.comfy_url;
         if (now) onSettings(data.settings);
-        if (answer2 && answer2.ok) setResult(answers(answer2, now && now.reachable ? now.address : null));
+        if (answer3 && answer3.ok) setResult(answers(answer3, now && now.reachable ? now.address : null));
         else setResult({ ok: false, text: now && now.source === "none" ? "" : noAnswer(LOCAL_PORTS.map((port) => `127.0.0.1:${port}`)) });
         return;
       }
-      const answer = await rest2("/settings/test", { method: "POST", body: { comfy_url: value } });
-      setResult(answer && answer.ok ? answers(answer, field && field.reachable ? field.address : null) : { ok: false, text: miss(answer && answer.reason) });
+      const answer2 = await rest2("/settings/test", { method: "POST", body: { comfy_url: value } });
+      setResult(answer2 && answer2.ok ? answers(answer2, field && field.reachable ? field.address : null) : { ok: false, text: miss(answer2 && answer2.reason) });
     } catch (error) {
       setResult({ ok: false, text: restFailure(error) });
     } finally {

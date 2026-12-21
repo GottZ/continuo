@@ -259,9 +259,27 @@ def _image_side(path: Path, adapter_type=None):
     return store, coordinator, collector, ingestor
 
 
-def test_an_image_job_is_polled_and_fetched_on_the_engine_that_took_it(engines, tmp_path):
+def test_an_image_job_is_polled_and_fetched_on_the_engine_that_took_it(engines, tmp_path, monkeypatch):
     a, b = engines("a"), engines("b")
     store, coordinator, collector, ingestor = _image_side(tmp_path)
+    ledger_calls = []
+
+    def watch(name):
+        real = getattr(store, name)
+
+        def watched(*args):
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                ledger_calls.append((name, False))
+            else:
+                ledger_calls.append((name, True))
+            return real(*args)
+
+        monkeypatch.setattr(store, name, watched)
+
+    watch("keep_engine")
+    watch("engine_of")
     job = asyncio.run(coordinator.submit("k-1", _snapshot(), client_request_id="k-1"))
     job_id = job["image_producer_job_id"]
     assert job["provider"]["prompt_id"] == "a-1" and store.engine_of(job_id) == a.origin
@@ -276,6 +294,7 @@ def test_an_image_job_is_polled_and_fetched_on_the_engine_that_took_it(engines, 
     assert b.paths() == []
     assert [p for p in a.paths() if not p.startswith("/system_stats")] == [
         "/prompt", "/history/a-1", "/queue", "/history/a-1", "/view?filename=result.png&subfolder=&type=temp"]
+    assert ledger_calls == [("keep_engine", False)] + [("engine_of", False)] * 4
 
 
 def test_an_image_job_is_cancelled_on_the_engine_that_took_it(engines, tmp_path):

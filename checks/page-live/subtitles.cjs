@@ -81,7 +81,9 @@ module.exports = PL => async () => {
     window.fakeRest = async (url, opts = {}) => {
       const body = opts.body || {}, T = window.__tl
       if (url.startsWith('/projects/subtitles/')) S.calls.push({ url, body: JSON.parse(JSON.stringify(body)) })
+      if ((url === '/projects/subtitles/read' || url === '/projects/subtitles/apply') && body.subtitle_binding !== 'a'.repeat(64)) throw new Error('Unbound ST1 request')
       if (url === '/projects/subtitles/read') return answer()
+      if (url === '/projects/subtitles/apply' && S.gate) await S.gate
       if (url === '/projects/subtitles/apply') { const out = window.__subsApply(body, 'artist'); S.applies.push({ body: JSON.parse(JSON.stringify(body)), out: out.ok ? 'ok' : out.reason_code }); return out }
       if (url === '/projects/subtitles/transcribe') { S.transcribing = { job_id: 'subtx_' + 'a'.repeat(32), body }; return { ok: true, reason_code: null, job_id: S.transcribing.job_id, state: 'running', progress: 0.3, stage: 'transcribe', result: null, error: null } }
       if (url === '/projects/subtitles/transcribe/status') {
@@ -116,7 +118,7 @@ module.exports = PL => async () => {
     PL.shootLive = false
     await PL.install('full', { before: [INJECT, FAKE] })
     await page.evaluate(([state, words]) => { window.__tl = { calls: [], revision: 1, state, sources: [], kept: {}, applied: [], jobs: [], exports: [] }; window.__subsWords = words }, [STATE, WORDS])
-    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 2301 }) }, PROJECT)
+    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, subtitleBinding: () => 'a'.repeat(64), contextEpoch: 2301 }) }, PROJECT)
     await page.waitForSelector(TL + '[data-testid="tl"][data-state="ready"]', { timeout: 8000 })
     await theme(page, mode)
   }
@@ -231,6 +233,50 @@ module.exports = PL => async () => {
   await page.waitForFunction(() => window.__subs.track.style.highlight === '#00E0FF', null, { timeout: 3000 }).catch(() => {})
   const st = (await subs()).track.style
   PL.step(st.font === 'serif' && st.size === 9 && st.highlight === '#00E0FF', `${at} 3: font, size and highlight colour are set_track writes from the inspector ${JSON.stringify(st)}`)
+  // Hold the real inspector writes before the fake transaction, not after its revision check.
+  const holdWrites = () => page.evaluate(() => {
+    const S = window.__subs
+    S.gate = new Promise(resolve => { S.release = resolve })
+    return { from: S.applies.length, calls: S.calls.length, rev: S.revision }
+  })
+  const releaseWrites = start => page.evaluate(({ calls, rev }) => {
+    const S = window.__subs
+    const pending = S.calls.slice(calls).filter(c => c.url === '/projects/subtitles/apply')
+    S.gate = null
+    S.release()
+    return pending.length === 1 && pending[0].body.expected_revision === rev
+  }, start)
+  const well = INSP + '[data-testid="tl-subs-highlight"] input[type="color"]'
+  const renderedStyle = (n, colour) => page.waitForFunction(([s, h, w, n, colour]) =>
+    document.querySelector(s)?.dataset.v === String(n) && document.querySelector(h)?.value === colour &&
+    document.querySelector(w)?.value === colour.toLowerCase(), [size, hex, well, n, colour], { timeout: 3000 }).then(() => true, () => false)
+  const styleWrite = (a, rev, patch, result) => a && a.out === result && a.body.expected_revision === rev &&
+    a.body.ops.length === 1 && a.body.ops[0].op === 'set_track' && JSON.stringify(a.body.ops[0].style) === JSON.stringify(patch)
+  const ready = await renderedStyle(9, '#00E0FF')
+  const burst = await holdWrites()
+  await page.fill(size, '7'); await page.keyboard.press('Tab')
+  await page.fill(hex, '#12AB34'); await page.keyboard.press('Enter')
+  const serialized = await releaseWrites(burst)
+  const shown = await renderedStyle(7, '#12AB34')
+  const saved = await subs(), burstWrites = saved.applies.slice(burst.from)
+  PL.step(ready && serialized && shown && saved.revision === burst.rev + 2 && saved.track.style.size === 7 &&
+    saved.track.style.highlight === '#12AB34' && burstWrites.length === 2 && styleWrite(burstWrites[0], burst.rev, { size: 7 }, 'ok') &&
+    styleWrite(burstWrites[1], burst.rev + 1, { highlight: '#12AB34' }, 'ok'),
+    `${at} 3: overlapping size and highlight both persist on consecutive revisions ${JSON.stringify({ serialized, burstWrites, style: saved.track.style })}`)
+
+  // A second writer wins while the colour is pending. Neither retry it nor replay the queued size.
+  const race = await holdWrites()
+  await page.fill(hex, '#ABCDEF'); await page.keyboard.press('Enter')
+  await page.fill(size, '6'); await page.keyboard.press('Tab')
+  const external = await page.evaluate(rev => window.__subsApply({ expected_revision: rev, ops: [{ op: 'set_track', style: { size: 9 } }] }, 'hermes').ok, race.rev)
+  const onePending = await releaseWrites(race)
+  const refused = await page.waitForFunction(s => /changed meanwhile/.test(document.querySelector(s + '[data-testid="tl-edit-note"]')?.textContent),
+    TL, { timeout: 4000 }).then(() => true, () => false)
+  const restored = await renderedStyle(9, '#12AB34')
+  const winner = await subs(), rejected = winner.applies.slice(race.from)
+  PL.step(external && onePending && refused && restored && winner.revision === race.rev + 1 && winner.track.style.size === 9 &&
+    winner.track.style.highlight === '#12AB34' && rejected.length === 1 && styleWrite(rejected[0], race.rev, { highlight: '#ABCDEF' }, 'subtitles_conflict'),
+    `${at} 3: foreign edit wins; refused hex resets to the unchanged well, no replay ${JSON.stringify({ rejected, style: winner.track.style })}`)
   // Between two cues nothing is shown.
   await seek(100)
   const none = await page.waitForFunction(s => !document.querySelector(s + '[data-testid="tl-subs-overlay"]'), TL, { timeout: 4000 }).then(() => true, () => false)

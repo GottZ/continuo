@@ -11,6 +11,25 @@ from __future__ import annotations
 # timeline_export/subtitle_raster.py. The page and Hermes use the same routes (continuo_subtitles_*); an agent call
 # is told apart by _film_caller. Answers never carry a path.
 
+import hmac as _subtitle_hmac
+
+_SUBTITLE_BINDING_KEY = os.urandom(32)
+
+
+def _subtitle_binding(boundary: Any, project_id: str, identity: Any) -> str:
+    # Directory size can change with an edit; only include stable identity fields.
+    data = json.dumps([str(boundary.hermes_home), project_id, identity.canonical_path,
+                       identity.volume_serial, identity.file_id], ensure_ascii=True).encode("ascii")
+    return _subtitle_hmac.new(_SUBTITLE_BINDING_KEY, data, "sha256").hexdigest()
+
+
+def _check_subtitle_binding(binding: str | None, boundary: Any, project_id: str, identity: Any) -> None:
+    if binding is not None and not _subtitle_hmac.compare_digest(binding, _subtitle_binding(boundary, project_id, identity)):
+        raise _subtitles_module("subtitles").SubtitleRefusal(
+            "subtitle_binding_changed", "The project folder could not be verified. Reopen the project to continue."
+        )
+
+
 _SUBTITLES_JOBS: dict[str, dict[str, Any]] = {}
 _SUBTITLES_JOBS_LOCK = _thread.RLock()
 _SUBTITLES_WAIT_MS_MAX = 20_000
@@ -24,11 +43,13 @@ def _subtitles_module(name: str) -> Any:
 
 class SubtitlesReadRequest(_ProjectRequest):
     project_ref: ProjectReference
+    subtitle_binding: str = Field(default=None, pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
     timeline_id: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class SubtitlesApplyRequest(_ProjectRequest):
     project_ref: ProjectReference
+    subtitle_binding: str = Field(default=None, pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
     expected_revision: int = Field(ge=0)
     timeline_id: str | None = Field(default=None, min_length=1, max_length=120)
     ops: list[dict[str, Any]] = Field(min_length=1, max_length=200)
@@ -41,6 +62,7 @@ class SubtitlesRange(BaseModel):
 
 class SubtitlesTranscribeRequest(_ProjectRequest):
     project_ref: ProjectReference
+    subtitle_binding: str = Field(default=None, pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
     timeline_id: str | None = Field(default=None, min_length=1, max_length=120)
     range: SubtitlesRange | None = None
     # Which sound is heard: the dialogue (dialogue tracks + picture clips with their sound on), or every audible sound.
@@ -79,10 +101,15 @@ def _subtitles_refusal(exc: BaseException) -> dict[str, Any]:
     return {"ok": False, "reason_code": code, "message": getattr(exc, "message", str(exc)), "error": {"code": code, "message": getattr(exc, "message", str(exc))}}
 
 
-def _subtitles_cut(project_ref: ProjectReference, timeline_id: str | None) -> tuple[str, dict[str, Any], dict[str, Any]]:
+def _subtitles_cut(project_ref: ProjectReference, timeline_id: str | None, binding: str | None = None) -> tuple[str, dict[str, Any], dict[str, Any]]:
     """(directory, the timeline state, the chosen timeline) of the project; refuses a missing cut."""
     directory = _project_reference_directory(project_ref)
-    _revision, state = _timeline_current(_project_store_factory(), directory, project_ref.project_id)
+    store = _project_store_factory()
+    if binding is not None:
+        folder = store.boundary.validate_project_directory(directory, operation="open")
+        _check_subtitle_binding(binding, store.boundary, project_ref.project_id, store.boundary.pin_directory(folder))
+        directory = str(folder)
+    _revision, state = _timeline_current(store, directory, project_ref.project_id)
     wanted = timeline_id or state.get("active")
     timeline = next((t for t in state.get("timelines") or () if t.get("id") == wanted), None)
     if timeline is None:
@@ -128,8 +155,11 @@ def _subtitles_announce(project_id: str, revision: int) -> None:
 async def projects_subtitles_read(request: SubtitlesReadRequest) -> dict[str, Any]:
     """The cut's subtitle track ST1: style, rules, cues {id, start, end, text, words, lines, qc, edited, by}, states."""
     def work() -> dict[str, Any]:
-        directory, _state, timeline = _subtitles_cut(request.project_ref, request.timeline_id)
-        with _subtitles_store().open(directory, request.project_ref.project_id) as tx:
+        directory, _state, timeline = _subtitles_cut(request.project_ref, request.timeline_id, request.subtitle_binding)
+        subtitles = _subtitles_store()
+        with subtitles.open(directory, request.project_ref.project_id) as tx:
+            if request.subtitle_binding is not None:
+                _check_subtitle_binding(request.subtitle_binding, subtitles.boundary, request.project_ref.project_id, tx.identity)
             doc = tx.load()
         return _subtitles_answer(doc, timeline)
     try:
@@ -143,9 +173,12 @@ async def projects_subtitles_apply(request: SubtitlesApplyRequest) -> dict[str, 
     """Edit verbs on the cut's subtitles, atomically, against expected_revision (the hand and Hermes alike)."""
     def work() -> dict[str, Any]:
         S = _subtitles_module("subtitles")
-        directory, _state, timeline = _subtitles_cut(request.project_ref, request.timeline_id)
+        directory, _state, timeline = _subtitles_cut(request.project_ref, request.timeline_id, request.subtitle_binding)
         rate, total, cuts, _fmt = _subtitles_cut_facts(timeline)
-        with _subtitles_store().open(directory, request.project_ref.project_id) as tx:
+        subtitles = _subtitles_store()
+        with subtitles.open(directory, request.project_ref.project_id) as tx:
+            if request.subtitle_binding is not None:
+                _check_subtitle_binding(request.subtitle_binding, subtitles.boundary, request.project_ref.project_id, tx.identity)
             doc = tx.load()
             if request.expected_revision != doc["revision"]:
                 return {"ok": False, "reason_code": "subtitles_conflict", "message": f"The subtitles are at revision {doc['revision']}.",
@@ -257,14 +290,9 @@ def _subtitles_dedupe(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def _subtitles_transcribe_work(request: SubtitlesTranscribeRequest, by: str, progress: Any) -> dict[str, Any]:
+def _subtitles_recognize(request: SubtitlesTranscribeRequest, timeline: dict[str, Any], rate: dict[str, int],
+                         lo: int, hi: int, progress: Any) -> tuple[list[dict[str, Any]], str | None]:
     S = _subtitles_module("subtitles")
-    directory, state, timeline = _subtitles_cut(request.project_ref, request.timeline_id)
-    rate, total, cuts, _fmt = _subtitles_cut_facts(timeline)
-    lo = request.range.in_frame if request.range else 0
-    hi = request.range.out_frame if request.range else total
-    if hi <= lo:
-        raise S.SubtitleRefusal("invalid_range", "The range needs in < out.")
     resolver = _timeline_module("resolver")
     lookups = _timeline_lookups(request.project_ref.project_id)
     lookups.pop("music_file", None)
@@ -291,8 +319,23 @@ def _subtitles_transcribe_work(request: SubtitlesTranscribeRequest, by: str, pro
             language = language or files[path].get("language")
         words += _subtitles_record_words(files[path].get("words") or [], src, rate)
     words = [w for w in _subtitles_dedupe(words) if lo <= w["start"] < hi]
+    return words, language
+
+
+def _subtitles_transcribe_work(request: SubtitlesTranscribeRequest, by: str, progress: Any) -> dict[str, Any]:
+    S = _subtitles_module("subtitles")
+    directory, state, timeline = _subtitles_cut(request.project_ref, request.timeline_id, request.subtitle_binding)
+    rate, total, cuts, _fmt = _subtitles_cut_facts(timeline)
+    lo = request.range.in_frame if request.range else 0
+    hi = request.range.out_frame if request.range else total
+    if hi <= lo:
+        raise S.SubtitleRefusal("invalid_range", "The range needs in < out.")
+    words, language = _subtitles_recognize(request, timeline, rate, lo, hi, progress)
     progress(0.95, "split")
-    with _subtitles_store().open(directory, request.project_ref.project_id) as tx:
+    subtitles = _subtitles_store()
+    with subtitles.open(directory, request.project_ref.project_id) as tx:
+        if request.subtitle_binding is not None:
+            _check_subtitle_binding(request.subtitle_binding, subtitles.boundary, request.project_ref.project_id, tx.identity)
         doc = tx.load()
         fresh_track = timeline["id"] not in doc["timelines"]
         entry = S.timeline_entry(doc, timeline["id"], create=True)
@@ -316,7 +359,7 @@ def _subtitles_job_public(job: dict[str, Any]) -> dict[str, Any]:
 async def projects_subtitles_transcribe(request: SubtitlesTranscribeRequest) -> dict[str, Any]:
     """Create subtitles from audio: a job that transcribes the cut's sound locally and writes the cues."""
     try:
-        _subtitles_cut(request.project_ref, request.timeline_id)
+        _subtitles_cut(request.project_ref, request.timeline_id, request.subtitle_binding)
     except (studio_core.ProjectError, ValueError) as exc:
         return _subtitles_refusal(exc)
     by = _film_caller()

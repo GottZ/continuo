@@ -7,15 +7,14 @@ arguments are read from the edit algebra itself (timeline/ops.py), so the text c
 """
 from __future__ import annotations
 
+import inspect
 import re
 
 import pytest
 
-from tests.backend.helpers import repository_root
 from tests.backend.test_agent_route_tools import load_tools
+from tests.backend.test_timeline_ops import ops
 
-ROOT = repository_root()
-OPS = ROOT / "backend" / "film-suite" / "dashboard" / "timeline" / "ops.py"
 # Verbs whose op_ function checks its arguments directly; the description must name every required one.
 DIRECT = ("overwrite", "split", "trim", "roll", "slip", "move", "delete", "swap_take", "set_label", "add_marker",
           "move_marker", "remove_marker", "place_music", "fit_to_beats")
@@ -25,7 +24,7 @@ VIA_HELPER = {"append": ("clip",), "insert": ("clip", "at_frame"), "set_audio": 
 
 
 def required_arguments(verb: str) -> tuple[str, ...]:
-    source = OPS.read_text(encoding="utf-8")
+    source = inspect.getsource(ops.OPS[verb])
     match = re.search(rf"def op_{verb}\(state, args, ctx\):\s*\n\s*_args\(args, \(([^)]*)\)", source)
     assert match, f"ops.py: op_{verb} no longer checks its arguments on its first line; update this test"
     return tuple(re.findall(r'"([a-z_0-9]+)"', match.group(1)))

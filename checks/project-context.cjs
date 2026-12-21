@@ -25,9 +25,9 @@ const projectRest = new Function('url', 'opts', `
   const body = (opts && opts.body) || {}
   const P = { project_id: '${PID}', name: 'Dock', revision: 1 }
   if (url === '/projects/recent') return { projects: [{ project_id: 'prj_' + 'e'.repeat(32), name: 'Recent One' }] }
-  if (url === '/projects/open') return { project: P, shoot: { revision: 3, state: { h3Prompt: 'from project', selectedProviderId: 'comfyui-local', selectedTargetId: 'minimax-h3-t2v' } } }
-  if (url === '/projects/open-recent') return { project: { ...P, project_id: body.project_id, name: 'Recent One' }, shoot: { revision: 2, state: {} } }
-  if (url === '/projects/create') return { project: { ...P, name: body.name }, shoot: { revision: 1, state: body.copy_state || {} } }
+  if (url === '/projects/open') return { subtitle_binding: 'a'.repeat(64), project: P, shoot: { revision: 3, state: { h3Prompt: 'from project', selectedProviderId: 'comfyui-local', selectedTargetId: 'minimax-h3-t2v' } } }
+  if (url === '/projects/open-recent') return { subtitle_binding: 'a'.repeat(64), project: { ...P, project_id: body.project_id, name: 'Recent One' }, shoot: { revision: 2, state: {} } }
+  if (url === '/projects/create') return { subtitle_binding: 'a'.repeat(64), project: { ...P, name: body.name }, shoot: { revision: 1, state: body.copy_state || {} } }
   if (url === '/projects/state' && opts.method === 'PUT') { S.puts = (S.puts || 0) + 1; return S.conflict ? { error: { code: 'project_conflict' } } : { revision: 10 + S.puts } }
   if (url === '/projects/state') return { revision: 42 }
   if (url === '/projects/metadata') return { project_id: '${PID}', revision: 2, approved_roots: body.approved_roots }
@@ -201,7 +201,7 @@ void runSuite('project-context', async check => {
         await m.page.getByRole('button', { name: 'Create', exact: true }).click()
         await m.page.waitForFunction(() => window.__requests.some(r => r.url === '/projects/create'))
         const body = (await m.sentRequests()).find(r => r.url === '/projects/create').body
-        assert.deepEqual(body, { directory: 'D:\\projects\\dock', name: 'Dock', copy_state: null })
+        assert.deepEqual(body, { bind_subtitles: true, directory: 'D:\\projects\\dock', name: 'Dock', copy_state: null })
       })
       await check('after create the start screen gives way to the work, still no status bar chip', async () => {
         await m.page.waitForFunction(() => !document.querySelector('[data-testid="project-start"]'))
@@ -238,7 +238,7 @@ void runSuite('project-context', async check => {
       await m.page.getByRole('button', { name: 'Open folder…', exact: true }).click() // dialog label (was Open Project)
       await waitText(m, /Project: Dock/)
       await check('native open goes through /projects/open with the picked directory', async () => {
-        assert.deepEqual((await m.sentRequests()).find(r => r.url === '/projects/open').body, { directory: 'D:\\projects\\dock' })
+        assert.deepEqual((await m.sentRequests()).find(r => r.url === '/projects/open').body, { bind_subtitles: true, directory: 'D:\\projects\\dock' })
       })
       await check('the workspace is remounted with the project state', async () => {
         await m.page.waitForFunction(() => document.querySelector('textarea') && document.querySelector('textarea').value === 'from project')
@@ -306,7 +306,7 @@ void runSuite('project-context', async check => {
       await m.page.locator('[data-testid="project-recent"]', { hasText: 'Recent One' }).click() // B-S1 tile (name + item line; was a button named exactly Recent One)
       await waitText(m, /Project: Recent One/)
       await check('a recent project re-resolves through /projects/open-recent', async () => {
-        assert.deepEqual((await m.sentRequests()).find(r => r.url === '/projects/open-recent').body, { project_id: 'prj_' + 'e'.repeat(32) })
+        assert.deepEqual((await m.sentRequests()).find(r => r.url === '/projects/open-recent').body, { bind_subtitles: true, project_id: 'prj_' + 'e'.repeat(32) })
       })
       await check('Change project with no active work returns to the chooser', async () => {
         await m.page.getByRole('button', { name: 'Change project' }).click()

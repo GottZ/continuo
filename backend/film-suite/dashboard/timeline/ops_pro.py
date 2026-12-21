@@ -47,8 +47,8 @@ STATE_OPS: tuple[str, ...] = ("duplicate_timeline",)
 
 
 def _o():
-    from . import ops
-    return ops
+    from . import ops_core  # the kernel's helpers (ops.py imports this module)
+    return ops_core
 
 
 def _speed(args: dict[str, Any]) -> dict[str, int]:

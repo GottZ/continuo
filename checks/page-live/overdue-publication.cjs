@@ -29,7 +29,7 @@ module.exports = PL => async () => {
       PL.step(details.some(d => d.text === 'Still saving into Media' && !d.clipped), `W47Publication ${width} ${light ? 'light' : 'dark'} ${JSON.stringify(details)}`)
       // w47-q4 item 2: a fetch the list deadline cut says so plainly, never "saving".
       const fetch = await page.locator(LIST + ' [data-job-id="w47-fetch"]').evaluate(row => [...row.querySelectorAll('.fsp-job-status')].map(e => ({text: e.textContent.trim(), clipped: e.scrollWidth > e.clientWidth + 1, w: e.clientWidth, need: e.scrollWidth})))
-      PL.step(fetch.some(d => d.text === 'Slow to arrive; tried again on the next look' && !d.clipped) && !fetch.some(d => /saving/i.test(d.text)), `W47Publication fetch deadline ${width} ${light ? 'light' : 'dark'} ${JSON.stringify(fetch)}`)
+      PL.step(fetch.some(d => d.text === 'Image delayed · Automatic fetch on next check' && !d.clipped) && !fetch.some(d => /saving/i.test(d.text)), `W47Publication fetch deadline ${width} ${light ? 'light' : 'dark'} ${JSON.stringify(fetch)}`)
       await PL.shot(`w47-publication-${width}-${light ? 'light' : 'dark'}`)
     }
   }

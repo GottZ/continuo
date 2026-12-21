@@ -11,7 +11,7 @@ import { InspectorHead } from "../shared/ui/components/inspector.js";
 import { FwNumber, FwSection } from "../shared/ui/primitives/slider.js";
 import { SHOT_FIELDS, SHOT_LENSES, SHOT_ROLES, SHOT_VOCAB, durText, shotCodes } from "./shot-vocab.js";
 import { shotOf } from "./shot-plan-store.js";
-import { ConflictNotice } from "./plan-sync.js";
+import { ConflictNotice, MarksWarning } from "./plan-sync.js";
 
 const NONE = ''
 const CUSTOM = 'custom'
@@ -78,6 +78,7 @@ function ShotTab({ shot, sceneNumber, plan, items, ownerScope, onWrite, elements
   const pane = children => jsx('div', { className: 'fw-insp-b fw-ins-b fss2-insp-pane', role: 'tabpanel', 'data-testid': 'plan-shot-tab', 'data-shot': shot.id, children })
   return pane([
     jsx(ConflictNotice, {}, 'conflict'),
+    jsx(MarksWarning, { plan }, 'marks'),
     jsx(InspectorHead, { testid: 'plan-shot-head', name: jsxs('span', { className: 'fss2-insp-t fpl-title-row', title: `${shot.number} ${shot.text}`, children: [jsx('span', { className: 'fss2-insp-num', children: shot.number }, 'n'), jsx(ShotTitle, { shot, onRename }, 't')] }), meta: sceneNumber ? `Scene ${sceneNumber}` : null }, 'h'),
     jsx(FwSection, { id: 'pictures', icon: 'image', title: 'Pictures', open: open('pictures', pictures.length > 0), onToggle: toggle('pictures', pictures.length > 0), testid: 'plan-sec-pictures',
       value: pictures.length ? String(pictures.length) : 'none',

@@ -34,7 +34,7 @@ import importlib.util as _win_io_import
 _win_io_spec = _win_io_import.spec_from_file_location("film_suite_project_store_win_io", Path(__file__).with_name("win_io.py"))
 _win_io = _win_io_import.module_from_spec(_win_io_spec)
 _win_io_spec.loader.exec_module(_win_io)
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from .path_boundary import _local_path  # lane w34-sec: the lexical UNC / device guard (local_path.py)
 from .path_boundary import (
@@ -527,11 +527,23 @@ def _root_offline(root: str, exc: ProjectError) -> bool:
     """True when ``root`` is an absolute folder that cannot be reached now (missing, or its volume unplugged)."""
     if getattr(exc, "code", None) not in ("project_not_found", "project_unavailable") or not os.path.isabs(root):
         return False
-    if any(ch in root for ch in "\x00<>\"|?*"):
+    if os.name != "posix" and any(ch in root for ch in "\x00<>\"|?*"):
         return False
-    # Lane p13-prjb finding 5 (cold review p13-prj Minor 3): only a folder on a named drive can be offline (Resolve:
-    # media is offline when its VOLUME is missing). A rooted path without a drive (\\missing) or a folder below an
-    # existing file can never be a folder, so it stays refused as before p13-prj.
+    if os.name == "posix":
+        # A POSIX absolute path has no drive. Only a genuinely missing suffix of a local directory path is offline.
+        if exc.code != "project_not_found" or _local_path.remote_path_reason(root) is not None:
+            return False
+        path = Path(root)
+        try:
+            for prefix in (*reversed(path.parents), path):
+                if not stat.S_ISDIR(prefix.lstat().st_mode):
+                    return False  # an existing file or symlink is not an offline directory
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        return False
+    # On Windows a rooted path without an explicit drive is not a fully qualified local path.
     if not os.path.splitdrive(root)[0]:
         return False
     try:
@@ -3006,6 +3018,8 @@ class ProjectStore:
                     self._timeline_receipts_write_locked(project_dir, project_id, identity, [*live, entry])
                 elif len(live) != len(entries):
                     self._timeline_receipts_write_locked(project_dir, project_id, identity, live)
+                # The place mark rises before the document is published (never below a written place).
+                self._place_mark_raise_locked(project_dir, project_id, identity, current, state)
                 state_identity = self.boundary.pin_directory(state_dir)
                 target = state_dir / "timeline.json"
                 if current is None:
@@ -3069,6 +3083,132 @@ class ProjectStore:
             if envelope["revision"] != revision:
                 raise ProjectError("invalid_timeline", f"{path.name} holds revision {envelope['revision']}")
             return {**self._timeline_public(envelope), **{key: envelope[key] for key in ("reason", "changes") if key in envelope}}
+
+    # The highest place number this project ever issued, state/timeline.place-mark.json
+    # (its own small file: the timeline envelope and older readers stay as they are). Only increasing: write_timeline
+    # raises it BEFORE the timeline is published, so no written place can be above it; Undo, Redo, a whole write, a copy
+    # or a split never lower it. A project without the file derives it once in memory from its kept revisions and place
+    # jobs and stores it with its next write; a read never writes. A hand-edited lower mark is corrected upward by the
+    # ids the current document and the place jobs hold.
+    _PLACE_MARK = "timeline.place-mark.json"
+    _PLACE_MARK_SCHEMA = "studio.place-mark/1"
+    _PLACE_NUMBER_RE = re.compile(r"^place_(\d{1,9})$")
+    _PLACE_MARK_DERIVED: dict[tuple[str, int, str], int] = {}
+
+    @classmethod
+    def _place_numbers(cls, state: Any) -> int:
+        best = 0
+        for slot in (state or {}).get("slots") or ():
+            match = cls._PLACE_NUMBER_RE.fullmatch(slot.get("id") or "") if isinstance(slot, dict) else None
+            if match:
+                best = max(best, int(match.group(1)))
+        return best
+
+    def _place_mark_stored_locked(self, project_dir: Path, project_id: str) -> int | None:
+        path = project_dir / "state" / self._PLACE_MARK
+        if not os.path.lexists(path):
+            return None
+        value = _loads_bounded(_read_regular(self.boundary, path, max_bytes=4096))
+        if (not isinstance(value, dict) or set(value) != {"schema", "project_id", "mark"} or value["schema"] != self._PLACE_MARK_SCHEMA
+                or value["project_id"] != project_id or isinstance(value["mark"], bool) or not isinstance(value["mark"], int) or value["mark"] < 0):
+            raise ProjectError("invalid_timeline", "the place mark file is invalid")
+        return value["mark"]
+
+    def _place_mark_locked(self, project_dir: Path, project_id: str, current: dict[str, Any] | None) -> tuple[int, bool]:
+        """(mark, stored?): the stored mark, or derived from the kept revisions and place jobs; never below the current
+        document's or the place jobs' own ids."""
+        jobs = self._place_jobs_locked(project_dir, project_id)["jobs"]
+        floor = max([self._place_numbers(current["state"] if current else None)]
+                    + [self._place_numbers({"slots": [{"id": e["binding"]["place"]}]}) for e in jobs])
+        stored = self._place_mark_stored_locked(project_dir, project_id)
+        if stored is not None:
+            return max(stored, floor), True
+        key = (str(project_dir), 0 if current is None else current["revision"], "" if current is None else current["updated_at"])
+        if key not in self._PLACE_MARK_DERIVED:
+            derived = 0
+            for _number, path in self._timeline_revision_files(project_dir / "state"):
+                derived = max(derived, self._place_numbers(self._timeline_file_locked(path, project_id)["state"]))
+            while len(self._PLACE_MARK_DERIVED) >= 64:
+                self._PLACE_MARK_DERIVED.pop(next(iter(self._PLACE_MARK_DERIVED)))
+            self._PLACE_MARK_DERIVED[key] = derived
+        return max(self._PLACE_MARK_DERIVED[key], floor), False
+
+    def read_place_mark(self, directory: str | Path, *, project_id: str) -> int:
+        """The highest place number ever issued in this project (read only)."""
+        project_id, project_dir, identity = self._timeline_open(directory, project_id)
+        with self.boundary.project_lock(project_dir):
+            self._timeline_scope_locked(project_dir, identity, project_id)
+            return self._place_mark_locked(project_dir, project_id, self._timeline_locked(project_dir, project_id))[0]
+
+    def _place_mark_raise_locked(self, project_dir: Path, project_id: str, identity: Any, current: dict[str, Any] | None, state: Any) -> None:
+        mark, stored = self._place_mark_locked(project_dir, project_id, current)
+        target = max(mark, self._place_numbers(state))
+        if stored and target == self._place_mark_stored_locked(project_dir, project_id):
+            return
+        if not stored and target == 0:
+            return
+        state_dir = project_dir / "state"
+        payload = (json.dumps({"schema": self._PLACE_MARK_SCHEMA, "project_id": project_id, "mark": target}, sort_keys=True) + "\n").encode("utf-8")
+        state_identity = self.boundary.pin_directory(state_dir)
+        path = state_dir / self._PLACE_MARK
+        if os.path.lexists(path):
+            self._atomic_replace_file(state_dir, path, payload, max_bytes=4096, expected_directory_identity=state_identity)
+        else:
+            self._atomic_create_file(project_dir, state_dir, path, payload, project_identity=identity, directory_identity=state_identity)
+
+    # Generation jobs of a clip's own place, state/timeline.place-jobs.json, its own
+    # revision; the pure rules are timeline/place_jobs.py. Read under the project lock, never written by a read.
+    _PLACE_JOBS = "timeline.place-jobs.json"
+
+    @classmethod
+    def _place_jobs_module(cls) -> Any:
+        cls._timeline_document()
+        import importlib as _importlib
+
+        return _importlib.import_module(cls._TIMELINE_PACKAGE + ".place_jobs")
+
+    def _place_jobs_locked(self, project_dir: Path, project_id: str) -> dict[str, Any]:
+        jobs = self._place_jobs_module()
+        path = project_dir / "state" / self._PLACE_JOBS
+        if not os.path.lexists(path):
+            return jobs.empty(project_id)
+        raw = _read_regular(self.boundary, path, max_bytes=jobs.MAX_BYTES)
+        try:
+            return jobs.check(_loads_bounded(raw), project_id)
+        except jobs.TimelineError as exc:
+            raise ProjectError("invalid_timeline", str(exc)) from exc
+
+    def read_place_jobs(self, directory: str | Path, *, project_id: str) -> dict[str, Any]:
+        project_id, project_dir, identity = self._timeline_open(directory, project_id)
+        with self.boundary.project_lock(project_dir):
+            self._timeline_scope_locked(project_dir, identity, project_id)
+            return self._place_jobs_locked(project_dir, project_id)
+
+    def write_place_jobs(self, directory: str | Path, *, project_id: str, expected_revision: int, ledger: dict[str, Any]) -> dict[str, Any]:
+        """Save ``ledger`` as the next revision of the place jobs (place_jobs_conflict when it moved on)."""
+        jobs = self._place_jobs_module()
+        project_id, project_dir, identity = self._timeline_open(directory, project_id)
+        with self.boundary.project_lock(project_dir):
+            manifest = self._timeline_scope_locked(project_dir, identity, project_id)
+            if self._state_locked(project_dir, manifest) is None:
+                self._create_default_state_locked(project_dir, manifest)
+            current = self._place_jobs_locked(project_dir, project_id)
+            if isinstance(expected_revision, bool) or expected_revision != current["revision"]:
+                raise ProjectError("place_jobs_conflict", "the place jobs changed since they were read")
+            try:
+                fresh = jobs.check({**copy.deepcopy(ledger), "schema": jobs.SCHEMA, "project_id": project_id, "revision": current["revision"] + 1}, project_id)
+                payload = jobs.payload(fresh)
+            except jobs.TimelineError as exc:
+                raise ProjectError(exc.code, str(exc)) from exc
+            _loads_bounded(payload)
+            state_dir = project_dir / "state"
+            state_identity = self.boundary.pin_directory(state_dir)
+            target = state_dir / self._PLACE_JOBS
+            if os.path.lexists(target):
+                self._atomic_replace_file(state_dir, target, payload, max_bytes=jobs.MAX_BYTES, expected_directory_identity=state_identity)
+            else:
+                self._atomic_create_file(project_dir, state_dir, target, payload, project_identity=identity, directory_identity=state_identity)
+            return fresh
 
     @classmethod
     def _timeline_schema(cls) -> Any:
@@ -4160,6 +4300,13 @@ class RecentProjectStore:
         return result
 
     def open_recent(self, project_id: str) -> dict[str, Any]:
+        result, _directory = self._open_recent_selected(project_id, repair_corrupt=True)
+        return result
+
+    def _open_recent_selected(
+        self, project_id: str, check_directory: Callable[[str], None] | None = None, *, repair_corrupt: bool = False
+    ) -> tuple[dict[str, Any], str]:
+        """Keep the locked selection private and separate from the public result."""
         if not isinstance(project_id, str) or not _PROJECT_ID_RE.fullmatch(project_id):
             raise ProjectError("invalid_project", "project identity is invalid")
         try:
@@ -4169,6 +4316,9 @@ class RecentProjectStore:
                 try:
                     entries, snapshot = self._read_entries()
                 except (ProjectError, ValueError, OSError, TypeError, UnicodeError) as exc:
+                    # The route's former read-only preflight never repaired an unreadable registry.
+                    if not repair_corrupt:
+                        raise
                     try:
                         corrupt = self._registry_snapshot()
                     except (ProjectError, ValueError, OSError):
@@ -4186,6 +4336,8 @@ class RecentProjectStore:
                 entry = next((item for item in entries if item["project_id"] == project_id), None)
                 if entry is None:
                     raise ProjectError("project_not_found", "recent project is unavailable")
+                if check_directory is not None:
+                    check_directory(entry["directory"])
                 try:
                     manifest = self.project_store.read_project(
                         entry["directory"], expected_project_id=project_id
@@ -4220,7 +4372,7 @@ class RecentProjectStore:
                 }
                 if warning is not None:
                     result["warning"] = warning
-                return result
+                return result, entry["directory"]
         except ProjectError:
             raise
         except (OSError, ValueError, TypeError, UnicodeError) as exc:

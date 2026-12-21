@@ -351,6 +351,8 @@ def assemble(*, track_sha256: str, duration: float, clock: Clock, engine_sha256:
             row = _track(tid, name, (res.get("engine") or {}).get("id") or eid, (res.get("engine") or {}).get("version") or ver,
                          "ready", confidence=conf, data=data, kind=kind)
             row["source"] = res.get("source") or "lyrics"
+            if res.get("line_timing_note"):
+                row["line_timing_note"] = res["line_timing_note"]
             if isinstance(res.get("language"), str):  # w24-rest AUD-066: the recognizer's language (the lyrics draft names it)
                 row["language"] = res["language"]
             row["lines"] = [{"t": ln["start"], "end": ln["end"], "bar": clock.bar(ln["start"]), "text": ln["text"]} for ln in res.get("lines") or []]
@@ -544,6 +546,11 @@ def words_from_vocals(vocals: str | None) -> dict[str, Any]:
     segments = [s for s in out.get("segments") or [] if s.get("words")]
     if float(out.get("speech_s") or 0.0) < _asr_module().SONG_MIN_SPEECH_S or not segments:
         return {"ok": False, "reason": "no_vocals", "engine": engine}
+    try:
+        import soundfile  # noqa: F401 - availability decides whether vocal timing can be measured
+        timing_note = None
+    except Exception:  # noqa: BLE001 - match the optional stem-reader fallback below
+        timing_note = "soundfile is unavailable. Vocal onsets and unrecognized sung spans were not measured; line starts use recognized timing."
     words = [{"word": w["w"], "start": float(w["start"]), "end": float(w["end"]), "confidence": w.get("p")} for s in segments for w in s["words"]]
     lines = lyric_lines_from_segments(segments)
     # w18-amapc (AUD-138): every line starts where its singing starts in the vocal stem (LINES_RULE lines-4; w18-amapd
@@ -555,7 +562,7 @@ def words_from_vocals(vocals: str | None) -> dict[str, Any]:
     probs = [w["confidence"] for w in words if isinstance(w["confidence"], (int, float))]
     return {"ok": True, "source": "transcribed", "words": words, "lines": lines, "engine": engine, "language": out.get("language"),
             "confidence": round(sum(probs) / len(probs), 3) if probs else None,
-            "confidence_basis": "mean word probability of the recognizer"}
+            "confidence_basis": "mean word probability of the recognizer", **({"line_timing_note": timing_note} if timing_note else {})}
 
 
 LINES_RULE = "lines-5"  # w18-amapb lyric-line rule + w18-amapc line starts on the vocal onsets + w18-amapd D4 previous word yields (part of the words cache key)

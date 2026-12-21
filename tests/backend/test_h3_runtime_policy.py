@@ -323,6 +323,211 @@ class FirstTakeTests(unittest.TestCase):
         self.api._h3_note_runtime(row, health)
         self.api._h3m_module.merge_take_facts(self.api._h3_facts_root(), row.studio_job_id, {"effective_frames": 124})
 
+    async def _overlap_sidecar_polls(self, *, missing):
+        api = self.api
+        row = self._row("studio:overlap", "minimax-h3-extend-mctx-v1")
+        row.published_identity = "e" * 64
+        row.provider_output_identity_json = api._comfy_job_store_module.canonical_request_json({
+            "sha256": "a" * 64, "published_identity": row.published_identity, "bytes": 1234})
+        running = copy.copy(row)
+        running.state, running.is_terminal, running.provider_job_id = "running", False, "provider"
+        root = api._h3_facts_root()
+        api._h3m_module.merge_take_facts(root, row.studio_job_id, dict(
+            runtime_tested=False, runtime=UPDATED, effective_frames=90, canvas=dict(width=864, height=480),
+            continuation=dict(relation="extends", sources=["b" * 64], new_frames=51, source_frame=106),
+            expected_raw_starts=[68], motion_state="measured", freeze_check={}))
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def view(_identity):
+            started.set()
+            await release.wait()
+            if missing:
+                raise FileNotFoundError
+            pin = dict(source_id="b" * 64, source_kind="clip", place="before", source_start=68, source_frames=39)
+            meta = dict(format="mctx_v1", self_id="a" * 64, relation="extends", pins=json.dumps([pin]),
+                        width="864", height="480", raw_frames="90", pinned_head_frames="35", pinned_tail_frames="0",
+                        delivered_frames="55", parent_join_frame="103")
+            header = json.dumps({"__metadata__": meta}).encode()
+            return len(header).to_bytes(8, "little") + header
+
+        request = mock.Mock(id=row.studio_job_id)
+        outcome = mock.Mock(kind="ready", output_identity={"filename": "take.mp4"})
+        policy = api._comfy_provider_module.runtime_policy
+        with (
+            mock.patch.object(api, "_v4_expected_scope", return_value=(None, True)),
+            mock.patch.object(api, "_comfy_assets", return_value=({"capabilities": {"duration": {"fps": 24}}}, {})),
+            mock.patch.object(api._comfy_store(), "get_scoped", side_effect=[running, row, row]),
+            mock.patch.object(api, "_private_ops") as ops,
+            mock.patch.object(api, "_receipt_from_job", return_value={}),
+            mock.patch.object(api, "_v4_deliver_ready", new=mock.AsyncMock(return_value=row)),
+            mock.patch.object(api._comfy_provider_module, "comfy_poll_v4", new=mock.AsyncMock(return_value=outcome)),
+            mock.patch.object(api._comfy_client_module, "ComfyUIClient") as client,
+            mock.patch.object(api._h3_mctx_module, "sha256_file", return_value="a" * 64),
+            mock.patch.object(policy, "verify_take_output", return_value=None) as verify,
+            mock.patch.object(policy, "record_tested", wraps=policy.record_tested) as record,
+        ):
+            ops.return_value.recover_delivery_before_provider.return_value = None
+            ops.return_value.saved_path_for_receipt.return_value = str(self.dir / "take.mp4")
+            client.return_value.view = mock.AsyncMock(side_effect=view)
+            first = asyncio.create_task(api._v4_poll_route(request, None))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=5)
+                self.assertEqual(await api._v4_poll_route(request, None), {})
+                pending = api._h3m_module.read_take_facts(root, row.studio_job_id)
+                verify.assert_not_called()
+                record.assert_not_called()
+            finally:
+                release.set()
+                result = await first
+            self.assertEqual(result, {})
+            self.assertNotIn("runtime_check", pending)
+            self.assertNotIn("mctx_state", pending)
+            facts = api._h3m_module.read_take_facts(root, row.studio_job_id)
+            self.assertEqual(facts["mctx_state"], "missing" if missing else "paired")
+            self.assertEqual(facts["runtime_check"], "unverified" if missing else "passed")
+            self.assertEqual(await api._v4_poll_route(request, None), {})
+            client.return_value.view.assert_awaited_once()
+            if missing:
+                verify.assert_not_called()
+                record.assert_not_called()
+                self.assertFalse(self.record.exists())
+            else:
+                verify.assert_called_once()
+                self.assertEqual(verify.call_args.kwargs["frames"], 55)
+                record.assert_called_once()
+                entries = json.loads(self.record.read_text(encoding="utf-8"))["entries"]
+                self.assertEqual([entry["studio_job_id"] for entry in entries], [row.studio_job_id])
+
+    def test_ready_poll_waits_for_continuation_pair_before_runtime_check(self):
+        asyncio.run(self._overlap_sidecar_polls(missing=False))
+
+    def test_completed_missing_sidecar_is_unverified(self):
+        asyncio.run(self._overlap_sidecar_polls(missing=True))
+
+    def _check_delivery(self, role, facts, expected):
+        row = self._row("studio:delivery", f"minimax-h3-{role}-mctx-v1")
+        row.published_identity = "e" * 64
+        row.provider_output_identity_json = self.api._comfy_job_store_module.canonical_request_json({
+            "sha256": "a" * 64, "published_identity": row.published_identity, "bytes": 1234})
+        policy = self.api._comfy_provider_module.runtime_policy
+        store = self.api._h3m_module
+        with mock.patch.object(store, "read_take_facts", return_value=facts), \
+                mock.patch.object(store, "merge_take_facts") as merge, \
+                mock.patch.object(self.api, "_private_ops") as ops, \
+                mock.patch.object(policy, "verify_take_output", return_value=None) as verify, \
+                mock.patch.object(policy, "record_tested") as record:
+            ops.return_value.saved_path_for_receipt.return_value = "take.mp4"
+            asyncio.run(self.api._h3_verify_runtime(row, object(), self.dir))
+            if expected is None:
+                verify.assert_not_called()
+                record.assert_not_called()
+                self.assertEqual(merge.call_args.args[2], {"runtime_check": "unverified"})
+            else:
+                verify.assert_called_once()
+                self.assertEqual(verify.call_args.kwargs["frames"], expected)
+                self.assertEqual(verify.call_args.kwargs["manifest"]["capabilities"]["duration"]["fps"], 24)
+                record.assert_called_once()
+                self.assertEqual(merge.call_args.args[2], {"runtime_check": "passed"})
+
+    def test_continuation_checks_paired_delivery_not_raw_or_new_frames(self):
+        for role, raw, head, tail, delivered in (("extend", 90, 35, 0, 55), ("prepend", 90, 0, 34, 56),
+                                                  ("bridge", 141, 35, 34, 72)):
+            with self.subTest(role=role):
+                sources = ["b" * 64] + (["c" * 64] if role == "bridge" else [])
+                places = ("before", "after") if role == "bridge" else ("before" if role == "extend" else "after",)
+                pins = [dict(place=place, source_id=source, source_kind="clip", source_frames=39,
+                             source_start=68 if place == "before" else 0, mode="masked")
+                        for place, source in zip(places, sources)]
+                join = {"extend": 103, "prepend": 5, "bridge": 0}[role]
+                meta = dict(self_id="a" * 64, relation=role + "s", parent_id=sources[0], parents=sources,
+                            pins=pins, width=864, height=480,
+                            parent_join_frame=join,
+                            raw_frames=raw, pinned_head_frames=head, pinned_tail_frames=tail, delivered_frames=delivered)
+                continuation = dict(relation=role + "s", sources=sources, new_frames=63 if role == "bridge" else 51)
+                planned = 106 if role == "extend" else 0
+                if role != "bridge":
+                    continuation["source_frame"] = planned
+                facts = dict(runtime_tested=False, runtime={}, effective_frames=raw, mctx_state="paired", mctx=meta,
+                             canvas=dict(width=864, height=480), continuation=continuation)
+                self._check_delivery(role, facts, delivered)
+                starts = [pin["source_start"] for pin in pins]
+                self._check_delivery(role, dict(facts, expected_raw_starts=starts), delivered)
+                for invalid_starts in (None, [], starts + [0], [*starts[:-1], False], [*starts[:-1], 0.0]):
+                    with self.subTest(expected_raw_starts=invalid_starts):
+                        self._check_delivery(role, dict(facts, expected_raw_starts=invalid_starts), None)
+                off_grid = dict(meta, pins=[dict(pins[0], source_start=1), *pins[1:]],
+                                parent_join_frame={"extend": 36, "prepend": 6, "bridge": 0}[role])
+                with self.subTest(case="legacy off grid"):
+                    self._check_delivery(role, dict(facts, mctx=off_grid), None)
+                # The seam is not the selected frame or the raw window boundary.
+                for invalid_join in (join + 1, 1234, False, float(join), None):
+                    with self.subTest(parent_join_frame=invalid_join):
+                        self._check_delivery(role, dict(facts, mctx=dict(meta, parent_join_frame=invalid_join)), None)
+                with self.subTest(case="foreign parent"):
+                    self._check_delivery(role, dict(facts, mctx=dict(meta, parent_id="f" * 64)), None)
+                for i, pin in enumerate(pins):
+                    for start in (-1, False, 68.0 if pin["place"] == "before" else 0.0, "0", None):
+                        with self.subTest(pin=i, start=start):
+                            invalid = [*pins[:i], dict(pin, source_start=start), *pins[i + 1:]]
+                            self._check_delivery(role, dict(facts, mctx=dict(meta, pins=invalid)), None)
+                if role != "bridge":
+                    for frame in (planned + 1, False, float(planned), None):
+                        with self.subTest(frame=frame):
+                            plan = dict(continuation, source_frame=frame)
+                            self._check_delivery(role, dict(facts, continuation=plan), None)
+                    # The pin is raw; the plan's snapped frame is relative to the published parent.
+                    for start, frame in ((0, 38), (51, 54)) if role == "extend" else ((51, 16),):
+                        shifted = dict(meta, pins=[dict(pins[0], source_start=start)],
+                                       parent_join_frame=start + (35 if role == "extend" else 5))
+                        plan = dict(continuation, source_frame=frame)
+                        legacy = dict(facts, mctx=shifted, continuation=plan)
+                        with self.subTest(start=start, frame=frame):
+                            self._check_delivery(role, legacy, delivered)
+                            self._check_delivery(role, dict(legacy, expected_raw_starts=[start]), delivered)
+                            self._check_delivery(role, dict(legacy, expected_raw_starts=[start + 17]), None)
+                if role == "bridge":
+                    reverse = dict(meta, pins=[dict(pins[1], source_start=51), pins[0]],
+                                   parents=sources[::-1], parent_id=sources[1])
+                    legacy = dict(facts, mctx=reverse)
+                    self._check_delivery(role, legacy, delivered)
+                    planned_bridge = dict(legacy, expected_raw_starts=[68, 51])
+                    self._check_delivery(role, planned_bridge, delivered)
+                    wrong_target = dict(reverse, pins=[dict(pins[1], source_start=68), pins[0]])
+                    with self.subTest(case="wrong raw target"):
+                        self._check_delivery(role, dict(planned_bridge, mctx=wrong_target), None)
+                    same = dict(meta, pins=[pins[0], dict(pins[1], source_id=sources[0])], parents=sources[:1])
+                    plan = dict(continuation, sources=sources[:1] * 2)
+                    self._check_delivery(role, dict(facts, mctx=same, continuation=plan, expected_raw_starts=starts),
+                                         delivered)
+                    swapped = [dict(pin, source_id=source) for pin, source in zip(pins, sources[::-1])]
+                    with self.subTest(case="swapped sources"):
+                        self._check_delivery(role, dict(facts, mctx=dict(meta, pins=swapped)), None)
+                wrong = "after" if places[0] == "before" else "before"
+                for invalid in ([], pins + pins[:1], [dict(pins[0], place=wrong), *pins[1:]],
+                                [dict(pins[0], source_kind="image"), *pins[1:]],
+                                [dict(pins[0], source_frames=38), *pins[1:]],
+                                [dict(pins[0], source_frames=39.0), *pins[1:]]):
+                    with self.subTest(invalid=invalid):
+                        self._check_delivery(role, dict(facts, mctx=dict(meta, pins=invalid)), None)
+                trims = [(0, 0), (1, 1)] if role != "bridge" else [(0, tail), (head, 0), (40, 1), (1, 40)]
+                for h, t in trims:
+                    with self.subTest(head=h, tail=t):
+                        bad = dict(meta, pinned_head_frames=h, pinned_tail_frames=t, delivered_frames=raw - h - t)
+                        self._check_delivery(role, dict(facts, mctx=bad), None)
+                with self.subTest(case="inconsistent growth"):
+                    plan = dict(continuation, new_frames=50)
+                    self._check_delivery(role, dict(facts, continuation=plan), None)
+                for change in (dict(mctx_state="missing"), dict(mctx=None), dict(continuation=None),
+                               dict(effective_frames=True), dict(effective_frames=raw + 1)):
+                    with self.subTest(change=change):
+                        self._check_delivery(role, {**facts, **change}, None)
+                for change in (dict(self_id="d" * 64), dict(relation="root"), dict(raw_frames=float(raw)),
+                               dict(delivered_frames=delivered + 1), dict(delivered_frames=True), dict(width=865),
+                               dict(pinned_head_frames=False, delivered_frames=raw - tail),
+                               dict(pinned_tail_frames=-1, delivered_frames=raw - head + 1)):
+                    with self.subTest(change=change):
+                        self._check_delivery(role, dict(facts, mctx={**meta, **change}), None)
+
     def test_passing_first_take_records_the_runtime_then_health_says_tested(self) -> None:
         row = self._row("studio:first")
         self._note(row)

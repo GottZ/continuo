@@ -42,16 +42,98 @@ module.exports = PL => async () => {
     await PL.install('full', { keepChooser: true, session: null, before: RECENT })
     await PL.page.waitForSelector(START, { timeout: 5000 }).catch(() => {})
     await PL.page.waitForSelector(START + ' [data-testid="project-recent"]', { timeout: 3000 }).catch(() => {})
+    // Hold each outer width still: the layout must not change its own breakpoint.
+    const held = await PL.page.evaluate(async selector => {
+      const el = document.querySelector(selector), saved = el.style.cssText, rows = []
+      try {
+        el.style.flex = 'none'
+        for (const width of [707.762, 704, 703, 690, 672, 671.594, 640, 671.594, 672, 690, 703, 704, 707.762]) {
+          el.style.width = width + 'px'
+          const frames = []
+          for (let i = 0; i < 16; i++) {
+            await new Promise(resolve => requestAnimationFrame(resolve))
+            if (i >= 4) frames.push(getComputedStyle(el).paddingLeft)
+          }
+          rows.push([el.getBoundingClientRect().width, [...new Set(frames)]])
+        }
+      } finally { el.style.cssText = saved }
+      return rows
+    }, START)
+    PL.step(held.some(([w]) => w === 690) && held.some(([w]) => w < 672) && held.every(([w, pads]) => pads.length === 1 && pads[0] === (w < 672 ? '16px' : '32px')),
+      'Start holds its layout at a fixed width in both resize directions ' + JSON.stringify(held))
+    // The same through the page's own resize path, at a tall and a short (overflowing) height: each held size keeps one
+    // layout for 30 frames (padding, wordmark box, columns, tiles), reaches the same layout from both directions, and a
+    // sweep of one pixel per frame across the breakpoint changes the layout once each way, never back and forth.
+    const offset = await PL.page.evaluate(s => innerWidth - document.querySelector(s).getBoundingClientRect().width, START)
+    await PL.page.evaluate(s => { const el = document.querySelector(s); window.__startFlips = 0
+      new MutationObserver(ms => { window.__startFlips += ms.filter(m => m.attributeName === 'class').length }).observe(el, { attributes: true }) }, START)
+    const holdStill = () => PL.page.evaluate(async s => {
+      const el = document.querySelector(s), frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+      const look = () => { const word = el.querySelector('[data-testid="start-wordmark"]').getBoundingClientRect(), grid = el.querySelector('.fss-grid')
+        const tiles = [...el.querySelectorAll('.fss-grid > *')].filter(t => t.getClientRects().length), tile = tiles[0].getBoundingClientRect()
+        return JSON.stringify([el.classList.contains('is-narrow'), getComputedStyle(el).paddingLeft, Math.round(word.left), Math.round(word.width), Math.round(word.height),
+          getComputedStyle(grid).gridTemplateColumns.split(' ').length, tiles.length, Math.round(tile.left), Math.round(tile.width)]) }
+      for (let i = 0; i < 10; i++) await frame()
+      const flips = window.__startFlips, looks = new Set()
+      for (let i = 0; i < 30; i++) { await frame(); looks.add(look()) }
+      return { width: el.getBoundingClientRect().width, overflows: el.scrollHeight > el.clientHeight, flips: window.__startFlips - flips, looks: [...looks].map(l => JSON.parse(l)) }
+    }, START)
+    const stops = [708, 704, 703, 690, 672, 671, 640], resized = []
+    for (const height of [1000, 480]) {
+      for (const width of [...stops, ...[...stops].reverse()]) {
+        await PL.page.setViewportSize({ width: Math.round(width + offset), height })
+        resized.push({ height, ...await holdStill() })
+      }
+    }
+    const byStop = new Map()
+    for (const r of resized) { const k = r.height + 'x' + r.width; byStop.set(k, [...(byStop.get(k) || []), JSON.stringify(r.looks)]) }
+    PL.step(resized.every(r => r.flips === 0 && r.looks.length === 1 && r.looks[0][0] === r.width < 672 && r.overflows === (r.height === 480)) && [...byStop.values()].every(v => v.length === 2 && v[0] === v[1]),
+      'Start keeps one layout while the page is held at each size, the same from both directions, tall and short (overflowing) ' + JSON.stringify(resized.map(r => [r.height, r.width, r.overflows, r.flips, r.looks])))
+    const sweep = []
+    for (const [from, to] of [[712, 640], [640, 712]]) {
+      await PL.page.setViewportSize({ width: Math.round(from + offset), height: 480 })
+      await holdStill()
+      const before = await PL.page.evaluate(() => window.__startFlips)
+      for (let w = from; w !== to; w += Math.sign(to - from)) {
+        await PL.page.setViewportSize({ width: Math.round(w + Math.sign(to - from) + offset), height: 480 })
+        await PL.page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+      }
+      await holdStill()
+      sweep.push(await PL.page.evaluate(() => window.__startFlips) - before)
+    }
+    PL.step(sweep.length === 2 && sweep.every(n => n === 1), 'Start changes its layout once per breakpoint crossing while the page resizes ' + JSON.stringify(sweep))
+    await PL.page.setViewportSize({ width: 1600, height: 1000 })
+    // Back at 1600x1000 the start screen must settle before it is read: the viewport has the size, Start's border box
+    // fills the page area again, it is wide (not narrow, 32 px padding) and that state holds for 3 frames in a row.
+    // Bounded at 3 s; if it never settles, the step says which part is still off (no fixed wait).
+    const back = await PL.page.evaluate(async ([s, w, h]) => {
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve)), end = performance.now() + 3000, seen = []
+      const look = () => { const el = document.querySelector(s), pg = document.querySelector('[data-testid="film-suite-page"]')
+        const r = el && el.getBoundingClientRect(), pr = pg && pg.getBoundingClientRect()
+        return { viewport: [innerWidth, innerHeight], start: r ? [r.left, r.top, r.width, r.height] : null, page: pr ? [pr.left, pr.top, pr.width, pr.height] : null,
+          narrow: el ? el.classList.contains('is-narrow') : null, pad: el ? getComputedStyle(el).paddingLeft : null, inline: el ? el.style.cssText : null } }
+      const ready = l => l.viewport[0] === w && l.viewport[1] === h && l.start && l.page && l.start.every((v, i) => Math.abs(v - l.page[i]) <= 1) && l.narrow === false && l.pad === '32px'
+      let calm = 0, last = '', frames = 0
+      while (performance.now() < end) {
+        await frame(); frames++
+        const l = look(), key = JSON.stringify(l), same = key === last
+        if (!same) { seen.push(l); last = key }
+        calm = !ready(l) ? 0 : same ? calm + 1 : 1
+        if (calm >= 3) return { ok: true, frames }
+      }
+      return { ok: false, frames, last: seen[seen.length - 1], changes: seen.length, first: seen.slice(0, 3) }
+    }, [START, 1600, 1000])
+    if (!back.ok) PL.step(false, 'Start settles back to the wide layout filling the 1600x1000 page within 3 s after the size checks ' + JSON.stringify(back))
     let s1 = await st()
     // B-S1 (w1-frame): the heading is the Continuo wordmark (was "Projects").
     PL.step(s1.open && s1.decided === 'false' && s1.title === 'Continuo' && s1.back === false && s1.screen === 'start' && s1.fills,
       `first start: the start screen fills the page area, undecided, headed by the Continuo wordmark, with no way back ${JSON.stringify(s1)}`)
     PL.step(s1.chromeInDom === 0 && s1.image === 0 && s1.fsh === 0 && s1.dialogs === 0,
       `first start: no header project button, module tabs, Media tab or jobs indicator in the DOM, no module mounted, no dialog or overlay ${JSON.stringify(s1)}`)
-    const labels = await PL.page.evaluate(s => [...document.querySelectorAll(s + ' button')].map(b => b.textContent.trim()), START)
+    const labels = await PL.page.evaluate(s => [...document.querySelectorAll(s + ' button:not([data-testid="start-settings"])')].map(b => b.textContent.trim()), START)
     // B-S1: Loose work is the last Recent tile (was the button "Continue without a project"); exactly two buttons besides the tiles.
     PL.step(['Harbour film', 'Night market', 'Open folder…', 'New project…', 'Loose work'].every(l => labels.some(x => x.startsWith(l))) && labels.some(x => x.startsWith('Old reel')) && labels[labels.length - 1].startsWith('Loose work') && labels.filter(x => !/^(Harbour film|Night market|Old reel|Loose work)/.test(x)).length === 2,
-      `the start screen lists recent projects with Loose work last, and exactly the two buttons Open folder… and New project… ${JSON.stringify(labels)}`)
+      `the start screen lists recent projects with Loose work last, and exactly two project actions: Open folder… and New project… ${JSON.stringify(labels)}`)
     // w39-p2-wins item 2 (finder 2): ONE primary action on Start: New project… carries the accent fill and its text
     // colour, Open folder… does not (a fresh install has no project to open).
     const prim = await PL.page.evaluate(s => {

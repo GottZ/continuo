@@ -1213,6 +1213,27 @@ class ImageAgentToolTests(unittest.TestCase):
         self.assertEqual(result["status"], "withdrawn")
         self.assertEqual(result["reason_code"], "image_renderer_no_ack")
         self.assertEqual(self.store.pending_actions(self.window), [])
+        self.assertEqual(result["message"], (
+            "The pending entry was withdrawn. The Image action may already have run or could still run. "
+            "Do not retry automatically. Check continuo_image_state and continuo_jobs_list before any retry."
+        ))
+
+        # An ack can arrive after the last miss but before withdrawal. A retry could queue another job.
+        def acknowledge_during_sleep(_delay):
+            action, = self.store.pending_actions(self.window)
+            self.store.ack_action(self.window, action["action_id"], ack(applied={"job_id": "job_1"}))
+
+        with mock.patch.object(self.agent.time, "monotonic", side_effect=[0.0, 0.0, 100.0]), \
+                mock.patch.object(self.agent.time, "sleep", side_effect=acknowledge_during_sleep):
+            result = self.call(self.agent._handle_image_action, {"action": "generate"})
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "pending")
+        self.assertEqual(result["reason_code"], "image_renderer_no_ack")
+        self.assertEqual(result["message"], (
+            "No confirmation was received in time. The Image action may already have run or could still run. "
+            "Do not retry automatically. Check continuo_image_state and continuo_jobs_list before any retry."
+        ))
+        self.assertTrue(self.store.consume_ack(self.window, result["action_id"])["ok"])
 
 
 class ImageBridgeSelectionTests(unittest.TestCase):

@@ -110,6 +110,8 @@ class ImageProducerSubmitRequest(_ProjectRequest):
     width: int = Field(ge=16, le=4096, multiple_of=8)
     height: int = Field(ge=16, le=4096, multiple_of=8)
     render_spec: dict[str, Any] | None = None
+    # CUT-129: the clip occurrence this picture is made for; its own place gets it (never selected).
+    for_place: PlaceTarget | None = None
     # Optional, and only meaningful together: a caller either names the saved
     # revision it is building on, or names nothing and the store opens a
     # working context.  Half a basis is a caller error, never a guess.
@@ -220,7 +222,7 @@ async def _image_run_members_cancel(job: dict[str, Any], jobs: Any, handoff: Any
     index = 1
     while True:
         try:
-            member = jobs.get_by_idempotency_key(f"{run_key}:run-{index}")
+            member = await asyncio.to_thread(jobs.get_by_idempotency_key, f"{run_key}:run-{index}")
         except Exception as exc:  # noqa: BLE001 - narrowed below: no such member ends the run
             if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
                 raise

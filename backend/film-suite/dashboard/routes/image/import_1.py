@@ -80,7 +80,7 @@ async def image_producer_import(request: ImageImportRequest) -> Any:
                 states = handoff.image_states()
                 collector, _reader = handoff.result_services()
             try:
-                job = jobs.get_by_idempotency_key(key)
+                job = await asyncio.to_thread(jobs.get_by_idempotency_key, key)
             except Exception as exc:  # noqa: BLE001 - only an unknown key means "not imported yet"
                 if type(exc).__name__ != "ImageJobNotFoundError":
                     raise

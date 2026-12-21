@@ -1075,7 +1075,9 @@ def live_schema_problem(rule: Mapping[str, Any], info: Mapping[str, Any]) -> str
         template = spec[1].get("template")
         if not isinstance(template, Mapping) or not isinstance(template.get("input"), Mapping):
             return "autogrow_shape"
-        slots = template["input"].get("required")
+        # The slot may sit under required or optional; the schema review judges a move between them.
+        slots = {**(template["input"].get("required") or {}), **(template["input"].get("optional") or {})} if all(
+            isinstance(template["input"].get(part, {}), Mapping) for part in ("required", "optional")) else None
         if template.get("prefix") != rule["prefix"] or not isinstance(slots, Mapping) or rule["slot"] not in slots:
             return "autogrow_shape"
         maximum = template.get("max")
@@ -1144,9 +1146,12 @@ async def conditioning_static_health(
             infos[class_type] = info
         checks["required_classes"] = True
         if fingerprint is not None:
-            problem = policy.schema_problem(fingerprint, {name: info[name] for name, info in infos.items()})
-            if problem is not None:
-                class_type, name, kind = problem
+            # Judged against what the pinned graph sets and links; accepted differences are facts.
+            review = policy.schema_review(fingerprint, {name: info[name] for name, info in infos.items()}, graph=graph)
+            if policy.differences(review):
+                runtime["schema_differences"] = policy.differences(review)
+            if review["problem"] is not None:
+                class_type, name, kind = review["problem"]
                 return answer("incompatible", "missing_node" if kind == "missing_node" else "incompatible_node_schema",
                               policy.detail(class_type, name))
         for rule in manifest["live_schema"]:
@@ -1164,7 +1169,55 @@ async def conditioning_static_health(
     except client_error:
         runtime.clear()
         return answer("unreachable", "unreachable")
+    unchecked = controls_unchecked(manifest["id"], graph)
+    if unchecked:
+        runtime["controls_unchecked"] = unchecked  # no silent gap between health and the controls' compile
     return answer("ready_static", None)
+
+
+_FACT_TOKEN = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_ .,:+*/-]{0,59}$")
+_UNCHECKED = "; this health checks the pinned graph only, continuo_controls and the submit check it."
+
+
+def controls_unchecked(target_id: str, graph: Mapping[str, Any]) -> list[dict[str, str]]:
+    """What the controls of ``target_id`` change at compile time: the classes (and class.input options)
+    they add (h3_controls.NEEDS with every SLA dense backend, SPLIT_NEEDS, the custom passes' samplers), the values they
+    write into pinned nodes of ``graph`` and the pinned nodes they remove (h3_controls.PINNED_WRITES, PINNED_REMOVALS),
+    each with the controls that do it; never cut. Static health checks the pinned graph only; these are checked by
+    continuo_controls and by the submit that uses them."""
+    controls = _h3_controls()
+    if target_id not in controls.TARGET_IDS:
+        return []
+    users: dict[tuple[str, str | None, str | None], list[str]] = {}
+
+    def add(need: tuple[str, str | None, str | None], label: str) -> None:
+        names = users.setdefault(need, [])
+        if label not in names:
+            names.append(label)
+    for (control, value), needs in controls.NEEDS.items():
+        for need in needs:
+            if (control, value) == ("sparse", "sla") and need[:2] == ("H3SLAAttention", "dense_backend"):
+                for attention, backend in controls._SLA_DENSE.items():  # the backend follows the attention control
+                    add((need[0], need[1], backend), "sparse sla" if attention is None else f"sparse sla with attention {attention}")
+                continue
+            add(need, control if value is True else f"{control} {value}")
+    for need in controls.SPLIT_NEEDS:
+        add(need, "turbo_split")
+    add(("KSamplerSelect", "sampler_name", None), "passes")  # a custom pass names its sampler
+    for sampler, (noise_class, _inputs) in sorted(getattr(controls, "NOISE_NODES", {}).items()):
+        add((noise_class, None, None), "passes")
+    out = []
+    for (cls, name, option), labels in sorted(users.items(), key=lambda item: tuple(str(part) for part in item[0])):
+        node = cls if name is None else f"{cls}.{name}"
+        what = "" if option is None else (f" option {option}" if _FACT_TOKEN.match(str(option)) else " option it names")
+        out.append({"node": node, "fact": f"{node}{what} is added by the controls {', '.join(labels)}{_UNCHECKED}"})
+    for node_id, name, control, (low, high) in controls.PINNED_WRITES:
+        node = f"{graph[node_id]['class_type']}.{name}"
+        out.append({"node": node, "fact": f"{node} in pinned node {node_id} is set by the control {control} ({low:g} to {high:g}){_UNCHECKED}"})
+    for node_id, labels in controls.PINNED_REMOVALS:
+        node = graph[node_id]["class_type"]
+        out.append({"node": node, "fact": f"{node} pinned node {node_id} is removed by the controls {', '.join(labels)}{_UNCHECKED}"})
+    return out
 
 
 _H3_CONTROLS: list[Any] = []

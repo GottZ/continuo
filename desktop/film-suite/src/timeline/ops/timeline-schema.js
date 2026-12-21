@@ -4,13 +4,16 @@
 
 import { Q, checkKeys, keysOf, position, qOf, sourceFrames } from './timeline-speed.js'
 import { checkNests } from './timeline-nest.js'
+import { checkMemory, uses12 } from './timeline-memory.js'
 import { checkFrameOrFail } from './timeline-frame.js'
+import { placeProblem } from './timeline-place-rules.js'
 
 export const SCHEMA = 'studio.timeline/1'
 // studio.timeline/1.1 (additive): fit 'stretch', clip `retime` (constant speed / reverse / freeze),
 // transitions on V1 cuts, a V1 picture clip's `frame` (lane w46-d, timeline-frame.js). A document that
 // uses none of it stays studio.timeline/1 (schemaOf).
 export const SCHEMA_1_1 = 'studio.timeline/1.1'
+export const SCHEMA_1_2 = 'studio.timeline/1.2' // a clip keeps timing memory (timeline-memory.js)
 export const FITS = ['fit', 'fill', 'stretch']
 export const SAMPLINGS = ['nearest', 'blend', 'flow', 'ai'] // ai: RIFE in-betweens through the local ComfyUI at export (lane w6-tempo)
 export const TRANSITION_KINDS = ['dissolve', 'dip_black', 'dip_white']
@@ -130,9 +133,9 @@ export function uses11(state) {
   }
   return false
 }
-export const schemaOf = state => (uses11(state) ? SCHEMA_1_1 : SCHEMA)
+export const schemaOf = state => (uses12(state) ? SCHEMA_1_2 : uses11(state) ? SCHEMA_1_1 : SCHEMA)
 
-function retimeOf(value, path) {
+export function retimeOf(value, path) {
   const r = exact(value, path, ['speed', 'reverse', 'sampling'], ['curve'])
   const s = exact(r.speed, path + '.speed', ['num', 'den'])
   int(s.num, path + '.speed.num', 0, MAX_RATE); int(s.den, path + '.speed.den', 1, MAX_RATE)
@@ -159,7 +162,7 @@ function anchor(value, path) {
 const CLIP_KEYS = ['id', 'type', 'duration_frames', 'source', 'source_in_frame', 'source_rate', 'media_info', 'audio', 'enabled', 'label', 'note', 'anchors']
 
 function clip(item, path, storyline, rate) {
-  exact(item, path, storyline ? CLIP_KEYS : [...CLIP_KEYS, 'record_start_frame'], storyline ? ['retime', 'frame'] : ['attach', 'retime'])
+  exact(item, path, storyline ? CLIP_KEYS : [...CLIP_KEYS, 'record_start_frame'], storyline ? ['retime', 'frame', 'sync'] : ['attach', 'retime', 'sync'])
   int(item.duration_frames, path + '.duration_frames', 1)
   const source = exact(item.source, path + '.source', ['kind', 'ref'], ['slot'])
   const kind = oneOf(source.kind, path + '.source.kind', ['take', 'picture', 'media', 'cut'])
@@ -184,6 +187,7 @@ function clip(item, path, storyline, rate) {
     retimeOf(item.retime, path + '.retime')
     if (frames === null) invalid(path + '.retime', 'a still has no speed')
   }
+  if (has(item, 'sync')) checkMemory(item, path, frames, kind)
   void sourceRate
   if (frames === null) { if (sourceIn !== 0) invalid(path + '.source_in_frame', 'a still starts at 0') }
   else if (sourceIn + clipSourceFrames(item, rate) > frames) invalid(path, 'source range runs past the end of the media')
@@ -441,6 +445,8 @@ export function validateState(value) {
     slot.takes.forEach((ref, ti) => text(ref, `${spath}.takes[${ti}]`, 4096, 1))
     if (slot.selected !== null && !slot.takes.includes(slot.selected)) invalid(spath + '.selected', 'must be one of its takes')
   })
+  const problem = placeProblem(state) // places keep their rules in every document
+  if (problem !== null) fail(problem[0], problem[1])
   return state
 }
 

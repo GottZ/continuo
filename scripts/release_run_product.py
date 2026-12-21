@@ -430,6 +430,10 @@ def _music_values(target: lib.Target) -> dict:
         values["prompt"] = "a calm piano phrase"
     if "instrument" in by_id:
         values["instrument"] = "piano"
+    if "caption" in by_id:  # ACE Music Flash: a short take under a 10 s ceiling
+        values["caption"] = "a calm piano phrase"
+        if "max_length" in by_id:
+            values["max_length"] = 10.0
     if "length" in by_id:
         values["length"] = max(1, by_id["length"].get("min") or 1)
     if "bars" in by_id:

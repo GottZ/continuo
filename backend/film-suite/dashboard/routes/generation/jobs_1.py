@@ -390,7 +390,7 @@ def _oldest_owned_collect_rows(owner_scope: str, jobs: Any, states: Any,
 
 async def _collect_owned_ready_image_jobs(owner_scope: str, rows: list[dict[str, Any]] | None = None,
                                           services: tuple[Any, Any, Any] | None = None) -> list[str]:
-    handoff, jobs, states = services or _image_scope_services(owner_scope)
+    handoff, jobs, states = services or await asyncio.to_thread(_image_scope_services, owner_scope)
     now = _ready_collect_clock()
     due: list[str] = []
     runs: set[str] = set()
@@ -402,7 +402,7 @@ async def _collect_owned_ready_image_jobs(owner_scope: str, rows: list[dict[str,
     excluded = set(job_id for job_id, last in retry_snapshot
                    if now - last < _READY_COLLECT_RETRY_SECONDS)
     # Read oldest pending jobs for this owner, independently of the displayed recent rows.
-    candidates = _oldest_owned_collect_rows(owner_scope, jobs, states, excluded)
+    candidates = await asyncio.to_thread(_oldest_owned_collect_rows, owner_scope, jobs, states, excluded)  # off the loop
     if not candidates:
         return []  # nothing to bring home: the list never reaches the provider coordinator (as before s26)
     # Owner w45: the services only now. s26 had moved this ahead of the selection, so every Jobs list reached the
@@ -502,26 +502,31 @@ _RECONCILE_SWEPT_SCOPES: set[str] = set()
 
 async def _reconcile_owned_unfinished_image_jobs(owner_scope: str, rows: list[dict[str, Any]] | None = None,
                                                  services: tuple[Any, Any, Any] | None = None) -> list[str]:
-    handoff, jobs, states = services or _image_scope_services(owner_scope)
+    handoff, jobs, states = services or await asyncio.to_thread(_image_scope_services, owner_scope)
     sweep = owner_scope not in _RECONCILE_SWEPT_SCOPES
     bound = _RECONCILE_SWEEP_MAX if sweep else _RECONCILE_PER_CALL
     now = _ready_collect_clock()
-    due: list[str] = []
-    for job in (rows if rows is not None else jobs.list_recent(limit=200))[:200]:
-        if job.get("state") not in _RECONCILE_STATES or not (job.get("provider") or {}).get("prompt_id"):
-            continue
-        basis = (job.get("request_snapshot") or {}).get("context_basis") or {}
-        try:
-            states.require_owned(basis.get("context_id"))
-        except Exception:  # noqa: BLE001 - not this scope's job: never touched
-            continue
-        job_id = job["image_producer_job_id"]
-        last = _RECONCILE_LAST_TRY.get(job_id)
-        if not sweep and last is not None and now - last < _RECONCILE_RETRY_SECONDS:
-            continue
-        due.append(job_id)
-        if len(due) >= bound:
-            break
+
+    def select() -> list[str]:  # the ledger window and the ownership reads run off the event loop
+        due: list[str] = []
+        for job in (rows if rows is not None else jobs.list_recent(limit=200))[:200]:
+            if job.get("state") not in _RECONCILE_STATES or not (job.get("provider") or {}).get("prompt_id"):
+                continue
+            basis = (job.get("request_snapshot") or {}).get("context_basis") or {}
+            try:
+                states.require_owned(basis.get("context_id"))
+            except Exception:  # noqa: BLE001 - not this scope's job: never touched
+                continue
+            job_id = job["image_producer_job_id"]
+            last = _RECONCILE_LAST_TRY.get(job_id)
+            if not sweep and last is not None and now - last < _RECONCILE_RETRY_SECONDS:
+                continue
+            due.append(job_id)
+            if len(due) >= bound:
+                break
+        return due
+
+    due = await asyncio.to_thread(select)
     _RECONCILE_SWEPT_SCOPES.add(owner_scope)
     if not due:
         return []
@@ -544,6 +549,66 @@ async def _reconcile_owned_unfinished_image_jobs(owner_scope: str, rows: list[di
     return due
 
 
+async def _jobs_list_unreadable(services: Any) -> dict[str, Any] | None:
+    """Issue #44: the scope's set-aside image jobs for the jobs list, in a worker thread (answered from the ledger's
+    set-aside view; it is recomputed, every row read, only after another connection wrote to the ledger)."""
+    if services is None:
+        return None
+    return await asyncio.to_thread(_image_unreadable_for, services[1], services[2])
+
+
+def _jobs_list_image_window(owner_scope: str, limit: int) -> tuple[Any, list[dict[str, Any]]]:
+    """The scope's Image services and the ledger window this call works on (one read, every row decoded): run in a worker
+    thread (on Hermes' event loop it would hold every other request, chat included)."""
+    services = _image_scope_services(owner_scope)
+    return services, services[1].list_recent(limit=_image_window(limit))
+
+
+def _jobs_list_reread(jobs: Any, rows: list[dict[str, Any]], wanted: set[str]) -> tuple[list[dict[str, Any]], list[tuple[str, Any, Any]]]:
+    """``rows`` with each job of ``wanted`` read again (kept as read when it cannot be) and (id, state before, state now)
+    per job read again; same rows, same order. Run in a worker thread (off the event loop)."""
+    fresh: list[dict[str, Any]] = []
+    changes: list[tuple[str, Any, Any]] = []
+    for job in rows:
+        if job.get("image_producer_job_id") in wanted:
+            before = job.get("state")
+            try:
+                job = jobs.get_job(job["image_producer_job_id"])
+            except Exception:  # noqa: BLE001 - keep the row as read
+                pass
+            changes.append((job.get("image_producer_job_id"), before, job.get("state")))
+        fresh.append(job)
+    return fresh, changes
+
+
+def _jobs_list_collect_failed(services: Any, rows: list[dict[str, Any]], recorded: dict[str, Any],
+                              heads: dict[str, str]) -> tuple[list[dict[str, Any]], dict[str, str], set[str]]:
+    """The window's jobs with a recorded collection failure that are still waiting (ready/ingested), each read now and
+    owned by this scope: (failed entries, member -> listed head, ids shown). Run in a worker thread (off the event loop)."""
+    failed: list[dict[str, Any]] = []
+    member_head: dict[str, str] = {}
+    shown: set[str] = set()
+    for row in rows or ():
+        job_id = row.get("image_producer_job_id")
+        if job_id not in recorded:
+            continue
+        try:
+            current = services[1].get_job(job_id)
+            services[2].require_owned(((current.get("request_snapshot") or {}).get("context_basis") or {}).get("context_id"))
+            state = current.get("state")
+        except Exception:  # noqa: BLE001 - unreadable or another scope's job: not reported
+            continue
+        # An ingested picture (fetched, not yet published) is reported like a ready one.
+        if state in {"ready", "ingested"}:
+            failed.append({"job_id": job_id, **recorded[job_id]})
+            key = str(current.get("idempotency_key") or "")
+            match = _RUN_MEMBER_RE.match(key)
+            base = match.group(1) if match else (key or job_id)
+            member_head[job_id] = heads.get(base, job_id)
+            shown.update({member_head[job_id], job_id})
+    return failed, member_head, shown
+
+
 @project_router.post("/jobs/list")
 async def jobs_list(request: JobsListRequest) -> dict[str, Any]:
     """Jobs panel feed: Image + Shoot jobs of one owner scope, and its project's Deliver render jobs (w20-dlv).
@@ -559,8 +624,7 @@ async def jobs_list(request: JobsListRequest) -> dict[str, Any]:
     # work on that window and only the rows they touched are re-read.
     services = rows = None
     try:
-        services = _image_scope_services(request.owner_scope)
-        rows = services[1].list_recent(limit=_image_window(request.limit))
+        services, rows = await asyncio.to_thread(_jobs_list_image_window, request.owner_scope, request.limit)
     except Exception:  # noqa: BLE001 - each step below degrades on its own
         services = rows = None
     touched: list[str] = []
@@ -572,48 +636,29 @@ async def jobs_list(request: JobsListRequest) -> dict[str, Any]:
     # the window from before the reconcile, so such a job waited for the next list call).
     collect_rows = rows
     if rows is not None and touched:
-        collect_rows = []
-        for job in rows:
-            if job.get("image_producer_job_id") in touched:
-                try:
-                    job = services[1].get_job(job["image_producer_job_id"])
-                except Exception:  # noqa: BLE001 - keep the row as read
-                    pass
-            collect_rows.append(job)
+        collect_rows, _changes = await asyncio.to_thread(_jobs_list_reread, services[1], rows, set(touched))
     collect: dict[str, Any] = {}
     try:
         touched += await _collect_owned_ready_image_jobs(request.owner_scope, collect_rows, services) or []
     except Exception as exc:  # noqa: BLE001 - listing never depends on collection; the failure is answered
         collect["error"] = type(exc).__name__
     if rows is not None and touched:
-        wanted = set(touched)
-        fresh: list[dict[str, Any]] = []
-        changes: list[tuple[str, Any, Any]] = []
-        for job in rows:
-            if job.get("image_producer_job_id") in wanted:
-                before = job.get("state")
-                try:
-                    job = services[1].get_job(job["image_producer_job_id"])
-                except Exception:  # noqa: BLE001 - keep the row as read
-                    pass
-                changes.append((job.get("image_producer_job_id"), before, job.get("state")))
-            fresh.append(job)
-        rows = fresh
+        rows, changes = await asyncio.to_thread(_jobs_list_reread, services[1], rows, set(touched))
         # Only rows whose state really moved; an unchanged reconcile is silent.
         _announce_image_jobs(changes, request.owner_scope)
     try:
-        jobs.extend(_image_jobs_for_scope(request.owner_scope, request.limit, rows, services))
+        jobs.extend(await asyncio.to_thread(_image_jobs_for_scope, request.owner_scope, request.limit, rows, services))
         sources["image"] = "ok"
     except Exception:  # noqa: BLE001 - reported as a source state
         sources["image"] = "unavailable"
     try:
-        jobs.extend(_video_jobs_for_scope(request.project_id, request.limit))
+        jobs.extend(await asyncio.to_thread(_video_jobs_for_scope, request.project_id, request.limit))  # the Shoot ledger
         sources["shoot"] = "ok"
     except Exception:  # noqa: BLE001 - reported as a source state
         sources["shoot"] = "unavailable"
     if request.project_id is not None:  # lane w20-dlv: Deliver's render queue (a scratch scope has none)
         try:
-            jobs.extend(_export_jobs_for_scope(request.project_id, request.limit))
+            jobs.extend(await asyncio.to_thread(_export_jobs_for_scope, request.project_id, request.limit))
             sources["export"] = "ok"
         except Exception:  # noqa: BLE001 - reported as a source state
             sources["export"] = "unavailable"
@@ -639,30 +684,14 @@ async def jobs_list(request: JobsListRequest) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 - the rest of the Jobs list remains available
         pass
     heads: dict[str, str] = {}  # run base -> the listed job id (member 0 of a batch run)
-    shown: set[str] = set()
-    member_head: dict[str, str] = {}
     for row in rows or ():
         key = str(row.get("idempotency_key") or "")
         if not _RUN_MEMBER_RE.match(key):
             heads[key or str(row.get("image_producer_job_id"))] = str(row.get("image_producer_job_id"))
-    for row in rows or ():
-        job_id = row.get("image_producer_job_id")
-        if job_id not in recorded:
-            continue
-        try:
-            current = services[1].get_job(job_id)
-            services[2].require_owned(((current.get("request_snapshot") or {}).get("context_basis") or {}).get("context_id"))
-            state = current.get("state")
-        except Exception:  # noqa: BLE001 - unreadable or another scope's job: not reported
-            continue
-        # w45-s17 item 2: an ingested picture (fetched, not yet published) is reported like a ready one.
-        if state in {"ready", "ingested"}:
-            failed.append({"job_id": job_id, **recorded[job_id]})
-            key = str(current.get("idempotency_key") or "")
-            match = _RUN_MEMBER_RE.match(key)
-            base = match.group(1) if match else (key or job_id)
-            member_head[job_id] = heads.get(base, job_id)
-            shown.update({member_head[job_id], job_id})
+    shown: set[str] = set()
+    member_head: dict[str, str] = {}
+    if any(row.get("image_producer_job_id") in recorded for row in rows or ()):
+        failed, member_head, shown = await asyncio.to_thread(_jobs_list_collect_failed, services, rows, recorded, heads)
     for job in jobs:
         if job.get("module") != "image" or job.get("job_id") not in shown:
             continue
@@ -708,5 +737,8 @@ async def jobs_list(request: JobsListRequest) -> dict[str, Any]:
                 counts[kind] -= 1  # it will be cancelled: neither waiting nor running work
             job.update(cancel_pending=True, reason_text=globals()["_VQ_CANCEL_PENDING_TEXT"], position=None)
             job.pop("line_total", None)
+    # Issue #44: the scope's set-aside image jobs (never listed as jobs, never used), named with the reason.
+    unreadable = await _jobs_list_unreadable(services)
     return {"schema": _JOBS_LIST_SCHEMA, "owner_scope": request.owner_scope, "jobs": jobs, "sources": sources, "counts": counts,
-            "waiting_total": waiting_total, **({"collect": collect} if collect else {})}
+            "waiting_total": waiting_total, **({"collect": collect} if collect else {}),
+            **({"image_unreadable": unreadable} if unreadable else {})}

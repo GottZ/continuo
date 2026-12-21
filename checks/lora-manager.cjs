@@ -17,6 +17,7 @@ const fs = require('fs')
 const path = require('path')
 const { mount, runSuite, decideNoProject } = require('./lib/mount.cjs')
 
+const loraCatalogs = require('./lib/lora-catalog.cjs')
 const target = process.argv[2]
 const shotsAt = process.argv.indexOf('--shots')
 const SHOTS = shotsAt > 0 ? process.argv[shotsAt + 1] : null
@@ -75,7 +76,7 @@ const q = id => `[data-testid="${id}"]`
 const open = async (width = 1600, height = 1000) => {
   // The model catalog is read at mount, so it travels inside the fake itself.
   const rest = new Function('url', 'opts', `if (url === '/models/catalog') return ${JSON.stringify(MODEL_CATALOG)}\nreturn (${fakeLoras.toString()})(url, opts)`)
-  const m = await mount(target, { seed: SEED, rest })
+  const m = await mount(target, { seed: SEED, rest, catalogs: loraCatalogs() })
   await decideNoProject(m)
   await m.page.evaluate(png => { window.__png = png }, PNG)
   await m.page.setViewportSize({ width, height })
@@ -92,7 +93,7 @@ const genOnce = async m => {
   return sub
 }
 const openSection = async m => { if (!(await m.page.locator(q('fim-lora-add')).count())) await m.page.click(q('fim-lora') + ' .fw-sec-h'); await m.page.locator(q('fim-lora-add')).waitFor() }
-const openBrowser = async m => { await openSection(m); await m.page.click(q('fim-lora-add')); await m.page.locator(q('lrb-tile')).first().waitFor({ timeout: 8000 }) }
+const openBrowser = async m => { await openSection(m); await m.page.click(q('fim-lora-add')); await m.page.locator(tile(NEW)).waitFor({ timeout: 8000 }) }
 const tile = name => `[data-testid="lrb-tile"][data-name="${name}"]`
 const shot = async (m, name) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); await m.page.screenshot({ path: path.join(SHOTS, name) }) }
 // Every row, the add button and the trigger chips lie inside the scroll box,
@@ -114,7 +115,8 @@ void runSuite('lora-manager', async check => {
       // D3: the detail is never blank while tiles are listed; it opens on the first tile
       await m.page.waitForFunction(n => { const d = document.querySelector('[data-testid="lrb-detail"]'); return d && d.dataset.name === n && document.querySelector('[data-testid="lrb-detail-title"]') }, names[0], { timeout: 5000 })
       assert.equal(await m.page.$eval(`[data-testid="lrb-tile"][data-name="${names[0]}"]`, e => e.getAttribute('aria-selected')), 'true')
-      // catalog LoRAs that the engine does not list stay offered (marked not installed)
+      // One catalog-only file, and no duplicate of the known engine file.
+      assert.deepEqual([...names].sort(), [NEW, BARE, MOTO, 'krea2/krea2-style-b.safetensors'].sort())
       assert.ok(names.length > 3, 'catalog rows merged')
       await m.page.waitForFunction(n => { const t = document.querySelector(`[data-testid="lrb-tile"][data-name="${n}"] .stb-img`); return t && t.dataset.thumb === 'image' }, NEW, { timeout: 5000 })
       const bases = await m.page.$$eval(q('lrb-base'), els => els.map(e => e.dataset.base))
@@ -217,6 +219,7 @@ void runSuite('lora-manager', async check => {
         if (await m.page.locator(q('fim-lora-row')).count() < 2) {
           await openBrowser(m)
           await m.page.locator(tile(MOTO)).dblclick()
+          await m.page.locator(`${q('fim-lora-row')}[data-file="${MOTO}"]`).waitFor({ state: 'attached' })
           await m.page.keyboard.press('Escape')
           await m.page.locator(q('lora-browser')).waitFor({ state: 'detached' })
         }

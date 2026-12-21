@@ -347,8 +347,13 @@ const FILM_SUITE_PAGE_CSS = FW_SPIN_CSS + `
 .fsp[data-wc-room=below]{box-sizing:border-box;padding-top:var(--fsp-wc-top)}
 .fsp[data-wc-room=side] .fw.is-right>.fw-insp,.fsp[data-wc-room=side] .fw.fsh>.fw-insp,.fsp[data-wc-room=side] .tlv-main>.tli,.fsp[data-wc-room=side] .tlv-over,
 .fsp[data-wc-room=side] .fim.fmu[data-aei=docked] .aei.mpro-aside,.fsp[data-wc-room=side] .tldp:not(.is-compact) .tldq{padding-top:var(--fsp-wc-top)}
+/* In compact Deliver the window controls extend past the cut header into the notice below it. */
+.fsp[data-wc-room=side] .tldp.is-compact .tlv-hermes,
 .fsp[data-wc-room=side] .fss2-top,.fsp[data-wc-room=side] .fw.no-controls .fw-bar,.fsp[data-wc-room=side] .tlv-main:not(:has(>.tli)) .tlv-bar,
 .fsp[data-wc-room=side] .fim.fmu:not([data-aei=docked])>.fmu-head,.fsp[data-wc-room=side] .tldp.is-compact .tldp-cuthead{padding-right:var(--fsp-wc-right)}
+/* Audio without the docked inspector: the tool row right under the track header is the second full-width row, and the
+   buttons (--fsp-wc-top 55 px) reach below the header's 36 px into it, so that row ends before them as well. */
+.fsp[data-wc-room=side] .fim.fmu:not([data-aei=docked]) .mpro-col>.atr:first-child{padding-right:var(--fsp-wc-right)}
 /* Script: the inspector column and the narrow drawers start under the page's own top bar. */
 .fsp[data-wc-room=side] .fss2-insp{padding-top:max(0px,calc(var(--fsp-wc-top) - var(--fw-bar-h,36px)))}
 @container fim (max-width:899px){
@@ -357,6 +362,13 @@ const FILM_SUITE_PAGE_CSS = FW_SPIN_CSS + `
   .fsp[data-wc-room=side] .fw.is-right>.fw-insp,.fsp[data-wc-room=side] .fw.fsh>.fw-insp{padding-top:0}
   .fsp[data-wc-room=side] .fw[data-sheet]:not([data-ws=edit][data-sheet=controls])>.fw-insp,.fsp[data-wc-room=side] .fw[data-sheet=dock]>.fw-dock{padding-top:var(--fsp-wc-top)}
 }
+/* The Media library replaces the page below the frame bar. Its tool bar is the top row up to the right
+   edge and ends before the buttons; its Details column starts below them. The large view covers the page and measures
+   its own box (media-compare.js, useWindowControlsRoom on the dialog): its top bar ends before the buttons and is as
+   tall as they reach, so the picture and the info column start below them. */
+.fsp[data-wc-room=side] .fml-bar,.fsp[data-wc-room=side] .fsp-media.is-narrow .fml-bar{padding-right:var(--fsp-wc-right)}
+.fsp[data-wc-room=side] .fml-insp{padding-top:max(0px,calc(var(--fsp-wc-top) - var(--fw-bar-h,36px)))}
+.fsp-lb[data-wc-room] .fsp-lb-top{box-sizing:border-box;padding-right:var(--fsp-wc-right);min-height:var(--fsp-wc-top)}
 `
 
 const FILM_SUITE_PAGE_CSS_ALL = FILM_SUITE_PAGE_CSS + EMPTY_WELL_CSS // w33-design GEM-201 point 11: the shared empty well on every page

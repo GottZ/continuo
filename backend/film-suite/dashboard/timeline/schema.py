@@ -61,7 +61,8 @@ from typing import Any, Callable
 
 SCHEMA = "studio.timeline/1"
 SCHEMA_1_1 = "studio.timeline/1.1"
-SCHEMAS = (SCHEMA, SCHEMA_1_1)
+SCHEMA_1_2 = "studio.timeline/1.2"  # a clip keeps timing memory (memory.py)
+SCHEMAS = (SCHEMA, SCHEMA_1_1, SCHEMA_1_2)
 FITS = ("fit", "fill", "stretch")
 SAMPLINGS = ("nearest", "blend", "flow", "ai")  # ai: RIFE in-betweens through the local ComfyUI at export (lane w6-tempo)
 TRANSITION_KINDS = ("dissolve", "dip_black", "dip_white")
@@ -266,6 +267,9 @@ def uses_1_1(state: dict[str, Any]) -> bool:
 
 
 def schema_of(state: dict[str, Any]) -> str:
+    from .memory import uses_1_2
+    if uses_1_2(state):
+        return SCHEMA_1_2
     return SCHEMA_1_1 if uses_1_1(state) else SCHEMA
 
 
@@ -310,7 +314,7 @@ _CLIP_KEYS = {
 
 def _clip(item: dict[str, Any], path: str, *, storyline: bool, rate: dict[str, int]) -> None:
     required = set(_CLIP_KEYS) if storyline else _CLIP_KEYS | {"record_start_frame"}
-    _exact(item, path, required, {"retime", "frame"} if storyline else {"attach", "retime"})
+    _exact(item, path, required, {"retime", "frame", "sync"} if storyline else {"attach", "retime", "sync"})
     _int(item["duration_frames"], path + ".duration_frames", minimum=1)
     source = _exact(item["source"], path + ".source", {"kind", "ref"}, {"slot"})
     kind = _enum(source["kind"], path + ".source.kind", ("take", "picture", "media", "cut"))
@@ -346,6 +350,9 @@ def _clip(item: dict[str, Any], path: str, *, storyline: bool, rate: dict[str, i
         _retime(item["retime"], path + ".retime")
         if frames is None:
             _invalid(path + ".retime", "a still has no speed")
+    if "sync" in item:
+        from .memory import check as check_memory
+        check_memory(item, path, frames, kind)
     if frames is None:
         if source_in != 0:
             _invalid(path + ".source_in_frame", "a still starts at 0")
@@ -707,6 +714,8 @@ def validate_state(value: Any) -> dict[str, Any]:
             _text(ref, f"{spath}.takes[{t_index}]", minimum=1, maximum=4096)
         if slot["selected"] is not None and slot["selected"] not in slot["takes"]:
             _invalid(spath + ".selected", "must be one of its takes")
+    from .ops_place import check_places  # places keep their rules in every document
+    check_places(state)
     return state
 
 

@@ -127,11 +127,11 @@ async def jobs_dismiss(request: JobsDismissRequest) -> dict[str, Any]:
     project_id = None if scope == "film_owner:scratch" else scope[len("film_owner:"):]
     listed: list[dict[str, Any]] = []
     try:
-        listed.extend(_image_jobs_for_scope(scope, 200))
+        listed.extend(await asyncio.to_thread(_image_jobs_for_scope, scope, 200))  # off the event loop
     except Exception:  # noqa: BLE001 - a missing ledger lists nothing
         pass
     try:
-        listed.extend(_video_jobs_for_scope(project_id, 200))
+        listed.extend(await asyncio.to_thread(_video_jobs_for_scope, project_id, 200))
     except Exception:  # noqa: BLE001
         pass
     by_id = {job.get("job_id"): job for job in listed}

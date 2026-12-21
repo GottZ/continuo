@@ -46,34 +46,11 @@ async def _media_trim(
         temp_path = destination.parent / f".{destination.name}.trim-{uuid.uuid4().hex}.mp4"
         if request.frame_accurate:
             command = [
-                str(FFMPEG_PATH),
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-y",
-                "-i",
-                str(processing_source),
-                "-ss",
-                str(request.start),
-                "-to",
-                str(request.end),
-                "-c:v",
-                "libx264",
-                "-crf",
-                "16",
-                "-preset",
-                "fast",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-map_metadata",
-                "-1",
-                "-metadata",
-                f"comment={derivation_comment}",
-                "-movflags",
-                "+faststart+use_metadata_tags",
-                str(temp_path),
+                str(FFMPEG_PATH), "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(processing_source), "-ss", str(request.start), "-to", str(request.end),
+                "-c:v", "libx264", "-crf", "16", "-preset", "fast", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                "-map_metadata", "-1", "-metadata", f"comment={derivation_comment}",
+                "-movflags", "+faststart+use_metadata_tags", str(temp_path),
             ]
         else:
             command = [
@@ -428,18 +405,61 @@ def _media_dir_is_export_package(directory: str) -> bool:
         return False
 
 
-def _scan_media_roots(approved_roots: list[str]) -> dict[str, Any]:
-    """Bounded, blocking walk of the approved roots. Run it off the event loop.
+def _media_exclusions(excluded_dirs: Any) -> tuple[list[str], int]:
+    """(real folders, unusable count) a scan prunes: absolute local folders the caller names, resolved like an approved
+    root, never guessed from a folder name (a real picture sequence in any folder stays media). One path text is
+    refused whole, never read letter by letter; a relative or drive-relative folder would follow the working folder."""
+    if not isinstance(excluded_dirs, (list, tuple, set, frozenset)):
+        return [], int(excluded_dirs is not None)
+    texts = [os.path.expanduser(raw.strip()) if isinstance(raw, str) else "" for raw in excluded_dirs]
+    forms = [_approved_roots_module.canonical(text) if os.path.isabs(text) and (os.name != "nt" or os.path.splitdrive(text)[0])
+             else None for text in texts]  # on Windows \work (root-relative) has no drive, C:work is not absolute
+    return list(dict.fromkeys(f for f in forms if f)), forms.count(None)
 
-    Depth <= MEDIA_LIST_MAX_DEPTH (root = 0), no link following, hidden/system/heavy
-    folders skipped, at most MEDIA_LIST_SCAN_BUDGET directory entries and
-    MEDIA_LIST_TIME_BUDGET_S seconds, then the newest MEDIA_LIST_MAX_FILES files win.
-    Never runs ffprobe for a video; its probe fields appear only when already cached. A sound
-    file's header is read within its own budget (media/sound_1.py ``_media_sound_fill``).
-    """
+
+def _media_excluded(path: str, exclusions: list[str], walked_root: str, real_root: str) -> bool:
+    """``path`` (under ``walked_root``) lies in an exclusion, compared as a real path: the walk's spelling of its root
+    (junction, 8.3 short name) is swapped for ``real_root``; whole folder names only, so work never hides work2."""
+    real = os.path.normcase(os.path.normpath(os.path.join(real_root, os.path.relpath(path, walked_root))))
+    return any(_approved_roots_module.within(real, parent) for parent in exclusions)
+
+
+def _scan_media_roots(approved_roots: list[str], excluded_dirs: Any = ()) -> dict[str, Any]:
+    """Bounded, blocking walk of the approved roots (run it off the event loop): depth <= MEDIA_LIST_MAX_DEPTH (root =
+    0), no link following, hidden/system/heavy folders skipped, at most MEDIA_LIST_SCAN_BUDGET entries and
+    MEDIA_LIST_TIME_BUDGET_S seconds, then the newest MEDIA_LIST_MAX_FILES files win. ``excluded_dirs`` (a project's own
+    work folders) are pruned before counting and the cap, also under a nested root; file access is unchanged."""
+    walk = _media_walk(approved_roots, excluded_dirs)
+    found, stop_reason = walk["found"], walk["stop_reason"]
+    files_found = len(found)
+    found.sort(key=lambda item: (-item["modified"], item["path"].lower(), item["path"]))  # exact path: one order for case twins
+    kept = found[: max(0, int(MEDIA_LIST_MAX_FILES))]
+    truncated_reason = stop_reason or ("file_cap" if files_found > len(kept) else None)
+    assets, sounds_unread = _media_decorate(kept)
+    return {
+        "assets": assets,
+        "errors": walk["errors"],
+        "summary": {
+            "files_found": files_found,
+            "files_returned": len(assets),
+            "truncated": truncated_reason is not None,
+            "truncated_reason": truncated_reason,
+            "max_depth": MEDIA_LIST_MAX_DEPTH,
+            "per_root": walk["per_root"],
+            "sounds_unread": sounds_unread,
+            **({"exclusions_unusable": walk["unusable"]} if walk["asked"] else {}),
+        },
+    }
+
+
+def _media_walk(approved_roots: list[str], excluded_dirs: Any = ()) -> dict[str, Any]:
+    """The bounded walk itself (see _scan_media_roots): every media file found, exclusions already pruned, unsorted;
+    each item still carries its probe-cache ``_key``. /media/list's paged answer (list_pages_1.py) walks the same way."""
     deadline = time.monotonic() + max(0.0, float(MEDIA_LIST_TIME_BUDGET_S))
     scan_budget = int(MEDIA_LIST_SCAN_BUDGET)
-    errors: list[str] = []
+    exclusions, unusable = _media_exclusions(excluded_dirs)
+    asked = bool(exclusions or unusable)  # without exclusions the answer keeps its exact old shape
+    errors: list[str] = ["An excluded folder is not an absolute local folder; it was not excluded."] if unusable else []
     per_root: list[dict[str, Any]] = []
     found: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -454,9 +474,12 @@ def _scan_media_roots(approved_roots: list[str]) -> dict[str, Any]:
         except (OSError, RecipeError, ValueError) as exc:
             errors.append(str(exc))
             continue
-        root_stats = {"root": str(root), "files_found": 0, "dirs_skipped": 0}
+        root_stats = {"root": str(root), "files_found": 0, "dirs_skipped": 0, **({"dirs_excluded": 0} if asked else {})}
         per_root.append(root_stats)
-        if stop_reason:
+        real_root = _approved_roots_module.canonical(str(root)) or os.path.normcase(str(root))
+        if exclusions and _media_excluded(str(root), exclusions, str(root), real_root):
+            root_stats["excluded"] = True  # a nested approved root never brings an excluded folder back
+        if stop_reason or root_stats.get("excluded"):
             continue
 
         queue: collections.deque[tuple[str, int]] = collections.deque([(str(root), 0)])
@@ -480,7 +503,9 @@ def _scan_media_roots(approved_roots: list[str]) -> dict[str, Any]:
                             if entry.is_dir(follow_symlinks=False) or (
                                 os.name == "nt" and _media_entry_is_link(entry) and entry.is_dir()
                             ):
-                                if package or _media_dir_is_skipped(entry):
+                                if exclusions and _media_excluded(entry.path, exclusions, str(root), real_root):
+                                    root_stats["dirs_excluded"] += 1
+                                elif package or _media_dir_is_skipped(entry):
                                     root_stats["dirs_skipped"] += 1
                                 elif depth < MEDIA_LIST_MAX_DEPTH:
                                     queue.append((entry.path, depth + 1))
@@ -521,11 +546,13 @@ def _scan_media_roots(approved_roots: list[str]) -> dict[str, Any]:
                         else f"{directory}: Could not read this folder."
                     )
 
-    files_found = len(found)
-    found.sort(key=lambda item: (-item["modified"], item["path"].lower()))
-    kept = found[: max(0, int(MEDIA_LIST_MAX_FILES))]
-    truncated_reason = stop_reason or ("file_cap" if files_found > len(kept) else None)
+    return {"found": found, "errors": errors, "per_root": per_root, "stop_reason": stop_reason, "unusable": unusable,
+            "asked": asked}
 
+
+def _media_decorate(kept: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """The chosen files as listed assets: cached clip facts and take id, picture hash, sound facts within the sound
+    budget; shown by kind, then name. Only the chosen files are read, so a page costs what its own files cost."""
     assets: list[dict[str, Any]] = []
     sounds: list[tuple[dict[str, Any], tuple[str, int, int]]] = []
     for item in kept:
@@ -544,19 +571,7 @@ def _scan_media_roots(approved_roots: list[str]) -> dict[str, Any]:
     # Sound files: header facts + mark id within their own budget (media/sound_1.py).
     sounds_unread = _media_sound_fill(sounds) if sounds else 0
     assets.sort(key=lambda item: (item["kind"], item["name"].lower(), item["path"].lower()))
-    return {
-        "assets": assets,
-        "errors": errors,
-        "summary": {
-            "files_found": files_found,
-            "files_returned": len(assets),
-            "truncated": truncated_reason is not None,
-            "truncated_reason": truncated_reason,
-            "max_depth": MEDIA_LIST_MAX_DEPTH,
-            "per_root": per_root,
-            "sounds_unread": sounds_unread,
-        },
-    }
+    return assets, sounds_unread
 
 
 
@@ -614,187 +629,12 @@ def _media_folder_ref(path: str, size: int, mtime_ns: int) -> str:
 
 @router.post("/media/list")
 async def media_list(request: MediaListRequest) -> dict[str, Any]:
-    """Bounded listing: see ``_scan_media_roots``. The walk runs in a worker thread."""
+    """Bounded listing: see ``_scan_media_roots``. The walk runs in a worker thread. With page_size or cursor the
+    same walk answers one page (``_media_list_page``, list_pages_1.py); the folders are read again on every page."""
     try:
         roots = _request_roots(request.approved_roots, request.project_ref, server_list=True)
     except _FolderNotApproved as exc:
         return _folder_refusal(exc)
-    return await asyncio.to_thread(_scan_media_roots, roots)
-
-
-def _load_pillow() -> Any:
-    try:
-        from PIL import Image
-    except Exception:  # Pillow is optional
-        return None
-    return Image
-
-
-def _render_thumbnail(path: Path, size: int) -> bytes:
-    """Blocking: return a JPEG no larger than ``size`` px on its long edge."""
-    image_module = _load_pillow()
-    if image_module is None:
-        raise RecipeError("thumbnail unavailable")
-    with image_module.open(path) as source:
-        source.draft("RGB", (size, size))
-        picture = source.copy()
-    picture.thumbnail((size, size))
-    if picture.mode in ("RGBA", "LA", "P"):
-        picture = picture.convert("RGBA")
-        backdrop = image_module.new("RGB", picture.size, (255, 255, 255))
-        backdrop.paste(picture, mask=picture.getchannel("A"))
-        picture = backdrop
-    elif picture.mode != "RGB":
-        picture = picture.convert("RGB")
-    buffer = io.BytesIO()
-    picture.save(buffer, "JPEG", quality=80)
-    return buffer.getvalue()
-
-
-# Lane p5d-med item 3 (MED-045, REV-15): a clip's poster frame and a sound's waveform for the tiles.
-# A clip: ONE frame at 10 % of its length (ffmpeg, fixed argv), scaled to the thumb size, cached ON DISK under the
-# state root by (path, size, mtime_ns, thumb size): extracted once, every later read (also after a restart) is a
-# file read. A sound: a small waveform drawn from peaks the backend already holds (MEDIA_PEAKS_CACHE, filled by
-# /media/peaks); without stored peaks it is unavailable (404) and the tile shows its sound glyph.
-MEDIA_POSTER_AT = 0.10
-
-
-def _media_poster_dir() -> Path:
-    base = _local_data.records_base()
-    return Path(state_root(Path(base) / "hermes")) / "media-posters"
-
-
-def _media_poster_file(path: Path, stat: os.stat_result, size: int) -> Path:
-    key = hashlib.sha256(f"{os.path.normcase(str(path))}|{stat.st_size}|{stat.st_mtime_ns}|{size}".encode("utf-8")).hexdigest()
-    return _media_poster_dir() / f"{key[:2]}" / f"{key}.jpg"
-
-
-def _media_poster_render(path: Path, size: int, target: Path) -> bytes:
-    """Blocking: extract one frame at 10 % of the clip into ``target`` (atomic) and return its bytes."""
-    media = probe_media(path)
-    duration = float(media.get("duration") or 0.0)
-    at = max(0.0, duration * MEDIA_POSTER_AT)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(prefix=".poster-", suffix=".jpg", dir=str(target.parent))
-    os.close(fd)
-    temporary = Path(name)
-    try:
-        _run([str(FFMPEG_PATH), "-hide_banner", "-loglevel", "error", "-ss", f"{at:.3f}", "-i", str(path), "-frames:v", "1",
-              "-vf", f"scale={size}:{size}:force_original_aspect_ratio=decrease", "-q:v", "4", "-f", "image2", "-vcodec", "mjpeg",
-              "-pix_fmt", "yuvj420p", "-y", str(temporary)], failure_message="thumbnail unavailable")
-        body = temporary.read_bytes()
-        if not body:
-            raise RecipeError("thumbnail unavailable")
-        _win_io.replace(temporary, target)
-        return body
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def _media_poster(path: Path, stat: os.stat_result, size: int) -> bytes:
-    target = _media_poster_file(path, stat, size)
-    try:
-        return _win_io.read_bytes(target)
-    except OSError:
-        return _media_poster_render(path, size, target)
-
-
-def _media_wave_from_peaks(path: Path, stat: os.stat_result, size: int) -> bytes | None:
-    """Blocking: a waveform JPEG from peaks already held for this file, or None (nothing is decoded here)."""
-    image_module = _load_pillow()
-    if image_module is None:
-        return None
-    facts = MEDIA_PROBE_CACHE.get((str(path), stat.st_mtime_ns, stat.st_size)) or {}
-    keys = {facts.get("item_id")} - {None} | {f"{path}|{stat.st_mtime_ns}"}
-    with _MEDIA_PEAKS_LOCK:
-        held = [value for (key, _buckets), value in MEDIA_PEAKS_CACHE.items() if key in keys]
-    if not held:
-        return None
-    peaks = max(held, key=lambda value: value.get("buckets", 0)).get("peaks") or []
-    if not peaks:
-        return None
-    from PIL import ImageDraw  # Pillow is present: _load_pillow answered
-    width, height = size, max(16, size * 10 // 16)
-    picture = image_module.new("RGB", (width, height), (36, 38, 42))
-    draw = ImageDraw.Draw(picture)
-    middle = height / 2
-    for x in range(width):
-        low, high = peaks[min(len(peaks) - 1, x * len(peaks) // width)]
-        draw.line([(x, middle - abs(high) * middle * 0.9), (x, middle + abs(low) * middle * 0.9)], fill=(190, 194, 200))
-    buffer = io.BytesIO()
-    picture.save(buffer, "JPEG", quality=80)
-    return buffer.getvalue()
-
-
-@router.post("/media/thumb")
-async def media_thumb(request: MediaThumbRequest) -> Response:
-    """Small JPEG for ONE approved picture, clip (poster frame, disk cache) or sound with stored peaks; 404 when unavailable."""
-
-    def unavailable(status: int, message: str) -> JSONResponse:
-        return JSONResponse({"error": message}, status_code=status)
-
-    if request.ref is not None:
-        # Lane w22-cut (CUT-177): a folder still of the cut by ref, at viewer size (Resolve's viewer shows the linked
-        # original). Only with its project; the footage index confines it to the project's folders.
-        if request.project_ref is None:
-            return JSONResponse(_folder_refusal(), status_code=403)  # a cut ref without its project: no folder to name
-        try:
-            located, _facts = await asyncio.to_thread(_timeline_footage_lookup(request.project_ref.project_id), request.ref)
-            path = _confined_local_path(str(located), _request_roots([], request.project_ref, path=str(located), server_list=True))
-        except RecipeError as exc:
-            if isinstance(exc, _FolderNotApproved):
-                return JSONResponse(_folder_refusal(exc), status_code=403)
-            return unavailable(404, "thumbnail unavailable")
-        except Exception:  # noqa: BLE001 - not this project's footage, moved or changed: offline
-            return unavailable(404, "thumbnail unavailable")
-        if MEDIA_EXTENSIONS.get(path.suffix.lower()) != "image":
-            return unavailable(404, "thumbnail unavailable")
-        limit = MEDIA_STILL_MAX_SIZE
-    else:
-        if not request.path:
-            return unavailable(404, "thumbnail unavailable")
-        try:
-            path = _confined_local_path(request.path, _request_roots(request.approved_roots, request.project_ref, path=request.path, server_list=True))
-        except RecipeError as exc:
-            if isinstance(exc, _FolderNotApproved):
-                return JSONResponse(_folder_refusal(exc), status_code=403)
-            status = 403 if "outside every approved root" in str(exc) else 404
-            return unavailable(status, f"Media thumbnail failed: {exc}")
-        limit = MEDIA_THUMB_MAX_SIZE
-    try:
-        kind = MEDIA_EXTENSIONS.get(path.suffix.lower())
-        size = max(MEDIA_THUMB_MIN_SIZE, min(2048 if request.reframe and kind == "image" and request.ref is None else limit, int(request.size)))  # w39-p4-fix: Crop / Pad bake
-        if kind in ("video", "audio"):
-            stat = path.stat()
-            body = await asyncio.to_thread(_media_poster if kind == "video" else _media_wave_from_peaks, path, stat, size)
-            if not body:
-                return unavailable(404, "thumbnail unavailable")
-            if request.format == "data_url":
-                encoded = base64.b64encode(body).decode("ascii")
-                return JSONResponse({"data_url": f"data:image/jpeg;base64,{encoded}"}, headers={"Cache-Control": "private, max-age=300"})
-            return Response(content=body, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
-        if kind != "image":
-            return unavailable(404, "thumbnail unavailable")
-        if _load_pillow() is None:
-            return unavailable(404, "thumbnail unavailable")
-        stat = path.stat()
-        if stat.st_size > MEDIA_THUMB_SOURCE_MAX_BYTES:
-            return unavailable(404, "thumbnail unavailable")
-        cache_key = (str(path), stat.st_mtime_ns, stat.st_size, size)
-        with _MEDIA_THUMB_LOCK:
-            if (body := MEDIA_THUMB_CACHE.get(cache_key)) is not None:
-                MEDIA_THUMB_CACHE.move_to_end(cache_key)
-        if body is None:
-            body = await asyncio.to_thread(_render_thumbnail, path, size)
-            if size <= MEDIA_THUMB_MAX_SIZE:  # a reframe still is not held in memory
-                with _MEDIA_THUMB_LOCK:
-                    MEDIA_THUMB_CACHE[cache_key] = body
-                    MEDIA_THUMB_CACHE.move_to_end(cache_key)
-                    while len(MEDIA_THUMB_CACHE) > MEDIA_THUMB_CACHE_MAX_ENTRIES:
-                        MEDIA_THUMB_CACHE.popitem(last=False)
-        if request.format == "data_url":
-            encoded = base64.b64encode(body).decode("ascii")
-            return JSONResponse({"data_url": f"data:image/jpeg;base64,{encoded}"}, headers={"Cache-Control": "private, max-age=300"})
-        return Response(content=body, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
-    except Exception:  # unreadable/corrupt/oversized picture: the UI falls back to the placeholder
-        return unavailable(404, "thumbnail unavailable")
+    if request.page_size is not None or request.cursor is not None:
+        return await asyncio.to_thread(lambda: _media_list_page(roots, request))
+    return await asyncio.to_thread(lambda: _scan_media_roots(roots, _project_work_dirs_of(request.project_ref)))

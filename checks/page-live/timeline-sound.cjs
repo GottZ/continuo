@@ -84,7 +84,7 @@ module.exports = PL => async () => {
     }, [state, PEAK_BY_REF, FLAC, SOUND_REF, DOCS.take])
     if (extra.route) { await page.unroute(extra.route[0]).catch(() => {}); await page.route(extra.route[0], extra.route[1]) }
     if (extra.sources) await page.evaluate(src => { window.__tl.sources = src }, extra.sources)
-    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 931 }) }, extra.project || PROJECT)
+    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, subtitleBinding: () => 'a'.repeat(64), contextEpoch: 931 }) }, extra.project || PROJECT)
     await page.waitForSelector(TL + '[data-testid="tl"][data-state="ready"]', { timeout: 8000 }).catch(() => {})
     await page.waitForFunction(() => window.__tl.peaks.length >= 3, null, { timeout: 4000 }).catch(() => {})
     await page.waitForTimeout(500)

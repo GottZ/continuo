@@ -38,6 +38,9 @@ def _announce_image_jobs(changes: Any, owner_scope: Any = None) -> None:
                 film_events.jobs_changed(job_ids, reason, owner_scope)
         if published:
             film_events.media_changed(owner_scope)
+        # CUT-129: a picture made for a clip's place joins it, also when the change is reported as a new job that is
+        # already published (projects/timeline_place_jobs_1.py; never raises).
+        _timeline_place_jobs_after_image(changes, owner_scope)
     except Exception:  # noqa: BLE001 - an event never fails a route
         pass
 

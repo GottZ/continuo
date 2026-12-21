@@ -113,7 +113,7 @@ class H3ImageWorkflowAdapter(_create().CatalogCreateWorkflowAdapter):
     def _values(manifest: dict, controls: Any) -> dict:
         values = _create().CatalogCreateWorkflowAdapter._values(manifest, controls)
         offered = {c["id"]: c for c in manifest["descriptor"]["controls"]}
-        for key in ("switch_at", "second_pass_start"):
+        for key in _run().BEFORE_LAST_STEP[TARGET]:
             if key not in controls:
                 values[key] = min(values[key], values["steps"] - 1)
             elif values[key] >= values["steps"]:

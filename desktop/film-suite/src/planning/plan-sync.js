@@ -53,4 +53,12 @@ function ConflictNotice() {
   return notice ? jsx('div', { className: 'fpl-conflict', role: 'status', 'data-testid': 'plan-conflict', children: notice }) : null
 }
 
-export { $planNotice, ConflictNotice, conflictAnswer, planTouches, same, useRequestOrder }
+/** The shot plan answer's optional warning: the Media shot marks could not be read, so
+ *  the record shown is partial, not empty (a picture known only from a mark cannot show). It is part of the answer
+ *  shown, so it lasts exactly as long as the uncertainty and goes with the first answer read without it. */
+function MarksWarning({ plan }) {
+  const w = plan && plan.warning
+  return w && w.message ? jsx('div', { className: 'fpl-conflict', role: 'status', 'data-testid': 'plan-marks-warning', 'data-code': w.code || undefined, children: w.message }) : null
+}
+
+export { $planNotice, ConflictNotice, MarksWarning, conflictAnswer, planTouches, same, useRequestOrder }

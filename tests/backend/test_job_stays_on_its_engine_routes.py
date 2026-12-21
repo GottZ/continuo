@@ -14,6 +14,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -277,12 +278,24 @@ class EditFactsTests(support.RouteTests):
         status = (await self.http.get("/image/edit/status", params={"edit": ans["edit_id"], "scope": support.SCOPE})).json()
         self.assertEqual(status["state"], "done", status)
         asked.clear()
-        with mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": B}):
+        root = self.api._image_producer_root(support.SCOPE)
+        store = self.api._image_operations_handoff(root, support.SCOPE).producer_jobs()
+        read_threads = []
+        engine_of = type(store).engine_of
+
+        def watch_engine_read(jobs, job_id):
+            read_threads.append(threading.get_ident())
+            return engine_of(jobs, job_id)
+
+        with (mock.patch.dict(os.environ, {"FILM_SUITE_COMFY_URL": B}),
+              mock.patch.object(type(store), "engine_of", watch_engine_read)):
             endpoint.forget()
             body = (await self.http.get("/image/edit/result", params={"edit": ans["edit_id"], "variant": "0", "scope": support.SCOPE})).json()
         endpoint.forget()
         self.assertEqual(body["effective_prompt"]["sent_prompt"], "Add a small blue butterfly. Keep the rest.", body)
         self.assertEqual(asked, [made_at])
+        self.assertTrue(read_threads)
+        self.assertNotIn(threading.get_ident(), read_threads)
 
 
 for _name in [n for n in vars(support.RouteTests) if n.startswith("test_")]:

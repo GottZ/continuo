@@ -386,10 +386,10 @@ def _vq_reserved_claim(client_request_id: Any) -> Mapping[str, Any] | None:
     return held[2] if isinstance(held, tuple) and len(held) > 2 and held[0] == client_request_id else None
 
 
-def _vq_applies(request: SubmitRequest) -> bool:
+def _vq_applies(request: SubmitRequest, *, include_batch: bool = False) -> bool:
     if request.provider_id != VIDEO_LINE_CONNECTION or not request.client_request_id or not request.target_id:
         return False
-    if _h3k_fans_out(request):
+    if not include_batch and _h3k_fans_out(request):
         return False
     try:
         resolved = _generation_registry.resolve(request.provider_id, request.target_id)
@@ -437,10 +437,16 @@ def _vq_receipt(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _vq_validated(request: SubmitRequest, *, identity: bool = True) -> tuple[SubmitRequest | None, dict[str, Any] | None]:
-    """The request as it will be started (a project take keeps the file name resolved now), or the refusal."""
+    """Check the destination before admission; only preparation reserves a project name."""
     try:
         try:
-            _directory, basename, project_id = _v4_destination(request)
+            # Only an automatic project name needs a non-reserving lookup. Explicit paths always
+            # go through the output-refusal decorator, including during preflight.
+            preview = not identity and request.project_id is not None and not request.save_to and not request.requested_basename
+            if preview:
+                _directory, basename, project_id = _v4_resolve_destination(request, preview=True)
+            else:
+                _directory, basename, project_id = _v4_destination(request)
         except ValueError as exc:
             if type(exc) is ValueError and str(exc) == "project output destination is invalid" and request.save_to and not request.requested_basename:
                 return None, _v4_named("output_name_missing", _VQ_SUBMIT_PREFIX)
@@ -458,22 +464,38 @@ def _vq_validated(request: SubmitRequest, *, identity: bool = True) -> tuple[Sub
             return None, {"error": f"{_VQ_SUBMIT_PREFIX}: {exc}", "reason_code": exc.reason_code}
     except Exception as exc:  # noqa: BLE001 - the same finite mapping as the submit path
         return None, _v4_exception(exc, prefix=_VQ_SUBMIT_PREFIX)
-    if project_id is not None and not request.save_to:
+    if not preview and project_id is not None and not request.save_to:
         request = request.model_copy(update={"requested_basename": basename})  # T5: the rule's name, reserved once
     return request, None
 
 
 _v4_submit_route_before_line = _v4_submit_route
+_VQ_PLAIN_DEFAULTS = contextvars.ContextVar("film_suite_video_line_plain_defaults", default=None)
+_VQ_H3_BATCH = contextvars.ContextVar("film_suite_video_line_h3_batch", default=None)
 
 
 async def _v4_submit_route(request: SubmitRequest) -> dict[str, Any]:  # noqa: F811
-    if _VQ_RESERVED.get() is not None or not _vq_applies(request):
+    pending = _VQ_PLAIN_DEFAULTS.get()
+    plain = pending is not None and pending[0] is request
+    if _VQ_RESERVED.get() is not None or (not plain and not _vq_applies(request)):
         return await _v4_submit_route_before_line(request)
+    if plain and _h3k_fans_out(request):
+        if not _vq_applies(request, include_batch=True):
+            return await _v4_submit_route_before_line(request)
+        return await _h3k_submit_batch(request, apply_defaults=pending[1])
     # Owner merge w46: the destination is checked before the line touches the ledger, as the submit path does
     # (a removed or not-approved folder and a pending project move are refused with no ledger or engine access).
     _started, refusal = await asyncio.to_thread(_vq_validated, request, identity=False)
     if refusal is not None:
         return refusal
+    if plain:
+        request = await pending[1]()
+        if _started.args is not request.args:
+            _started = _started.model_copy(update={"args": request.args})
+    return await _vq_submit_checked(request, _started)
+
+
+async def _vq_submit_checked(request: SubmitRequest, _started: SubmitRequest) -> dict[str, Any]:
     try:
         existing = await asyncio.to_thread(_read_client_row, request.client_request_id)
     except Exception:  # noqa: BLE001 - w47-s1 invariant 3: no decision, no submit; refused, retryable
@@ -578,7 +600,9 @@ def _vq_scoped(request: Any, studio_job_id: str, *, starting: bool = False) -> t
     if row is None or row["state"] == "started":
         return None, None
     present = "expected_project_id" in getattr(request, "model_fields_set", set()) or row.get("project_id") is None
-    if not present or request.expected_project_id != row.get("project_id"):
+    if not present:
+        return None, _v4_error("expected_project_id_missing")
+    if request.expected_project_id != row.get("project_id"):
         return None, _v4_error("project_scope_mismatch")
     return row, None
 

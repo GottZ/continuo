@@ -121,6 +121,8 @@ _load_route_area("generation/lineage_1.py", globals())
 _load_route_area("media/probe_1.py", globals())
 
 _load_route_area("media/routes_1.py", globals())
+_load_route_area("media/thumbnails_1.py", globals())
+_load_route_area("media/list_pages_1.py", globals())  # /media/list opt-in pages: page_size + stateless cursor (N2)
 
 _load_route_area("generation/recipe_1.py", globals())
 
@@ -195,6 +197,9 @@ _load_route_area("projects/timeline_footage_1.py", globals())
 
 _load_route_area("projects/timeline_audio_1.py", globals())
 
+_load_route_area("projects/timeline_place_jobs_1.py", globals())  # generation jobs of a clip's own place
+_load_route_area("projects/timeline_place_submit_1.py", globals())  # a take submitted for a place
+
 _load_route_area("projects/timeline_peaks_1.py", globals())
 
 _load_route_area("projects/script_1.py", globals())
@@ -240,6 +245,7 @@ _load_route_area("generation/jobs_dismiss_1.py", globals())  # POST /jobs/dismis
 _load_route_area("projects/settings_1.py", globals())  # one output folder per project, PUT /projects/settings/output (lane p5c-frm)
 _load_route_area("projects/recent_cover_1.py", globals())  # GET /projects/recent: item_count + cover; project create/open announce media.changed (lane p5e-frm)
 _load_route_area("projects/naming_1.py", globals())  # one naming template per project + project rename (lane p6-name)
+_load_route_area("projects/work_folders_1.py", globals())  # a project's work folders, kept out of its library (N2)
 _load_route_area("projects/references_1.py", globals())  # Use as reference…: a name on media = one reference (lane p13-med)
 _load_route_area("generation/job_names_1.py", globals())  # /jobs/list workflow_label = "<runs on> · <workflow>" from the catalogs (lane w14-shell)
 _load_route_area("music/generate_1.py", globals())  # local music generation: SA3, YuE2, Foundation-1 (lane w16-mus)

@@ -22,8 +22,8 @@ function fakeSessionStorage(initial = {}) {
 const openRecentRest = new Function('url', 'opts', `
   const S = window.__state
   const P = { project_id: '${projectId}', name: 'Editorial cut', directory: 'C:\\\\Projects\\\\Editorial-cut', revision: 7, manifest: { project_id: '${projectId}', name: 'Editorial cut', revision: 7 } }
-  if (url === '/projects/open-recent') return { project: P, shoot: { revision: 7, state: { h3Prompt: 'restored' } } }
-  if (url === '/projects/open') return { project: { ...P, name: 'Picked' }, shoot: { revision: 2, state: {} } }
+  if (url === '/projects/open-recent') return { subtitle_binding: 'a'.repeat(64), project: P, shoot: { revision: 7, state: { h3Prompt: 'restored' } } }
+  if (url === '/projects/open') return { subtitle_binding: 'a'.repeat(64), project: { ...P, name: 'Picked' }, shoot: { revision: 2, state: {} } }
   if (url === '/projects/state' && opts.method === 'PUT') {
     const n = (S.puts = (S.puts || 0) + 1)
     if (S.hold) return new Promise(res => { (S.release = S.release || []).push({ revision: 100 + n, body: opts.body, resolve: r => res({ revision: r ?? 100 + n }) }) })
@@ -85,7 +85,7 @@ void runSuite('project session lifecycle', async check => {
       await m.page.waitForFunction(() => /Project: Editorial cut/.test(document.body.innerText), null, { timeout: 10000 })
       await check('reload re-resolves the stored project via /projects/open-recent without prompting', async () => {
         const reqs = await m.sentRequests()
-        assert.deepEqual(reqs.find(r => r.url === '/projects/open-recent').body, { project_id: projectId })
+        assert.deepEqual(reqs.find(r => r.url === '/projects/open-recent').body, { bind_subtitles: true, project_id: projectId })
         assert.equal(await m.page.locator('[data-testid="project-start"]').count(), 0, 'no start screen') // start screen (was the "Choose a project" dialog title)
       })
       await check('the first save after reload carries the re-resolved Shoot revision', async () => {

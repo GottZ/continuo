@@ -94,6 +94,13 @@ _UNET, _SHIFT, _TURBO = "1", "5", "6"
 _SEED, _NOISE, _SAMPLER, _SCHEDULER, _GUIDER, _RUN = "9", "10", "11", "12", "13", "14"
 _GENERATOR, _VIDEO_VAE = "8", "3"
 _NEW = 300  # every added node id is >= 300 (pinned graphs use ids < 100)
+# What apply_controls writes into the pinned graph and removes from it (static health names each of them in
+# controls_unchecked): (node id, input, control, (low, high)) and (node id, the controls that remove the node).
+PINNED_WRITES = ((_SHIFT, "shift_video", "sigma_shift_video", SIGMA_SHIFT), (_SHIFT, "shift_audio", "sigma_shift_audio", SIGMA_SHIFT),
+                 (_TURBO, "strength_model", "turbo_strength", TURBO_STRENGTH))
+PINNED_REMOVALS = ((_TURBO, ("turbo off",)), (_SCHEDULER, ("sigmas",)),
+                   (_RUN, ("recipe sandwich", "recipe custom", "recipe fast_0903", "engine shark")),
+                   (_SAMPLER, ("recipe custom", "engine shark")), (_GUIDER, ("engine shark",)), (_NOISE, ("engine shark",)))
 
 # RC2 widget values (the H3 workbench graph), read once and frozen here.
 _SLA_INPUTS = {"block_size": "64", "min_seq_len": 4096, "dense_last_steps": 1, "protect_audio": True, "enabled": True,

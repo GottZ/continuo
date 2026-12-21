@@ -412,7 +412,10 @@ class GenerationCatalogHealthRouteTests(unittest.TestCase):
                         required["megapixels"] = ["FLOAT", {"min": min(megapixels), "max": max(megapixels)}]
                     # Lane fs-pin: the graph also sets `multiple` (32); the fingerprint checks it.
                     required["multiple"] = ["INT", {"default": 8, "min": 8, "max": 128, "step": 4}]
-                    return {class_type: {"input": {"required": required}}}
+                    # The graph links the selector's width and height; its outputs are the pinned ones.
+                    pinned = json.loads((self._repo_root.parent / "tests" / "backend" / "fixtures" / "h3"
+                                         / "object_info_pinned_0.41.0.json").read_text(encoding="utf-8"))
+                    return {class_type: {**pinned[class_type], "input": {"required": required}}}
                 required_classes = manifest.get("required_classes", [])
                 if isinstance(required_classes, list) and class_type in required_classes:
                     # Lane fs-pin: the real read-only capture (health compares the node schema).
@@ -959,6 +962,24 @@ class ComfyLifecycleRouteTests(unittest.TestCase):
         result = run_async(self.api.poll(self.api.PollRequest(id=studio_id)))
         self.assertEqual(result["details"]["id"], studio_id)
         self.assertEqual(result["details"]["status"], "queued")
+
+    def test_comfy_poll_still_fails_a_contract3_video_submit_with_no_answer(self) -> None:
+        store = self.api._comfy_store()
+        request = self.api.generation.GenerationRequest(
+            client_request_id="lost-contract3-video", provider_id="comfyui-local",
+            target_id="minimax-h3-t2v", args={"prompt": "A test video"},
+        )
+        job = store.create_or_get_job(request, state="submitting", now=1000.0)
+        self.fake_client.calls.clear()
+        for timestamp in (1039.0, 1078.0, 1113.0):
+            with mock.patch.object(self.api._comfy_provider_module.time, "time", return_value=timestamp):
+                result = run_async(self.api.poll(self.api.PollRequest(id=job.studio_job_id)))
+            if timestamp < 1113.0:
+                self.assertIsNone(result["reason_code"], result)
+        self.assertEqual(result["details"]["status"], "failed")
+        self.assertEqual(result["reason_code"], "submission_unknown")
+        self.assertEqual(store.get_job(job.studio_job_id).reason_code, "submission_unknown")
+        self.assertEqual(self.fake_client.calls, [])
 
     def test_v4_missing_is_recovery_only_until_durable_sixty_second_age(self) -> None:
         store = self.api._comfy_store()

@@ -245,6 +245,25 @@ def _unreachable_generation_health(request: GenerationHealthRequest) -> dict[str
     return out
 
 
+def _invalid_generation_health(request: GenerationHealthRequest) -> dict[str, Any]:
+    # Only name IDs confirmed by a shipped catalog; request strings can contain private text or paths.
+    registry = _generation_registry.DEFAULT_REGISTRY
+    provider_ids = registry.provider_ids()
+    provider = f"provider_id={request.provider_id}" if request.provider_id in provider_ids else "the supplied provider_id"
+    if request.target_id in _music_gen_targets.TARGET_IDS:
+        return _error(f"invalid_request: target_id={request.target_id} is a music target and has no generation health "
+                      f"entry for {provider}. continuo_music_gen_targets reports music readiness with check=true.")
+    for provider_id in provider_ids:
+        try:
+            target = registry.resolve(provider_id, request.target_id)
+        except _generation_registry.InvalidRequestError:
+            continue
+        return _error(f"invalid_request: target_id={target.target_id} is registered under provider_id={target.provider_id}, "
+                      f"not {provider}.")
+    return _error(f"invalid_request: target_id is not registered for {provider}. continuo_targets_catalog "
+                  "lists supported provider_id and target_id pairs.")
+
+
 @router.post("/generation/health")
 async def generation_health(request: GenerationHealthRequest) -> dict[str, Any]:
     """Truthful static dependency health; never claims inference was tested."""
@@ -265,8 +284,8 @@ async def generation_health(request: GenerationHealthRequest) -> dict[str, Any]:
         return {**answer, "provider_id": answer.get("provider_id") or request.provider_id}
     try:
         _generation_registry.resolve(request.provider_id, request.target_id)
-    except _generation_registry.InvalidRequestError as exc:
-        return _error(f"invalid_request: {exc}")
+    except _generation_registry.InvalidRequestError:
+        return _invalid_generation_health(request)
     except Exception:
         return _unreachable_generation_health(request)
     if request.provider_id == "flux3-managed":

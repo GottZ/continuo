@@ -1215,6 +1215,52 @@ _HEALTH_RUNTIME_KEYS = frozenset(
 )
 _HEALTH_VERSION_TEXT = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$")
 _HEALTH_DETAIL_TEXT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,79}$")
+_SCHEMA_NODE_TEXT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,119}$")
+_SCHEMA_FACT_TEXT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_ .,;:()+*/-]{0,299}$")
+SCHEMA_DIFFERENCE_CHANGES = frozenset({
+    "now_optional", "now_required", "input_added", "input_removed_unset", "type_changed_unset", "options_added",
+    "options_removed_unused", "options_reordered", "range_changed", "inputs_reordered", "slot_now_optional",
+    "slot_now_required", "slots_changed_unset", "members_changed", "dynamic_other_changed", "outputs_changed",
+    "python_module_changed", "missing_node", "missing_input", "type_changed", "slot_type_changed", "group_changed", "options_removed",
+    "range_narrowed", "required_input_added", "output_changed", "unset_input_now_known", "unknown_change",
+    "no_baseline", "no_fingerprint", "default_changed", "type_changed_default",
+})
+
+
+def _schema_differences(value: Any) -> tuple[Any, ...]:
+    """Validated ``schema_differences``: at most 65 facts, each ``{node, change, verdict, fact}`` in plain text."""
+    if not isinstance(value, (list, tuple)) or len(value) > 65:
+        raise ValueError("schema_differences must be a list of at most 65 facts")
+    frozen = []
+    for item in value:
+        if not isinstance(item, Mapping) or set(item) != {"node", "change", "verdict", "fact"}:
+            raise ValueError("a schema difference names node, change, verdict and fact")
+        node, change, verdict, fact = item["node"], item["change"], item["verdict"], item["fact"]
+        if type(node) is not str or not _SCHEMA_NODE_TEXT.match(node):
+            raise ValueError("a schema difference names one node class or input")
+        if change not in SCHEMA_DIFFERENCE_CHANGES or verdict not in ("accepted", "refused"):
+            raise ValueError("a schema difference has a known change and verdict")
+        if type(fact) is not str or not _SCHEMA_FACT_TEXT.match(fact) or not fact.startswith(node):
+            raise ValueError("a schema difference states its fact in plain text about its node")
+        frozen.append(MappingProxyType({"node": node, "change": change, "verdict": verdict, "fact": fact}))
+    return tuple(frozen)
+
+
+def _controls_unchecked(value: Any) -> tuple[Any, ...]:
+    """Validated ``controls_unchecked``: at most 64 ``{node, fact}`` in plain text."""
+    if not isinstance(value, (list, tuple)) or len(value) > 64:
+        raise ValueError("controls_unchecked must be a list of at most 64 facts")
+    frozen = []
+    for item in value:
+        if not isinstance(item, Mapping) or set(item) != {"node", "fact"}:
+            raise ValueError("an unchecked control node names node and fact")
+        node, fact = item["node"], item["fact"]
+        if type(node) is not str or not _SCHEMA_NODE_TEXT.match(node):
+            raise ValueError("an unchecked control node names one node class or input")
+        if type(fact) is not str or not _SCHEMA_FACT_TEXT.match(fact) or not fact.startswith(node):
+            raise ValueError("an unchecked control node states its fact in plain text about its node")
+        frozen.append(MappingProxyType({"node": node, "fact": fact}))
+    return tuple(frozen)
 
 
 @dataclass(frozen=True)
@@ -1234,11 +1280,21 @@ class StaticHealth:
     runtime_tested: bool | None = None
     runtime: Any = None
     reason_detail: str | None = None
+    # Each difference between the pinned node schema and the live one, as a stated fact:
+    # {node, change, verdict: accepted|refused, fact}.  Absent when the live schema equals the pinned one.
+    schema_differences: Any = None
+    # For a target whose controls add nodes at compile time, each class (or class.input option) the
+    # controls can add that this static health does not check, as a stated fact. Absent for other targets.
+    controls_unchecked: Any = None
 
     def __post_init__(self) -> None:
         _public_id(self.provider_id, "provider_id")
         _public_id(self.target_id, "target_id")
         _primitive_text(self.state, "state")
+        if self.schema_differences is not None:
+            object.__setattr__(self, "schema_differences", _schema_differences(self.schema_differences))
+        if self.controls_unchecked is not None:
+            object.__setattr__(self, "controls_unchecked", _controls_unchecked(self.controls_unchecked))
         if self.runtime_tested is not None and type(self.runtime_tested) is not bool:
             raise ValueError("runtime_tested must be boolean")
         if self.runtime is not None:
@@ -1282,6 +1338,10 @@ class StaticHealth:
             **({"runtime_tested": self.runtime_tested} if self.runtime_tested is not None else {}),
             **({"runtime": dict(self.runtime)} if self.runtime is not None else {}),
             **({"reason_detail": self.reason_detail} if self.reason_detail is not None else {}),
+            **({"schema_differences": [dict(item) for item in self.schema_differences]}
+               if self.schema_differences is not None else {}),
+            **({"controls_unchecked": [dict(item) for item in self.controls_unchecked]}
+               if self.controls_unchecked is not None else {}),
         }
 
     def to_backend_dict(self) -> dict[str, Any]:

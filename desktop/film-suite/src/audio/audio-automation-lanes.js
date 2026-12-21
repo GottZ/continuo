@@ -179,9 +179,9 @@ function AutomationLanes({ viewStart = 0, viewEnd = 0 }) {
           jsx('button', { type: 'button', className: 'fw-btn fw-btn-secondary fxa-btn fxa-cta', 'data-testid': 'fxa-rack', 'aria-pressed': Boolean(ui.rack), onClick: () => setAutomationUi({ rack: !ui.rack }), children: ui.rack ? '▾ Rack' : '▸ Rack' })),
         jsx(AddLane, { ctx, lanes, stages }, 'add'),
         seg('fxa-tool', ui.tool, [{ id: 'point', label: 'Points', title: 'Click adds a point, drag moves it · Ctrl+drag chooses a stretch' },
-          { id: 'select', label: 'Select', title: 'Drag a box: the stretch to copy, repeat, remove or fill' }, { id: 'draw', label: 'Draw', title: 'Paint the curve' }], id => setAutomationUi({ tool: id })),
+          { id: 'select', label: 'Select', title: 'Range selection for copy, repeat, remove or fill (drag a rectangle)' }, { id: 'draw', label: 'Draw', title: 'Paint the curve' }], id => setAutomationUi({ tool: id })),
         seg('fxa-snap', snap, choices.map(c => ({ ...c, title: c.id === 'off' ? 'No snap' : `Snap to ${c.label}` })), id => setAutomationUi({ snap: id })),
-        jsx('span', { className: 'fxa-hint', children: lanes.length ? 'Click a lane name to edit it on the waveform · drag a round middle handle to bend · right-click a point removes it, the curve changes its shape · Shift: no snap' : `Knobs of ${ctx.chain} that move over the song` }, 'h')
+        jsx('span', { className: 'fxa-hint', children: lanes.length ? 'Clicking a lane name opens it on the waveform · Dragging the round center handle bends the curve · Right-click removes a point or changes the curve shape · Shift disables snapping' : `Knobs of ${ctx.chain} that move over the song` }, 'h')
       ] }, 'bar')
     ] }, 'head'),
     ui.rack ? jsx(AutomationRack, { ctx: { ...ctx, example: Boolean(info && info.example) }, stages }, 'rack') : null,
@@ -197,10 +197,10 @@ function AutomationLanes({ viewStart = 0, viewEnd = 0 }) {
           small('fxa-repeat', 'Repeat after itself (Ctrl+B)', tools.repeat),
           small('fxa-remove', 'Remove the points (Delete)', tools.remove),
           jsx('span', { className: 'fxa-fill-l', children: 'Fill' }, 'fl'),
-          seg('fxa-fill', '', [{ id: 'sine', label: '∿ Sine', title: 'Smooth swings inside the box' }, { id: 'saw', label: '⩘ Saw', title: 'Ramps up, then drops' }, { id: 'square', label: '⊓ Square', title: 'High, then low' }], id => tools.fill(id)),
+          seg('fxa-fill', '', [{ id: 'sine', label: '∿ Sine', title: 'Smooth swings inside the box' }, { id: 'saw', label: '⩘ Saw', title: 'Gradual rise, sharp drop' }, { id: 'square', label: '⊓ Square', title: 'Alternates between high and low' }], id => tools.fill(id)),
           seg('fxa-every', every, everyChoices.map(c => ({ ...c, title: `One cycle every ${c.label}` })), id => setAutomationUi({ every: id }))
         ] }, 'sel')
-          : ui.clip && armedLane ? small('fxa-paste', 'Paste at the playhead (Ctrl+V)', tools.paste) : jsx('span', { className: 'fxa-hint', children: 'Select tool or Ctrl+drag: choose a stretch to copy, repeat or fill' }, 'h')
+          : ui.clip && armedLane ? small('fxa-paste', 'Paste at the playhead (Ctrl+V)', tools.paste) : jsx('span', { className: 'fxa-hint', children: 'With Select or Ctrl+drag, you can mark a range to copy, repeat or fill.' }, 'h')
       ] }, 'bar')
     ] }, 'sub') : null,
     ...lanes.map((lane, i) => {

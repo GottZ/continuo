@@ -23,3 +23,13 @@ regexes = ['''gmi-test-key-0123456789abcdefABCDEF-secret''', '''sk-w39\.\.\.[a-z
 description = "Identifiers the generic rule reads as keys (a ComfyUI argument, a fake LoRA key, a variable)"
 regexTarget = "secret"
 regexes = ['''^disable_weights=True$''', '''^renamed_style_v2$''', '''^ctx\.h3Megapixels$''']
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "The name of a mocked Python function, not an API key"
+condition = "AND"
+paths = ['''^tests/backend/test_p13_prjc_rebase_pending\.py$''']
+regexTarget = "secret"
+regexes = ['''^_h3k_previous_ended$''']

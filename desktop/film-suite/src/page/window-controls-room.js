@@ -37,10 +37,20 @@ function windowControlsBox(doc = document) {
   return { left: right - 3 * 2.875 * rem, right, top, bottom: top + 3 * rem }
 }
 
+// Hermes 2026.8429 and later: the redesigned host now keeps the band free itself. It pads [data-plugin-page] by
+// --portal-chat-bar-height, so the page starts at the block's bottom edge and there is nothing to make room for. That
+// host inset is honoured by measuring, as before. Only at fractional display scaling the two edges round apart: the
+// bench measured the page top at 54.8 px under a block bottom of 55 px at 125 %, and that 0.2 px sliver made the page
+// reserve the whole block a second time (bars 139 px shorter, a narrow page pushed down). Less than one CSS pixel of
+// overlap on either axis is therefore no overlap.
+const MIN_OVERLAP_PX = 1
+
 function measureRoom(node) {
   const box = windowControlsBox(node.ownerDocument)
   const r = node.getBoundingClientRect()
-  const meets = Boolean(box && r.width > 0 && r.height > 0 && r.top < box.bottom && r.bottom > box.top && r.left < box.right && r.right > box.left)
+  const overlapY = box ? Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top) : 0
+  const overlapX = box ? Math.min(r.right, box.right) - Math.max(r.left, box.left) : 0
+  const meets = Boolean(box && r.width > 0 && r.height > 0 && overlapY >= MIN_OVERLAP_PX && overlapX >= MIN_OVERLAP_PX)
   if (!meets) {
     if (node.hasAttribute('data-wc-room')) { node.removeAttribute('data-wc-room'); node.style.removeProperty('--fsp-wc-top'); node.style.removeProperty('--fsp-wc-right') }
     return
@@ -51,8 +61,10 @@ function measureRoom(node) {
 }
 
 /** Keeps the page root's window-controls room current: on mount, when Hermes changes <html>'s state, when the page
- *  or the window changes size. */
-function useWindowControlsRoom(ref) {
+ *  or the window changes size. Overlays that cover the page (the large view, the control-layer view)
+ *  measure their own box the same way and make room in their own top bar; `ready` re-attaches when their node
+ *  appears after the first render. */
+function useWindowControlsRoom(ref, ready = true) {
   useEffect(() => {
     const node = ref.current
     if (!node || typeof window === 'undefined') return undefined
@@ -67,7 +79,7 @@ function useWindowControlsRoom(ref) {
       html.disconnect(); if (size) size.disconnect(); window.removeEventListener('resize', update)
       node.removeAttribute('data-wc-room'); node.style.removeProperty('--fsp-wc-top'); node.style.removeProperty('--fsp-wc-right')
     }
-  }, [ref])
+  }, [ref, ready])
 }
 
 export { measureRoom, useWindowControlsRoom, windowControlsBox };

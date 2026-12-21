@@ -20,7 +20,7 @@ import json
 import re
 from typing import Any
 
-from .schema import SCHEMA, SCHEMA_1_1, SCHEMAS, TimelineError, fail, schema_of, uses_1_1, validate_state
+from .schema import SCHEMA, SCHEMA_1_1, SCHEMA_1_2, SCHEMAS, TimelineError, fail, schema_of, uses_1_1, validate_state
 
 MAX_BYTES = 4 * 1024 * 1024
 KEEP_REVISIONS = 100
@@ -77,14 +77,66 @@ ERRORS: dict[str, tuple[bool, str]] = {
     # lane w46-d (issue #4): set_frame frames V1 picture clips; V2 (picture-in-picture) and nested cuts have none yet.
     "not_framable": (False, "Framing is for take, picture and footage clips on V1."),
     "speed_curve": (False, "Adjust the speed keys or the clip before this edit."),
+    # Alternatives per clip occurrence (timeline/ops_place.py; the route checks refs in _timeline_place_check).
+    "unverified_ref": (False, "Not a take, picture or registered footage id of this project; a path is never one."),
+    "not_an_alternative": (False, "Not one of this clip's own alternatives (add_alternative adds one)."),
+    "too_many_alternatives": (False, "The clip already holds 200 alternatives."),
+    "place_reserved": (False, "A clip's own alternatives change only through bind_place, add_alternative and swap_take."),
+    "source_mismatch": (False, "The given kind or media facts differ from the source's own, or the source has no picture."),
+    # swap_take (retarget.py): a refusal names what fits in ``choice`` (CHOICE_KEYS); nothing is chosen for the caller.
+    "needs_entry": (False, "No in point of the new source shows the same time over the clip's length; choice gives the in points that fit."),
+    "entry_not_exact": (False, "The new source has no frame at the clip's source time; choice names the in points below and above."),
+    "needs_storage": (False, "Going back would need timing memory, and timing memory is off."),
+    "timing_memory_off": (False, "Timing memory is off; it is neither written nor dropped by this edit."),
+    # Place generation jobs (timeline/place_jobs.py, projects/timeline_place_jobs_1.py).
+    "not_bound": (False, "The clip has no place of its own (bind_place gives it one)."),
+    "place_shared": (False, "More than one clip uses this place since a split or a copy."),
+    "place_gone": (False, "The clip or its place is no longer in the cut; the result stays in the job record and the shot's list."),
+    "place_changed": (False, "The clip now plays another place, or its place is shared; the result stays in the job record and the shot's list."),
+    "invalid_binding": (False, "The job's binding is not a binding of a place."),
+    "wrong_project": (False, "The job belongs to another project."),
+    "job_unknown": (False, "No job of a place of this project has this id."),
+    "job_bound_elsewhere": (False, "This job id is already bound to another clip's place."),
+    "job_result_differs": (False, "This job already finished with another result."),
+    "result_bound_elsewhere": (False, "Another job already holds this result for a place."),
+    "duplicate_of": (False, "This version already exists at this place as the alternative named in existing; the result stays in Media."),
+    "too_many_jobs": (False, "200 place jobs are still open."),
+    "place_jobs_conflict": (True, "The place jobs changed since they were read."),
+    "attach_unknown": (False, "Whether this job's result was attached is no longer kept in the history; it is not added again."),
+    "place_original": (False, "A clip's own alternatives keep their original (the first take) while the place stays."),
 }
 
+# The structured part of a refusal the route answers next to code and message: exactly these integer fields.
+CHOICE_KEYS: dict[str, tuple[str, ...]] = {"needs_entry": ("min", "max"), "entry_not_exact": ("below", "above", "min", "max"),
+                                           "take_too_short": ("frames", "needs")}
+_CHOICE_MAX = 2**53 - 1
 
-def error_body(code: str, message: str, op_index: int | None = None) -> dict[str, Any]:
+
+def choice_of(code: Any, value: Any) -> dict[str, int] | None:
+    """``value`` as the public choice of a ``code`` refusal, or None when it is not exactly the kernel's shape:
+    integers within 2**53 - 1, 0 <= min <= max, above = below + 1, 1 <= frames < needs."""
+    keys = CHOICE_KEYS.get(code) if type(code) is str else None
+    if keys is None or type(value) is not dict or set(value) != set(keys):
+        return None
+    if any(type(value[k]) is not int or abs(value[k]) > _CHOICE_MAX for k in keys):
+        return None
+    if "min" in value and not 0 <= value["min"] <= value["max"]:
+        return None
+    if "below" in value and value["above"] != value["below"] + 1:
+        return None
+    if "frames" in value and not 1 <= value["frames"] < value["needs"]:
+        return None
+    return {k: value[k] for k in keys}
+
+
+def error_body(code: str, message: str, op_index: int | None = None, choice: Any = None) -> dict[str, Any]:
     retryable, next_step = ERRORS.get(code, (False, "The timeline was not changed."))
     body: dict[str, Any] = {"code": code, "message": message, "retryable": retryable, "next": next_step}
     if op_index is not None:
         body["op_index"] = op_index
+    checked = choice_of(code, choice)
+    if checked is not None:
+        body["choice"] = checked
     return body
 
 
@@ -126,7 +178,7 @@ def check(value: Any, project_id: str) -> dict[str, Any]:
     if "changes" in value:
         _check_changes(value["changes"])
     if value["schema"] not in SCHEMAS:
-        fail("invalid_timeline", f"envelope.schema: must be {SCHEMA} or {SCHEMA_1_1}")
+        fail("invalid_timeline", f"envelope.schema: must be {SCHEMA}, {SCHEMA_1_1} or {SCHEMA_1_2}")
     if type(value["project_id"]) is not str or _PROJECT_RE.fullmatch(value["project_id"]) is None or value["project_id"] != project_id:
         fail("invalid_timeline", "envelope.project_id: belongs to another project")
     if type(value["revision"]) is not int or value["revision"] < 1:
@@ -140,6 +192,9 @@ def check(value: Any, project_id: str) -> dict[str, Any]:
     validate_state(value["state"])
     if value["schema"] == SCHEMA and uses_1_1(value["state"]):
         fail("invalid_timeline", f"envelope.schema: a cut with retimed clips, transitions, stretch or framed clips is {SCHEMA_1_1}")
+    from .memory import uses_1_2
+    if value["schema"] != SCHEMA_1_2 and uses_1_2(value["state"]):
+        fail("invalid_timeline", f"envelope.schema: a cut whose clips keep timing memory is {SCHEMA_1_2}")
     return value
 
 

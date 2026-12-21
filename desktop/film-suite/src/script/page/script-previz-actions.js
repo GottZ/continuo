@@ -10,7 +10,7 @@ function previzCommands(live, refuse) {
     // VID-214: Use as blockout, the same handler as Previz > More > Use as blockout. Without the Previz view the live
     // handler is not set, so the answer says what is missing in the artist's words.
     { id: 'previz_blockout', agent: true, run: p => (typeof p.shot !== 'string' ? refuse('script_bad_payload', SHOT_PAYLOAD)
-      : live.previzBlockout ? live.previzBlockout(p.shot) : refuse('script_previz_closed', 'Previz is not open. Open the Script page in the Previz view (script_view {view: previz}) first.')) }
+      : live.previzBlockout ? live.previzBlockout(p.shot) : refuse('script_previz_closed', 'Previz is not open. The script_view {view: previz} action opens it on the Script page.')) }
   ]
 }
 

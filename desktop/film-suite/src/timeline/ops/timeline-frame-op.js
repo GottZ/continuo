@@ -95,7 +95,7 @@ function part2(frame, args, item) {
   for (const name of ['key', 'remove_key']) {
     if (!has(args, name)) continue
     const spec = args[name], want = name === 'key' ? ['name', 'frame', 'value'] : ['name', 'frame'], extra = name === 'key' ? ['ease'] : []
-    if (!isObj(spec) || !want.every(k => has(spec, k)) || Object.keys(spec).some(k => !want.includes(k) && !extra.includes(k))) bad(`${name} holds ` + (name === 'key' ? 'name, frame, value and optionally ease' : 'name and frame'))
+    if (!isObj(spec) || !want.every(k => has(spec, k)) || Object.keys(spec).some(k => !want.includes(k) && !extra.includes(k))) bad(`${name} holds ` + (name === 'key' ? 'three required fields (name, frame, value) and one optional field (ease)' : 'name and frame'))
     names.add(keyName(spec.name, `${name}.name`))
   }
   if (['zoom', 'x', 'y'].some(n => names.has(n)) && frame.move) frame = { ...migrateFrame(frame, item.duration_frames) }

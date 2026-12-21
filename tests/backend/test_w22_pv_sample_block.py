@@ -45,7 +45,12 @@ def test_sample_film_blocks_two_figures(env):  # noqa: F811
 def test_an_existing_a_ferryman_element_is_not_silently_deleted(env):  # noqa: F811
     _setup(env)
     path = env.directory / "state" / "elements.json"
-    _call(env, "continuo_elements_read")
+    # Changed by SCR-095 (reads never write, Elements included): the read no longer stores the
+    # seeded parts; the first explicit save does (stricter: the read wrote no file, the save stores them once).
+    read = _call(env, "continuo_elements_read")
+    assert not path.exists() and read["revision"] == 0 and read["seeded"] == len(read["elements"]) > 0, read
+    saved = _call(env, "continuo_elements_write", expected_revision=0, changes=[])
+    assert saved["ok"] and saved["revision"] == 1 and [e["id"] for e in saved["elements"]] == [e["id"] for e in read["elements"]], saved
     doc = json.loads(path.read_text(encoding="utf-8"))
     old = {"id": "el-0000a0a0", "key": "A FERRYMAN", "aliases": ["A FERRYMAN"], "name": "A FERRYMAN", "kind": "character",
            "versions": [dict(doc["elements"][0]["versions"][0], id="v-0000a0a0")], "joined": [], "by": "script", "at": None}

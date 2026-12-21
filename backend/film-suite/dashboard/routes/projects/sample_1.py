@@ -332,7 +332,7 @@ async def _sample_plan(ref: ProjectReference, target: Path, manifest: dict[str, 
     state = {**current["state"], "musicTrack": str(target / manifest["music"])}
     await asyncio.to_thread(store.write_shoot_state, str(target), project_id=ref.project_id,
                             expected_revision=current["revision"], state=state)
-    try:  # the first page open lands on Cut (see _projects_open_recent_landing); a marker that cannot be written only skips that
+    try:  # the first page open lands on Cut (see _projects_open_recent_sync); a marker that cannot be written only skips that
         await asyncio.to_thread((target / "state" / _SAMPLE_LANDING_FILE).write_text, '{"page": "timeline"}', encoding="utf-8")
     except OSError:
         pass
@@ -384,30 +384,13 @@ def _sample_accept_proposals(ref: ProjectReference, directory: str) -> None:
 # Hermes' own route call (continuo_project_open_recent, no page) neither gets nor uses it up. The marker is a file in
 # the project's state folder, not process memory: Hermes builds the sample in its own process (bench finding).
 _SAMPLE_LANDING_FILE = "sample-landing.json"
-_projects_open_recent_before_landing = projects_open_recent
 
 
-def _sample_landing_take(project_id: str) -> bool:
+def _sample_landing_take(directory: str) -> bool:
     """True once: the project's landing marker existed and is removed now."""
     try:
-        marker = Path(_recent_directory(_recent_project_store_factory(), project_id)) / "state" / _SAMPLE_LANDING_FILE
+        marker = Path(directory) / "state" / _SAMPLE_LANDING_FILE
         marker.unlink()
         return True
     except (studio_core.ProjectError, OSError, ValueError, TypeError):
         return False
-
-
-async def _projects_open_recent_landing(request: ProjectOpenRecentRequest) -> Any:
-    answer = await _projects_open_recent_before_landing(request)
-    if (_film_caller() != "hermes" and isinstance(answer, dict) and isinstance(answer.get("project"), dict)
-            and not answer.get("error") and await asyncio.to_thread(_sample_landing_take, request.project_id)):
-        return {**answer, "landing": "timeline"}
-    return answer
-
-
-_projects_open_recent_landing.__name__ = _projects_open_recent_before_landing.__name__  # the route keeps its name
-projects_open_recent = _projects_open_recent_landing  # noqa: F811 - the facade name answers the same as the route
-for _route in project_router.routes:
-    if getattr(_route, "path", None) == "/projects/open-recent" and "POST" in getattr(_route, "methods", ()):
-        _route.endpoint = _projects_open_recent_landing
-        _route.dependant.call = _projects_open_recent_landing

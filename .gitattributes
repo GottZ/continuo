@@ -196,6 +196,7 @@ backend/film-suite/dashboard/inpaint_core/lama_runner.py text eol=lf
 workflows/sa3-small-music-v1/*.json text eol=lf
 workflows/yue2-song-v1/*.json text eol=lf
 workflows/foundation1-loop-v1/*.json text eol=lf
+workflows/ace-music-flash-v1/*.json text eol=lf
 
 # pinned RelayVSR workflow bytes
 workflows/relayvsr-video-upscale-v1/*.json -text

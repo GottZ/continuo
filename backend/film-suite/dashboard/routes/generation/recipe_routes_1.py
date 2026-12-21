@@ -4,6 +4,8 @@ from __future__ import annotations
 @router.post("/recipe/stamp")
 async def recipe_stamp(request: RecipeStampRequest) -> dict[str, Any]:
     try:
+        if _recipe_take_removed(request.job_id, request.project_ref):
+            return {"error": "That take was deleted", "reason_code": "take_removed"}
         v4_take = _v4_take_file(request.job_id)
         if v4_take is not None:
             return _stamp_v4_take(request, *v4_take)
@@ -44,6 +46,19 @@ async def recipe_stamp(request: RecipeStampRequest) -> dict[str, Any]:
         if isinstance(exc, _RebasePending):
             return {"error": str(exc), "reason_code": exc.reason_code}
         return _error(f"Recipe stamping failed: {exc}")
+
+
+def _recipe_take_removed(job_id: str | None, project_ref: Any) -> bool:
+    """Delete a take (generation/take_delete_1.py): a deleted take gets no recipe, also once its file is back from the
+    trash. Asked in the request's scope and in the scope of the take's own ledger row."""
+    if not _is_studio_job_id(job_id):
+        return False
+    scopes = {_take_scope_of(getattr(project_ref, "project_id", None))}
+    try:
+        scopes.add(_take_scope_of(_take_delete_owner(_read_ledger_row(job_id))))
+    except Exception:  # noqa: BLE001 - no readable row: the request's scope only
+        pass
+    return any(_take_removed(job_id, scope) for scope in scopes)
 
 
 def _v4_take_file(job_id: str | None) -> tuple[Any, Path] | None:

@@ -55,7 +55,8 @@ def _models(mt):
 
 
 def test_three_targets_load_and_validate(mt):
-    assert mt.TARGET_IDS == TARGETS
+    # ACE Music V1 Flash is the fourth target (its own tests: test_ace129_targets.py).
+    assert mt.TARGET_IDS == (*TARGETS, "ace-music-flash-v1")
     for target_id in TARGETS:
         target = mt.load_target(target_id)
         manifest = target["manifest"]

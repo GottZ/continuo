@@ -3,7 +3,11 @@
 // delta is computed before anything moves (filmcraft clamp_trim :654-700, roll :887-934,
 // slip :936-948, ripple delete :443; MIT OR Apache-2.0).
 
-import { soundFollows, clipSourceFrames, fail } from './timeline-schema.js'
+import { soundFollows, clipSourceFrames, fail, TimelineError } from './timeline-schema.js'
+import { refKind } from './timeline-place-rules.js'
+import { sourceMap } from './timeline-speed.js'
+import { retarget } from './timeline-retarget.js'
+import { settle } from './timeline-memory.js'
 import {
   bad, checkArgs, clamp, clipOf, clone, find, has, head, idList, int, moving, newId,
   sortOverlay, tail, timelineOf, unlocked, INF, isFree, itemTracks, notLinked, pictureOf, trackOf,
@@ -150,28 +154,86 @@ export function opDelete(state, args) {
   return { op: 'delete', removed: [...ids] }
 }
 
-export function opSwapTake(state, args) {
-  checkArgs(args, ['clip', 'ref', 'media_info'], ['kind', 'source_rate'])
+const PLACE_PREFIX = 'place_' // a slot of one clip occurrence (backend timeline/ops_place.py)
+// What a refused swap tells the caller to choose from (the retarget kernel's answer): in points that fit, or frames.
+const RETARGET_CHOICE = { needs_entry: ['min', 'max'], entry_not_exact: ['below', 'above', 'min', 'max'], take_too_short: ['frames', 'needs'] }
+
+// Another source for one picture clip: it shows the same source time first. The first
+// shown frame (sourceMap, so a reversed clip's last read frame) and the frames read at the new rate
+// (clipSourceFrames) come from the clip itself; the retarget kernel works out the in point, never
+// copied, clamped or rounded (entry_not_exact / needs_entry / take_too_short refuse, nothing
+// changes). Nothing is remembered yet: a swap whose way back would need a memory (a still at a
+// time other than 0, a retimed clip becoming a still) is refused with needs_storage. A legacy slot
+// lists and selects the take as before; a place takes only its own alternatives and is copied for
+// this clip when several clips share it.
+export function opSwapTake(state, args, ctx = {}) {
+  const memory = Boolean(ctx.capabilities && ctx.capabilities.has('timing_memory'))
+  checkArgs(args, ['clip', 'ref', 'media_info'], memory ? ['kind', 'source_rate', 'source_in_frame'] : ['kind', 'source_rate'])
   const timeline = timelineOf(state, args)
   const [track, , item] = pictureOf(timeline, args.clip)
   unlocked(track)
   const info = args.media_info
   if (info === null || typeof info !== 'object' || Array.isArray(info) || !has(info, 'frames')) bad('media_info must give frames (null for a still)')
-  item.source.ref = args.ref
-  item.source.kind = has(args, 'kind') ? args.kind : item.source.kind
-  item.media_info = clone(info)
-  if (has(args, 'source_rate')) item.source_rate = clone(args.source_rate)
   const frames = info.frames
-  if (frames === null) item.source_in_frame = 0
-  else {
-    int(frames, 'media_info.frames', 1)
-    const used = clipSourceFrames(item, timeline.rate)
-    if (frames < used) fail('take_too_short', `the take has ${frames} frames; the clip needs ${used}`)
-    item.source_in_frame = Math.min(item.source_in_frame, frames - used)
-  }
+  if (frames !== null) int(frames, 'media_info.frames', 1)
   const slotId = item.source.slot
-  for (const slot of state.slots) {
-    if (slot.id !== slotId) continue
+  let slot = state.slots.find(s => s.id === slotId) || null
+  const place = slot !== null && slotId.startsWith(PLACE_PREFIX)
+  if (place && !slot.takes.includes(args.ref)) fail('not_an_alternative', `${JSON.stringify(String(args.ref).slice(0, 80))} is not an alternative of ${slotId}`)
+  let kind = has(args, 'kind') ? args.kind : item.source.kind
+  if (place) { // an alternative's kind is its ref's; a caller's other kind is refused
+    kind = refKind(args.ref)
+    if (has(args, 'kind') && args.kind !== kind) fail('unverified_ref', `${JSON.stringify(String(args.ref).slice(0, 80))} is a ${kind}, not a ${String(args.kind).slice(0, 20)}`)
+  }
+  const sync = has(item, 'sync') ? item.sync : null
+  if (sync !== null && !memory) fail('timing_memory_off', `${item.id} keeps timing memory; this edit would lose it`)
+  const offsets = Object.fromEntries(Object.entries((sync && sync.offsets) || {}))
+  const offsetOf = ref => (Object.prototype.hasOwnProperty.call(offsets, ref) ? offsets[ref] : null)
+  const stillNow = item.media_info.frames === null
+  const retime = item.retime || null
+  if (frames === null && retime !== null && !memory) fail('needs_storage', `${item.id} changes speed; a still has none, and the way back cannot be kept yet`)
+  // The motion the clip has after the swap: a still has none (memory keeps it); a still that returns gets it back.
+  const keptMotion = frames === null ? (stillNow ? ((sync && sync.motion) || null) : retime) : null
+  const motionAfter = frames === null ? null : (stillNow ? ((sync && sync.motion) || null) : retime)
+  const probe = { ...item, media_info: clone(info), source_rate: clone(has(args, 'source_rate') ? args.source_rate : item.source_rate) }
+  delete probe.retime
+  if (motionAfter !== null) probe.retime = clone(motionAfter)
+  const request = {
+    current: { shown: stillNow ? null : sourceMap(item, timeline.rate, 0, 1)[0], rate: stillNow ? null : item.source_rate,
+      offset: stillNow ? null : offsetOf(item.source.ref), base: stillNow ? ((sync && sync.base) || null) : null },
+    target: { frames, rate: frames === null ? null : probe.source_rate, offset: offsetOf(args.ref), used: frames === null ? 1 : clipSourceFrames(probe, timeline.rate), reverse: Boolean(motionAfter && motionAfter.reverse) },
+  }
+  if (has(args, 'source_in_frame')) request.confirm_in = args.source_in_frame
+  const answer = retarget(request)
+  if (answer.status !== 'ok') {
+    const details = Object.entries(answer).filter(([k]) => k !== 'status' && k !== 'code').map(([k, v]) => `${k} ${v}`).join(', ')
+    const code = answer.code === 'invalid_retarget' ? 'invalid_op' : answer.code
+    const error = new TimelineError(code, `${item.id} cannot show the same source time on ${JSON.stringify(String(args.ref).slice(0, 80))} (${details})`)
+    if (Object.prototype.hasOwnProperty.call(RETARGET_CHOICE, code)) error.choice = Object.fromEntries(RETARGET_CHOICE[code].map(k => [k, answer[k]]))
+    throw error
+  }
+  if (frames === null && !(answer.base.num === 0 && answer.base.den === 1) && !memory) fail('needs_storage', `${item.id} shows source time ${answer.base.num}/${answer.base.den} s; a still keeps no time yet`)
+  item.source.ref = args.ref
+  item.source.kind = kind
+  item.media_info = probe.media_info
+  item.source_rate = probe.source_rate
+  item.source_in_frame = answer.in
+  delete item.retime
+  if (motionAfter !== null) item.retime = clone(motionAfter)
+  if (memory) {
+    if (answer.confirmed) Object.defineProperty(offsets, args.ref, { value: answer.offset, enumerable: true, writable: true, configurable: true }) // a data property even for a ref like __proto__
+    settle(item, offsets, frames === null ? answer.base : null, keptMotion)
+  }
+  if (place) {
+    let users = 0
+    for (const t of state.timelines) for (const tr of t.tracks) for (const i of tr.items || []) if (i.type === 'clip' && i.source.slot === slotId) users += 1
+    if (users > 1) { // this clip leaves the shared place with a copy of it; the others keep theirs
+      slot = { ...clone(slot), id: newId(state, PLACE_PREFIX, ctx.reservedPlaces || new Set()) }
+      state.slots.push(slot)
+      item.source.slot = slot.id
+    }
+    slot.selected = args.ref
+  } else if (slot !== null) {
     if (!slot.takes.includes(args.ref)) slot.takes.push(args.ref)
     slot.selected = args.ref
   }

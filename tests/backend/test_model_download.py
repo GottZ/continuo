@@ -1012,7 +1012,7 @@ class ModelDownloadTests(unittest.TestCase):
 
     # --- a folder the engine names is compared by its text, never handed to the system ------------------------------
     def test_a_folder_the_engine_names_is_never_handed_to_the_system(self) -> None:
-        # The review's reproducers. Whatever answers on 127.0.0.1:8188 (a container's port, another person's program)
+        # Whatever answers on 127.0.0.1:8188 (a container's port, another person's program)
         # names network paths, among them our own folder through \\127.0.0.1\C$, and a path relative to the backend's
         # folder that leads to ours. On Windows a \\ path handed to stat, isdir or samefile opens a session to its host
         # with the person's logon, on the event loop, as soon as the picker reads the plan.
@@ -1245,7 +1245,7 @@ class ModelFetchTests(unittest.TestCase):
         self.assertEqual(self.fetch.part_path(dest).stat().st_size, 150_000)
 
     def test_a_second_download_of_one_file_is_refused_while_the_first_holds_it(self) -> None:
-        # The review's reproduction: two downloads on one destination 0.3 s apart (two Continuo backends at once).
+        # Two downloads on one destination 0.3 s apart (two Continuo backends at once).
         dest = self.dir / "f.safetensors"
         self.hub.hold_after = 131072
         first: dict = {}
@@ -1749,7 +1749,7 @@ class ModelFetchNetworkTests(unittest.TestCase):
         self.assertFalse(self.dest.exists())
 
     def test_stop_ends_a_download_while_the_server_still_sends_its_headers(self) -> None:
-        # The review's probe: headers sent a byte at a time held the line for 36 s after Stop.
+        # Headers sent a byte at a time held the line for 36 s after Stop.
         self.net.answers[("huggingface.co", self.path)] = self.net.trickle(self.data, 0.1)
         self.stopped_while_on_its_way(lambda: bool(self.net.requests))
 

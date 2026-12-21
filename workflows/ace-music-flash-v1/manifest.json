@@ -1,0 +1,758 @@
+{
+ "schema": "studio.music-workflow/1",
+ "id": "ace-music-flash-v1",
+ "version": 1,
+ "kind": "music",
+ "provider_id": "comfyui-local",
+ "engine": "ace_flash",
+ "engine_label": "ACE Music Flash",
+ "label": "ACE Music V1 Flash",
+ "graphs": {
+  "song": {
+   "api_file": "song-api.json",
+   "api_sha256": "e51150b4e6f7546a2b8b0dc233911f5392552aeee5fac0e4a057093ef84ed5de",
+   "label": "Song",
+   "output": {
+    "node_id": "13",
+    "kind": "audio",
+    "key": "audio",
+    "extension": ".flac"
+   },
+   "texts": {
+    "notes": "14",
+    "plan": "15",
+    "model_seconds": "16"
+   },
+   "writes": {
+    "checkpoint": [
+     "/1/inputs/ckpt_name"
+    ],
+    "caption": [
+     "/2/inputs/value"
+    ],
+    "lyrics": [
+     "/3/inputs/value"
+    ],
+    "max_duration": [
+     "/4/inputs/value"
+    ],
+    "seed": [
+     "/5/inputs/seed"
+    ],
+    "plan_temperature": [
+     "/6/inputs/plan_mode.plan_temperature"
+    ],
+    "plan_top_k": [
+     "/6/inputs/plan_mode.plan_top_k"
+    ],
+    "plan_top_p": [
+     "/6/inputs/plan_mode.plan_top_p"
+    ],
+    "plan_repetition_penalty": [
+     "/6/inputs/plan_mode.plan_repetition_penalty"
+    ],
+    "plan_penalty_window": [
+     "/6/inputs/plan_mode.plan_penalty_window"
+    ],
+    "abc_temperature": [
+     "/6/inputs/abc_temperature",
+     "/7/inputs/abc_temperature"
+    ],
+    "abc_top_k": [
+     "/6/inputs/abc_top_k",
+     "/7/inputs/abc_top_k"
+    ],
+    "abc_top_p": [
+     "/6/inputs/abc_top_p",
+     "/7/inputs/abc_top_p"
+    ],
+    "abc_repetition_penalty": [
+     "/6/inputs/abc_repetition_penalty",
+     "/7/inputs/abc_repetition_penalty"
+    ],
+    "abc_penalty_window": [
+     "/6/inputs/abc_penalty_window",
+     "/7/inputs/abc_penalty_window"
+    ],
+    "music_temperature": [
+     "/7/inputs/music_temperature"
+    ],
+    "music_top_k": [
+     "/7/inputs/music_top_k"
+    ],
+    "music_top_p": [
+     "/7/inputs/music_top_p"
+    ],
+    "music_repetition_penalty": [
+     "/7/inputs/music_repetition_penalty"
+    ],
+    "music_penalty_window": [
+     "/7/inputs/music_penalty_window"
+    ],
+    "loop_depth": [
+     "/6/inputs/loop_depth",
+     "/7/inputs/loop_depth"
+    ],
+    "max_abc_tokens": [
+     "/6/inputs/max_abc_tokens"
+    ]
+   },
+   "fixed": {
+    "/6/inputs/plan_mode": "generate",
+    "/6/class_type": "AceMusicFlashGenerateABC",
+    "/7/inputs/plan_mode": "use supplied plan",
+    "/7/inputs/use_abc": false,
+    "/7/class_type": "TextEncodeAceMusicFlash",
+    "/8/inputs/batch_size": 1,
+    "/10/inputs/steps": 15,
+    "/10/inputs/cfg": 1,
+    "/10/inputs/sampler_name": "ab3",
+    "/10/inputs/scheduler": "simple",
+    "/10/inputs/denoise": 1,
+    "/12/class_type": "AudioAdjustVolume",
+    "/12/inputs/volume": -6,
+    "/13/class_type": "PreviewAudio",
+    "/16/class_type": "PreviewAny",
+    "/14/class_type": "PreviewAny",
+    "/15/class_type": "PreviewAny"
+   },
+   "required_classes": [
+    "AceMusicFlashGenerateABC",
+    "AudioAdjustVolume",
+    "CheckpointLoaderSimple",
+    "ConditioningZeroOut",
+    "EmptyAceMusicFlashLatentAudio",
+    "KSampler",
+    "PreviewAny",
+    "PreviewAudio",
+    "PrimitiveFloat",
+    "PrimitiveStringMultiline",
+    "SeedNode",
+    "TextEncodeAceMusicFlash",
+    "VAEDecodeAudio"
+   ]
+  },
+  "notes": {
+   "api_file": "notes-api.json",
+   "api_sha256": "d5c0dea838870e386a2d53e75f9c042abddc39a78c7fb698fd81efbd685ec417",
+   "label": "Score",
+   "output": {
+    "node_id": "14",
+    "kind": "text",
+    "key": "text",
+    "extension": ".abc"
+   },
+   "texts": {
+    "notes": "14",
+    "plan": "15"
+   },
+   "writes": {
+    "checkpoint": [
+     "/1/inputs/ckpt_name"
+    ],
+    "caption": [
+     "/2/inputs/value"
+    ],
+    "lyrics": [
+     "/3/inputs/value"
+    ],
+    "max_duration": [
+     "/4/inputs/value"
+    ],
+    "seed": [
+     "/5/inputs/seed"
+    ],
+    "plan_temperature": [
+     "/6/inputs/plan_mode.plan_temperature"
+    ],
+    "plan_top_k": [
+     "/6/inputs/plan_mode.plan_top_k"
+    ],
+    "plan_top_p": [
+     "/6/inputs/plan_mode.plan_top_p"
+    ],
+    "plan_repetition_penalty": [
+     "/6/inputs/plan_mode.plan_repetition_penalty"
+    ],
+    "plan_penalty_window": [
+     "/6/inputs/plan_mode.plan_penalty_window"
+    ],
+    "abc_temperature": [
+     "/6/inputs/abc_temperature"
+    ],
+    "abc_top_k": [
+     "/6/inputs/abc_top_k"
+    ],
+    "abc_top_p": [
+     "/6/inputs/abc_top_p"
+    ],
+    "abc_repetition_penalty": [
+     "/6/inputs/abc_repetition_penalty"
+    ],
+    "abc_penalty_window": [
+     "/6/inputs/abc_penalty_window"
+    ],
+    "loop_depth": [
+     "/6/inputs/loop_depth"
+    ],
+    "max_abc_tokens": [
+     "/6/inputs/max_abc_tokens"
+    ]
+   },
+   "fixed": {
+    "/6/inputs/plan_mode": "generate",
+    "/6/class_type": "AceMusicFlashGenerateABC",
+    "/14/class_type": "PreviewAny",
+    "/15/class_type": "PreviewAny"
+   },
+   "required_classes": [
+    "AceMusicFlashGenerateABC",
+    "CheckpointLoaderSimple",
+    "PreviewAny",
+    "PrimitiveFloat",
+    "PrimitiveStringMultiline",
+    "SeedNode"
+   ]
+  },
+  "notes_plan": {
+   "api_file": "notes-plan-api.json",
+   "api_sha256": "b6c96af2eba2f731a52fa52a881855317b190a06579673bf3ecb411d058bc2dc",
+   "label": "Score on the plan",
+   "output": {
+    "node_id": "14",
+    "kind": "text",
+    "key": "text",
+    "extension": ".abc"
+   },
+   "texts": {
+    "notes": "14",
+    "plan": "15"
+   },
+   "writes": {
+    "checkpoint": [
+     "/1/inputs/ckpt_name"
+    ],
+    "caption": [
+     "/2/inputs/value"
+    ],
+    "lyrics": [
+     "/3/inputs/value"
+    ],
+    "max_duration": [
+     "/4/inputs/value"
+    ],
+    "seed": [
+     "/5/inputs/seed"
+    ],
+    "plan": [
+     "/6/inputs/plan_mode.plan"
+    ],
+    "abc_temperature": [
+     "/6/inputs/abc_temperature"
+    ],
+    "abc_top_k": [
+     "/6/inputs/abc_top_k"
+    ],
+    "abc_top_p": [
+     "/6/inputs/abc_top_p"
+    ],
+    "abc_repetition_penalty": [
+     "/6/inputs/abc_repetition_penalty"
+    ],
+    "abc_penalty_window": [
+     "/6/inputs/abc_penalty_window"
+    ],
+    "loop_depth": [
+     "/6/inputs/loop_depth"
+    ],
+    "max_abc_tokens": [
+     "/6/inputs/max_abc_tokens"
+    ]
+   },
+   "fixed": {
+    "/6/inputs/plan_mode": "use supplied plan",
+    "/6/class_type": "AceMusicFlashGenerateABC",
+    "/14/class_type": "PreviewAny",
+    "/15/class_type": "PreviewAny"
+   },
+   "required_classes": [
+    "AceMusicFlashGenerateABC",
+    "CheckpointLoaderSimple",
+    "PreviewAny",
+    "PrimitiveFloat",
+    "PrimitiveStringMultiline",
+    "SeedNode"
+   ]
+  },
+  "music": {
+   "api_file": "music-api.json",
+   "api_sha256": "28bfc2877338dbd4c46b10d2aaee954d86e195c4e5a3c6806044058ee5b01941",
+   "label": "Song from the score",
+   "output": {
+    "node_id": "13",
+    "kind": "audio",
+    "key": "audio",
+    "extension": ".flac"
+   },
+   "texts": {
+    "model_seconds": "16"
+   },
+   "writes": {
+    "checkpoint": [
+     "/1/inputs/ckpt_name"
+    ],
+    "caption": [
+     "/2/inputs/value"
+    ],
+    "lyrics": [
+     "/3/inputs/value"
+    ],
+    "max_duration": [
+     "/4/inputs/value"
+    ],
+    "seed": [
+     "/5/inputs/seed"
+    ],
+    "abc": [
+     "/7/inputs/abc"
+    ],
+    "plan": [
+     "/7/inputs/plan_mode.plan"
+    ],
+    "abc_temperature": [
+     "/7/inputs/abc_temperature"
+    ],
+    "abc_top_k": [
+     "/7/inputs/abc_top_k"
+    ],
+    "abc_top_p": [
+     "/7/inputs/abc_top_p"
+    ],
+    "abc_repetition_penalty": [
+     "/7/inputs/abc_repetition_penalty"
+    ],
+    "abc_penalty_window": [
+     "/7/inputs/abc_penalty_window"
+    ],
+    "music_temperature": [
+     "/7/inputs/music_temperature"
+    ],
+    "music_top_k": [
+     "/7/inputs/music_top_k"
+    ],
+    "music_top_p": [
+     "/7/inputs/music_top_p"
+    ],
+    "music_repetition_penalty": [
+     "/7/inputs/music_repetition_penalty"
+    ],
+    "music_penalty_window": [
+     "/7/inputs/music_penalty_window"
+    ],
+    "loop_depth": [
+     "/7/inputs/loop_depth"
+    ]
+   },
+   "fixed": {
+    "/7/inputs/plan_mode": "use supplied plan",
+    "/7/inputs/use_abc": false,
+    "/7/class_type": "TextEncodeAceMusicFlash",
+    "/8/inputs/batch_size": 1,
+    "/10/inputs/steps": 15,
+    "/10/inputs/cfg": 1,
+    "/10/inputs/sampler_name": "ab3",
+    "/10/inputs/scheduler": "simple",
+    "/10/inputs/denoise": 1,
+    "/12/class_type": "AudioAdjustVolume",
+    "/12/inputs/volume": -6,
+    "/13/class_type": "PreviewAudio",
+    "/16/class_type": "PreviewAny"
+   },
+   "required_classes": [
+    "AudioAdjustVolume",
+    "CheckpointLoaderSimple",
+    "ConditioningZeroOut",
+    "EmptyAceMusicFlashLatentAudio",
+    "KSampler",
+    "PreviewAny",
+    "PreviewAudio",
+    "PrimitiveFloat",
+    "PrimitiveStringMultiline",
+    "SeedNode",
+    "TextEncodeAceMusicFlash",
+    "VAEDecodeAudio"
+   ]
+  },
+  "music_free": {
+   "api_file": "music-free-api.json",
+   "api_sha256": "1b3ade53305dc6c025f6aa0f928994b2b4b231da5f1c0a91759419aa5bd17368",
+   "label": "Song without a score",
+   "output": {
+    "node_id": "13",
+    "kind": "audio",
+    "key": "audio",
+    "extension": ".flac"
+   },
+   "texts": {
+    "model_seconds": "16"
+   },
+   "writes": {
+    "checkpoint": [
+     "/1/inputs/ckpt_name"
+    ],
+    "caption": [
+     "/2/inputs/value"
+    ],
+    "lyrics": [
+     "/3/inputs/value"
+    ],
+    "max_duration": [
+     "/4/inputs/value"
+    ],
+    "seed": [
+     "/5/inputs/seed"
+    ],
+    "abc": [
+     "/7/inputs/abc"
+    ],
+    "plan_temperature": [
+     "/7/inputs/plan_mode.plan_temperature"
+    ],
+    "plan_top_k": [
+     "/7/inputs/plan_mode.plan_top_k"
+    ],
+    "plan_top_p": [
+     "/7/inputs/plan_mode.plan_top_p"
+    ],
+    "plan_repetition_penalty": [
+     "/7/inputs/plan_mode.plan_repetition_penalty"
+    ],
+    "plan_penalty_window": [
+     "/7/inputs/plan_mode.plan_penalty_window"
+    ],
+    "abc_temperature": [
+     "/7/inputs/abc_temperature"
+    ],
+    "abc_top_k": [
+     "/7/inputs/abc_top_k"
+    ],
+    "abc_top_p": [
+     "/7/inputs/abc_top_p"
+    ],
+    "abc_repetition_penalty": [
+     "/7/inputs/abc_repetition_penalty"
+    ],
+    "abc_penalty_window": [
+     "/7/inputs/abc_penalty_window"
+    ],
+    "music_temperature": [
+     "/7/inputs/music_temperature"
+    ],
+    "music_top_k": [
+     "/7/inputs/music_top_k"
+    ],
+    "music_top_p": [
+     "/7/inputs/music_top_p"
+    ],
+    "music_repetition_penalty": [
+     "/7/inputs/music_repetition_penalty"
+    ],
+    "music_penalty_window": [
+     "/7/inputs/music_penalty_window"
+    ],
+    "loop_depth": [
+     "/7/inputs/loop_depth"
+    ]
+   },
+   "fixed": {
+    "/7/inputs/plan_mode": "generate",
+    "/7/inputs/use_abc": false,
+    "/7/class_type": "TextEncodeAceMusicFlash",
+    "/8/inputs/batch_size": 1,
+    "/10/inputs/steps": 15,
+    "/10/inputs/cfg": 1,
+    "/10/inputs/sampler_name": "ab3",
+    "/10/inputs/scheduler": "simple",
+    "/10/inputs/denoise": 1,
+    "/12/class_type": "AudioAdjustVolume",
+    "/12/inputs/volume": -6,
+    "/13/class_type": "PreviewAudio",
+    "/16/class_type": "PreviewAny"
+   },
+   "required_classes": [
+    "AudioAdjustVolume",
+    "CheckpointLoaderSimple",
+    "ConditioningZeroOut",
+    "EmptyAceMusicFlashLatentAudio",
+    "KSampler",
+    "PreviewAny",
+    "PreviewAudio",
+    "PrimitiveFloat",
+    "PrimitiveStringMultiline",
+    "SeedNode",
+    "TextEncodeAceMusicFlash",
+    "VAEDecodeAudio"
+   ]
+  }
+ },
+ "controls": [
+  {
+   "id": "caption",
+   "label": "Caption",
+   "kind": "text",
+   "default": "",
+   "max_chars": 4096,
+   "required": true
+  },
+  {
+   "id": "lyrics",
+   "label": "Lyrics",
+   "kind": "text",
+   "default": "",
+   "max_chars": 4096
+  },
+  {
+   "id": "notes",
+   "label": "Score",
+   "kind": "text",
+   "default": "",
+   "max_chars": 40000,
+   "take_text": true
+  },
+  {
+   "id": "plan",
+   "label": "Plan",
+   "kind": "text",
+   "default": "",
+   "max_chars": 4000,
+   "take_text": true
+  },
+  {
+   "id": "stages",
+   "label": "Stages",
+   "kind": "choice",
+   "default": "both",
+   "options": [
+    "both",
+    "notes",
+    "song"
+   ]
+  },
+  {
+   "id": "max_length",
+   "label": "Max length",
+   "kind": "number",
+   "default": 60.0,
+   "min": 0.08,
+   "max": 600.0,
+   "step": 0.04
+  },
+  {
+   "id": "seed",
+   "label": "Seed",
+   "kind": "integer",
+   "default": 42,
+   "min": 0,
+   "max": 2147483647,
+   "step": 1
+  },
+  {
+   "id": "plan_temperature",
+   "label": "Temperature",
+   "kind": "number",
+   "default": 1.0,
+   "min": 0.05,
+   "max": 2.0,
+   "step": 0.05,
+   "group": "Plan sampling"
+  },
+  {
+   "id": "plan_top_k",
+   "label": "Top K",
+   "kind": "integer",
+   "default": 30,
+   "min": 1,
+   "max": 1000,
+   "step": 1,
+   "group": "Plan sampling"
+  },
+  {
+   "id": "plan_top_p",
+   "label": "Top P",
+   "kind": "number",
+   "default": 0.9,
+   "min": 0.01,
+   "max": 1.0,
+   "step": 0.01,
+   "group": "Plan sampling"
+  },
+  {
+   "id": "plan_repetition_penalty",
+   "label": "Penalty",
+   "kind": "number",
+   "default": 1.0,
+   "min": 1.0,
+   "max": 2.0,
+   "step": 0.005,
+   "group": "Plan sampling"
+  },
+  {
+   "id": "plan_penalty_window",
+   "label": "Window",
+   "kind": "integer",
+   "default": 0,
+   "min": 0,
+   "max": 100,
+   "step": 1,
+   "group": "Plan sampling"
+  },
+  {
+   "id": "abc_temperature",
+   "label": "Temperature",
+   "kind": "number",
+   "default": 0.7,
+   "min": 0.05,
+   "max": 2.0,
+   "step": 0.05,
+   "group": "Score sampling"
+  },
+  {
+   "id": "abc_top_k",
+   "label": "Top K",
+   "kind": "integer",
+   "default": 30,
+   "min": 1,
+   "max": 1000,
+   "step": 1,
+   "group": "Score sampling"
+  },
+  {
+   "id": "abc_top_p",
+   "label": "Top P",
+   "kind": "number",
+   "default": 0.9,
+   "min": 0.01,
+   "max": 1.0,
+   "step": 0.01,
+   "group": "Score sampling"
+  },
+  {
+   "id": "abc_repetition_penalty",
+   "label": "Penalty",
+   "kind": "number",
+   "default": 1.005,
+   "min": 1.0,
+   "max": 2.0,
+   "step": 0.005,
+   "group": "Score sampling"
+  },
+  {
+   "id": "abc_penalty_window",
+   "label": "Window",
+   "kind": "integer",
+   "default": 100,
+   "min": 0,
+   "max": 100,
+   "step": 1,
+   "group": "Score sampling"
+  },
+  {
+   "id": "music_temperature",
+   "label": "Temperature",
+   "kind": "number",
+   "default": 1.0,
+   "min": 0.05,
+   "max": 2.0,
+   "step": 0.05,
+   "group": "Music sampling"
+  },
+  {
+   "id": "music_top_k",
+   "label": "Top K",
+   "kind": "integer",
+   "default": 100,
+   "min": 1,
+   "max": 1000,
+   "step": 1,
+   "group": "Music sampling"
+  },
+  {
+   "id": "music_top_p",
+   "label": "Top P",
+   "kind": "number",
+   "default": 0.95,
+   "min": 0.01,
+   "max": 1.0,
+   "step": 0.01,
+   "group": "Music sampling"
+  },
+  {
+   "id": "music_repetition_penalty",
+   "label": "Penalty",
+   "kind": "number",
+   "default": 1.2,
+   "min": 1.0,
+   "max": 2.0,
+   "step": 0.005,
+   "group": "Music sampling"
+  },
+  {
+   "id": "music_penalty_window",
+   "label": "Window",
+   "kind": "integer",
+   "default": 50,
+   "min": 0,
+   "max": 100,
+   "step": 1,
+   "group": "Music sampling"
+  },
+  {
+   "id": "loop_depth",
+   "label": "Loop depth",
+   "kind": "integer",
+   "default": 2,
+   "min": 1,
+   "max": 20,
+   "step": 1,
+   "group": "Language model"
+  },
+  {
+   "id": "max_abc_tokens",
+   "label": "Score tokens",
+   "kind": "integer",
+   "default": 8192,
+   "min": 1,
+   "max": 8192,
+   "step": 1,
+   "group": "Language model"
+  }
+ ],
+ "models": [
+  {
+   "folder": "checkpoints",
+   "name": "ace_music_v1_flash_int8_convrot.safetensors",
+   "role": "checkpoint",
+   "find": "by_name"
+  }
+ ],
+ "engine_flags": {
+  "incompatible": [
+   {
+    "flag": "--use-ck-attention",
+    "reason": "Comfy Kitchen attention breaks ACE Music Flash: on ComfyUI before 0.49.0 it stops at the sampler; from 0.49.0 the song loses its sung words"
+   }
+  ]
+ },
+ "audio_format": {
+  "sample_rate": 48000,
+  "channels": 2
+ },
+ "source": "The native ACE Music Flash graph of ComfyUI 0.48.0 (comfy_extras/nodes_ace.py): CheckpointLoaderSimple; caption, lyrics, maximum duration and seed as primitives; Generate ABC (plan generate) wired into Generate Music (plan use supplied plan, use_abc false), whose seconds feed EmptyAceMusicFlashLatentAudio; KSampler 15 steps ab3/simple CFG 1 against ConditioningZeroOut; VAEDecodeAudio 48 kHz stereo; AudioAdjustVolume -6 dB before PreviewAudio (temp only, never SaveAudioAdvanced); PreviewAny taps hand the score, the plan and the encoder's real length to the take. The other graphs are the native ways to run it: the score alone, the score on a supplied plan, the song from a supplied score and plan, the song without a score. Sampling defaults are the node defaults (comfy/text_encoders/ace_music_flash.py SAMPLING_DEFAULTS); the encoder cuts caption plus lyrics at 4096 characters, so a longer text is refused; empty lyrics or section tags only = instrumental. Comfy Kitchen attention (--use-ck-attention) stopped this model at the KSampler on ComfyUI 0.48.0, also with a backend override; ComfyUI 0.49.0 runs it, but the song loses its sung words (the artist's listening test; correlation 0.70 against the standard start on the same seed), so a take is refused while the engine runs with it on every version.",
+ "policy": {
+  "graph_mutation": "declared_pointers_only",
+  "custom_node_install": "never",
+  "model_download": "never_automatic",
+  "output_folder": "temp_only",
+  "submission_requires_explicit_user_intent": true
+ }
+}

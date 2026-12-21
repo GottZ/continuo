@@ -18,6 +18,7 @@ Pure modules keep the rules; this module owns no rule but "what is on disk is we
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import sys
@@ -113,6 +114,22 @@ class _Transaction:
                 raise ps.ProjectError("project_io_failed", f"{name} could not be saved") from exc
             raise
 
+    def _remove(self, name: str, expected: bytes | None = None, max_bytes: int = MAX_BYTES * 8) -> None:
+        """Delete state/<name> (a rollback of a file that did not exist before): only the exact object observed now,
+        and when ``expected`` is given only if it still holds those bytes (ProjectStore's handle-bound unlink)."""
+        boundary = self.owner.boundary
+        state_dir = self.project_dir / "state"
+        target = state_dir / name
+        if not os.path.lexists(target):
+            return
+        boundary.revalidate_directory(self.project_dir, self.identity)
+        parent = boundary.pin_directory(state_dir)
+        leaf = boundary.pin_file(target)
+        gone = boundary.unlink_handle_bound(target, leaf, parent_expected=parent, max_bytes=max_bytes,
+                                            expected_sha256=hashlib.sha256(expected).hexdigest() if expected is not None else None)
+        if not gone:
+            raise self.owner.ps.ProjectError("project_io_failed", f"{name} could not be rolled back")
+
     def _raw(self, name: str, max_bytes: int = MAX_BYTES) -> bytes | None:
         target = self.project_dir / "state" / name
         if not os.path.lexists(target):
@@ -133,15 +150,23 @@ class _Transaction:
         for n in names:
             raw = self._raw(n)
             old[n] = None if raw is None else raw.decode("utf-8")
-        self._publish(JOURNAL, json.dumps({"schema": JOURNAL_SCHEMA, "state": "pending", "old": old}).encode("utf-8"), MAX_BYTES * 8)
+        journal_before = self._raw(JOURNAL, MAX_BYTES * 8)
+        # "journal": the journal's own bytes before this commit (None: there was none), so a recovery after a process
+        # died puts the folder back exactly, the journal included
+        self._publish(JOURNAL, json.dumps({"schema": JOURNAL_SCHEMA, "state": "pending", "old": old,
+                                           "journal": None if journal_before is None else journal_before.decode("utf-8")}).encode("utf-8"), MAX_BYTES * 8)
         published: list[str] = []
         try:
             for n in names:
                 self.save(n, docs[n])
                 published.append(n)
         except Exception:
-            _restore(self, {n: old[n] for n in published})
-            self._publish(JOURNAL, json.dumps({"schema": JOURNAL_SCHEMA, "state": "done"}).encode("utf-8"), MAX_BYTES * 8)
+            _restore(self, {n: old[n] for n in published}, {n: payloads[n] for n in published})
+            # the folder as it was: the journal's own old bytes, or no journal when there was none
+            if journal_before is None:
+                self._remove(JOURNAL)
+            else:
+                self._publish(JOURNAL, journal_before, MAX_BYTES * 8)
             raise
         self._publish(JOURNAL, json.dumps({"schema": JOURNAL_SCHEMA, "state": "done"}).encode("utf-8"), MAX_BYTES * 8)
 
@@ -150,9 +175,14 @@ JOURNAL = "planning-commit.json"
 JOURNAL_SCHEMA = "studio.planning-commit/1"
 
 
-def _restore(tx: _Transaction, old: dict[str, str | None]) -> None:
+def _restore(tx: _Transaction, old: dict[str, str | None], written: dict[str, bytes] | None = None) -> None:
+    """Publish each document's old text back; a document that did not exist before is removed again (never left as an
+    empty document). ``written`` = the bytes this commit published, so only those are removed."""
     for name, text in old.items():
-        tx._publish(name, text.encode("utf-8") if text is not None else dumps(name, DOCUMENTS[name].empty()))
+        if text is None:
+            tx._remove(name, (written or {}).get(name))
+        else:
+            tx._publish(name, text.encode("utf-8"))
 
 
 def _recover(tx: _Transaction) -> None:
@@ -169,13 +199,19 @@ def _recover(tx: _Transaction) -> None:
     if journal["state"] == "done":
         return
     old = journal.get("old")
-    if not isinstance(old, dict) or not all(n in DOCUMENTS and (v is None or isinstance(v, str)) for n, v in old.items()):
+    if not isinstance(old, dict) or not all(n in DOCUMENTS and (v is None or isinstance(v, str)) for n, v in old.items()) \
+            or not (journal.get("journal") is None or isinstance(journal.get("journal"), str)):
         raise PlanningStoreRefusal("planning_document_invalid", f"{JOURNAL} is invalid; it was left as it is.")
     for name, text in old.items():
         if text is not None:
             loads(name, text.encode("utf-8"))  # the old document is checked before it is published back
     _restore(tx, old)
-    tx._publish(JOURNAL, json.dumps({"schema": JOURNAL_SCHEMA, "state": "done"}).encode("utf-8"), MAX_BYTES * 8)
+    if "journal" not in journal:  # a journal written before it recorded its own old state: closed as done
+        tx._publish(JOURNAL, json.dumps({"schema": JOURNAL_SCHEMA, "state": "done"}).encode("utf-8"), MAX_BYTES * 8)
+    elif journal["journal"] is None:  # there was no journal before the commit: none after the recovery
+        tx._remove(JOURNAL)
+    else:  # the journal's own bytes before the commit
+        tx._publish(JOURNAL, journal["journal"].encode("utf-8"), MAX_BYTES * 8)
 
 
 class PlanningStore:

@@ -6,7 +6,9 @@
 //   meanwhile is NOT sent again and the conflict is surfaced ($planNotice);
 // * doc => changes writers (elements addPicture/addVersion, previz box writes) are derived again from the fresh read;
 // * a late read of project A never shows in project B (and a late write answer of A reports project_changed);
-// * an older read answered after a newer one is not shown.
+// * an older read answered after a newer one is not shown;
+// * a retryable refusal (shot_marks_unavailable) is shown in the route's words and never sent again on its own;
+// * the optional marks warning lasts as long as the answers carry it and never crosses to another project.
 //   node checks/plan-sync.cjs
 const path = require('path')
 const assert = require('assert')
@@ -155,6 +157,59 @@ const ok = (cond, what) => { assert.ok(cond, what); n++; console.log('ok:', what
   edoc = { ...edoc, revision: 11, elements: [...edoc.elements, { id: 'el-0000000b', key: 'lamp', name: 'LAMP', kind: 'prop', versions: [{ id: 'v-0000000c', name: '', pictures: [] }] }] }
   const other = await hook.write([{ id: 'el-0000000a', versions: edoc.elements[0].versions.map(v => ({ ...v, name: v.name || 'Dry' })) }])
   ok(other.ok && edoc.elements.length === 2 && edoc.elements[0].versions[0].name === 'Dry', 'a fixed change is re-sent when only other elements changed')
+
+  // 7. A picture change the route refuses while the Media shot marks cannot be read (shot_marks_unavailable,
+  //    retryable) reaches the artist in the route's words ($planNotice), is sent once (no retry of its own), shows nothing
+  //    as saved; a stale one answers plan_conflict first, is sent once more after the fresh read and then says the same;
+  //    a later saved change clears the notice.
+  const SAID = 'The Media shot marks could not be read, so this picture change could come undone later; nothing was saved.'
+  let pdoc = { ok: true, revision: 3, shots: { 'sh-11111111': { pictures: [{ item: 'A', role: 'storyboard' }] } }, board_order: {} }
+  let unreadable = true
+  const psent = []
+  const psrv = async (url, { body }) => {
+    if (url.endsWith('/read')) return clone(pdoc)
+    psent.push(clone(body))
+    if (body.expected_revision !== pdoc.revision) return { ok: false, reason_code: 'plan_conflict', message: 'The plan changed meanwhile.', revision: pdoc.revision }
+    if (unreadable && body.changes.some(c => 'pictures' in c || 'pictures_ops' in c)) return { ok: false, reason_code: 'shot_marks_unavailable', retryable: true, revision: pdoc.revision, message: SAID }
+    pdoc = { ...pdoc, revision: pdoc.revision + 1, shots: { 'sh-11111111': { pictures: [] } } }
+    return clone(pdoc)
+  }
+  $planNotice.set('')
+  h = harness(useShotPlan, psrv); hook = h.render({ project_id: 'prjA' }, true); await tick()
+  const off = [{ shot: 'sh-11111111', pictures_ops: [{ op: 'remove', item: 'A' }] }]
+  const refused = await hook.write(off)
+  ok(refused.ok === false && refused.reason_code === 'shot_marks_unavailable' && psent.length === 1 && h.slots[0].revision === 3 &&
+    h.slots[0].shots['sh-11111111'].pictures.length === 1, 'a picture change refused while the marks cannot be read is sent once and nothing shows as saved')
+  ok($planNotice.get() === SAID, 'the refusal reaches the artist in the route\'s words ($planNotice)')
+  pdoc = { ...pdoc, revision: 4 }
+  psent.length = 0
+  const stale = await hook.write(off)
+  ok(stale.reason_code === 'shot_marks_unavailable' && JSON.stringify(psent.map(b => b.expected_revision)) === '[3,4]' && $planNotice.get() === SAID && pdoc.revision === 4,
+    'a stale picture change answers plan_conflict first, is sent once more after the fresh read, then says the marks reason')
+  unreadable = false
+  const retried = await hook.write(off)
+  ok(retried.ok && pdoc.revision === 5 && $planNotice.get() === '' && h.slots[0].shots['sh-11111111'].pictures.length === 0, 'the retry once the marks read again is saved and the notice goes')
+
+  // 8. The optional warning (marks unreadable) is part of the answer shown: it stays through a saved
+  //    write whose answer still carries it, goes with the first answer without it, and never carries over to another
+  //    project, not even through a late answer of the first one.
+  const WARNING = { code: 'shot_marks_unavailable', message: 'The Media shot marks could not be read, so pictures marked for a shot in Media may be missing here.' }
+  let wdoc = { ok: true, revision: 1, shots: {}, board_order: {}, warning: WARNING }
+  const wsrv = async (url, { body }) => (url.endsWith('/read') ? clone(wdoc) : (wdoc = { ...wdoc, revision: wdoc.revision + 1, shots: { 'sh-11111111': { details: body.changes[0].details } } }, clone(wdoc)))
+  h = harness(useShotPlan, wsrv); hook = h.render({ project_id: 'prjA' }, true); await tick()
+  ok(JSON.stringify(h.slots[0].warning) === JSON.stringify(WARNING), 'a read with the warning shows it')
+  const saved = await hook.write([{ shot: 'sh-11111111', details: { size: 'CU' } }])
+  ok(saved.ok && JSON.stringify(h.slots[0].warning) === JSON.stringify(WARNING), 'a saved write whose answer still carries it keeps it')
+  wdoc = { ...wdoc }; delete wdoc.warning
+  await hook.read()
+  ok(h.slots[0].warning === undefined && h.slots[0].revision === 2, 'the first answer without it clears it (recovery)')
+  const held = []
+  h = harness(useShotPlan, (url, { body }) => new Promise(resolve => held.push([body.project_ref.project_id, resolve])))
+  h.render({ project_id: 'prjA' }, true)
+  h.render({ project_id: 'prjB' }, true)
+  held.find(x => x[0] === 'prjB')[1]({ ok: true, revision: 1, shots: {}, board_order: {} }); await tick()
+  held.find(x => x[0] === 'prjA')[1]({ ok: true, revision: 4, shots: { A: { pictures: [{ item: 'A' }] } }, board_order: {}, warning: WARNING }); await tick()
+  ok(h.slots[0].warning === undefined && JSON.stringify(Object.keys(h.slots[0].shots)) === '[]', 'another project never shows the first project\'s warning or picture, not even from a late answer')
 
   // 6. previz: a late read of scene/project A is dropped after switching
   const pq = {}

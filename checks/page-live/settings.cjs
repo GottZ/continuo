@@ -265,9 +265,14 @@ module.exports = PL => async () => {
   const f1 = await filled()
   PL.step(f0.length === 0 && JSON.stringify(f1) === '["continuo-settings-comfy_models-save"]', `${at}: no filled Save while nothing changed (${JSON.stringify(f0)}); typing fills that row's Save only ${JSON.stringify(f1)}`)
 
-  // 9. The page uses the SDK's settings row and keeps to tokens: three ListRows, no raw colour inline.
-  const look = await page.evaluate(sel => ({ rows: document.querySelectorAll(sel + ' [data-slot="list-row"]').length, raw: [...document.querySelectorAll(sel + ' [style]')].filter(n => /#[0-9a-f]{3,8}\b|rgb\(/i.test(n.getAttribute('style'))).length }), ROOT)
-  PL.step(look.rows === 3 && look.raw === 0, `${at}: built from the SDK's ListRow (${look.rows}: address, ComfyUI folder, models folder) with theme tokens only (raw colours ${look.raw})`)
+  // 9. The page uses the SDK's settings row and keeps to tokens: exactly four ListRows, each in its own row, in page
+  // order (address, the two folders, the graphics-memory minutes), no raw colour inline.
+  const ROWS = [['continuo-settings-row-comfy_url', 'ComfyUI address'], ['continuo-settings-row-comfy_root', 'ComfyUI folder'],
+    ['continuo-settings-row-comfy_models', 'Models folder'], ['continuo-settings-row-unload_after_minutes', 'Free graphics memory after']]
+  const look = await page.evaluate(sel => ({
+    rows: [...document.querySelectorAll(sel + ' [data-slot="list-row"]')].map(r => [(r.closest('[data-testid^="continuo-settings-row-"]') || { dataset: {} }).dataset.testid || null, ((r.querySelector('[data-slot="list-row-title"]') || {}).textContent || '').trim()]),
+    raw: [...document.querySelectorAll(sel + ' [style]')].filter(n => /#[0-9a-f]{3,8}\b|rgb\(/i.test(n.getAttribute('style'))).length }), ROOT)
+  PL.step(JSON.stringify(look.rows) === JSON.stringify(ROWS) && look.raw === 0, `${at}: built from the SDK's ListRow, exactly these rows in order ${JSON.stringify(look.rows)} with theme tokens only (raw colours ${look.raw})`)
   PL.step((PL.errors || []).length === 0, `${at}: no page errors ${JSON.stringify((PL.errors || []).slice(0, 3))}`)
   await page.evaluate(() => { const el = document.getElementById('settings-host'); if (el) el.remove() })
 }

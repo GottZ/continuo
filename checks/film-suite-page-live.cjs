@@ -24,6 +24,8 @@
  */
 const fs = require('fs')
 const path = require('path')
+const { createHash } = require('node:crypto')
+const evidenceStart = performance.now()
 const ZONE = require('./lib/fixed-zone.cjs') // first: fixed TZ for Node-side date math; locale + timezoneId for the page
 const TYPE_SCALE = require('./lib/type-scale.cjs') // also sets globalThis.__typeFloor for Node-side asserts
 const os = require('os')
@@ -34,6 +36,11 @@ const shotsAt = process.argv.indexOf('--shots')
 const SHOTS = shotsAt > 0 ? process.argv[shotsAt + 1] : null
 const onlyAt = process.argv.indexOf('--only')
 const ONLY = onlyAt > 0 ? new Set(process.argv[onlyAt + 1].split(',').map(s => s.trim().toLowerCase()).filter(Boolean)) : null
+const evidenceJob = onlyAt > 0 ? process.argv[onlyAt + 1] : 'full'
+const report = process.env.CONTINUO_GATE_EVENTS === '1'
+  ? row => fs.writeSync(1, 'RECHECK ' + JSON.stringify({ ...row, elapsed_ms: performance.now() - evidenceStart }) + '\n')
+  : null
+report?.({ event: 'start', job: evidenceJob })
 const want = name => !ONLY || ONLY.has(name.toLowerCase())
 // The core walk-through plus the whole-run gates (empty state, vocabulary coverage, C21 identity).
 // `--only core` runs exactly that, so the release gate can shard the sections over browsers.
@@ -317,7 +324,38 @@ const THEME = `
 ;(async () => {
   let failed = false
   let steps = 0
-  const step = (ok, msg) => { steps += 1; console.log(`${ok ? 'ok' : 'FAIL'}: ${msg}`); if (!ok) failed = true }
+  let section = 'Setup'
+  const occurrences = new Map(), sources = new Map()
+  const callSite = frame => {
+    const loc = /^\s*at (?:.*? \()?(.*):(\d+):\d+\)?$/.exec(frame || '')
+    if (!loc || !path.isAbsolute(loc[1])) return 'unlocated'
+    const file = path.relative(__dirname, loc[1])
+    if (file.startsWith('..') || path.isAbsolute(file)) return 'unlocated'
+    if (!sources.has(file)) {
+      try { sources.set(file, fs.readFileSync(loc[1], 'utf8').split(/\r?\n/)) }
+      catch { return 'unlocated' }
+    }
+    // Use the source text, not its line number or the runtime measurement, as the legacy step anchor.
+    const anchor = (sources.get(file)[Number(loc[2]) - 1] || '').trim()
+    return `${file.split(path.sep).join('/')}:${createHash('sha256').update(anchor).digest('hex').slice(0, 16)}`
+  }
+  const step = (ok, msg, evidence) => {
+    steps += 1
+    console.log(`${ok ? 'ok' : 'FAIL'}: ${msg}`)
+    if (!ok) failed = true
+    if (!report) return
+    const key = `${section}/${evidence?.id ?? callSite(new Error().stack?.split('\n')[2])}`
+    const occurrence = (occurrences.get(key) || 0) + 1
+    occurrences.set(key, occurrence)
+    report({ event: 'step', section, id: occurrence === 1 ? key : `${key}#${occurrence}`,
+      state: ok ? 'pass' : 'fail', reason: ok ? null : evidence?.reason ?? 'assertion failed',
+      observed: evidence && 'observed' in evidence ? evidence.observed : String(msg) })
+  }
+  const scoped = async (name, fn) => {
+    const previous = section
+    section = name
+    try { await fn() } finally { section = previous }
+  }
   // Harness context for the split section files (checks/page-live/*.cjs): live getters,
   // setters for the shared lets, so a section sees exactly what its old closure saw.
   const PL = {
@@ -1403,7 +1441,7 @@ print(json.dumps(out))
 
   // --only <names>: run just those sections (comma list, e.g. --only 4c,Wan). The
   // core walk-through and the whole-run gates are skipped; a full run stays the release gate.
-  const timed = async (name, fn) => { const t = Date.now(); await fn(); console.log(`section ${name}: ${((Date.now() - t) / 1000).toFixed(1)} s`) }
+  const timed = async (name, fn) => { const t = Date.now(); await scoped(name, fn); console.log(`section ${name}: ${((Date.now() - t) / 1000).toFixed(1)} s`) }
   if (CORE) await timed('core', require('./page-live/core.cjs')(PL))
 
   // 28. Project start screen (retargeted from the old modal dialog: the chooser
@@ -1454,8 +1492,8 @@ print(json.dumps(out))
   if (want('R1')) await timed('R1', sectionR1)
   // 23. R1.5 + R2: panes, model file, batch grid (+ live preview when present)
   if (want('R2A')) await timed('R2A', sectionR2A)
-  if (want('R2B') && typeof sectionR2B === 'function') await sectionR2B()
-  if (want('R2A') || want('Seed')) await sectionSeed()
+  if (want('R2B') && typeof sectionR2B === 'function') await scoped('R2B', sectionR2B)
+  if (want('R2A') || want('Seed')) await scoped('Seed', sectionSeed)
   if (want('R2D')) await timed('R2D', sectionR2D)
   // 23b. WP1 job truth: ghost rows leave after one jobs poll; Stop calls cancel
   if (want('JT')) await timed('JT', sectionJT)
@@ -1539,6 +1577,7 @@ print(json.dumps(out))
   if (want('Settings')) await timed('Settings', require('./page-live/settings.cjs')(PL)) // lane w41-settings: Continuo's page in Hermes Settings > Plugins
   for (const [n, f] of [['FrameBar', 'frame-bar'], ['Start', 'start'], ['Jobs', 'jobs'], ['ScriptShell', 'script-shell']]) if (want(n)) await timed(n, require('./page-live/' + f + '.cjs')(PL)) // lane w1-frame: want('FrameBar') want('Start') want('Jobs') want('ScriptShell')
   if (want('WindowControls')) await timed('WindowControls', require('./page-live/window-controls.cjs')(PL)) // lane 1.2.6 (issue #18): nothing of Continuo under Hermes' self-drawn window buttons; classic unchanged
+  if (want('WindowControlsOverlays')) await timed('WindowControlsOverlays', require('./page-live/window-controls-overlays.cjs')(PL)) // Media library + large view under the window buttons; no second room under Hermes' own band (Hermes 2026.8429)
   if (want('ScriptWrite')) await timed('ScriptWrite', require('./page-live/script-write.cjs')(PL)) // lane w2-script: the Script page Write on the editor core
   if (want('ScriptShots')) await timed('ScriptShots', require('./page-live/script-shots.cjs')(PL)) // lane w5-script: shots at the margin, + Frame
   if (want('W10Shared')) await timed('W10Shared', require('./page-live/shared-parts.cjs')(PL)) // lane w10-shared: vocabulary, counters, prose, pictures, AA, running card, Start mosaic
@@ -1604,6 +1643,7 @@ print(json.dumps(out))
   if (want('W15Shell')) await timed('W15Shell', require('./page-live/shell-c.cjs')(PL)) // lane w15-shell: Continuo findable (FRM-009), Start centred (FRM-039), lightbox ghost icons (MED-051), project name (FRM-041)
   if (want('W16Ui')) await timed('W16Ui', require('./page-live/ui-polish.cjs')(PL)) // lane w16-ui: lightbox arrows and action icons >= 3:1 at rest and >= 28 px, icon row flush with the meta line (MED-055)
   if (want('W17Acre')) await timed('W17Acre', require('./page-live/audio-create-music.cjs')(PL)) // lane w17-acre: Audio Create for music after Tafel 2d (model groups, controls from the target, take lanes, transport, YuE2 notes)
+  if (want('Ace129')) await timed('Ace129', require('./page-live/audio-create-ace129.cjs')(PL)) // a fourth music target drawn from its own controls (caption, take texts score + plan, sampling groups with reset, ceiling hint), hand = agent body
   if (want('W18Acre')) await timed('W18Acre', require('./page-live/audio-create-voice.cjs')(PL)) // lane w18-acre: Audio Create as boards 2c/2d (no-line state, Voice rows, one Generate, YuE2 note fields, Bars/Sections/chords lanes)
   if (want('W17Pcut')) await timed('W17Pcut', require('./page-live/cut-deliver-rows.cjs')(PL)) // lane w17-pcut: one time notation (CUT-120), hide the Cut inspector (CUT-121), Speed + one clip count (CUT-122/124), Writes as a list (CUT-107/115/090/008)
   if (want('W17Pgem')) await timed('W17Pgem', require('./page-live/project-gem.cjs')(PL)) // lane w17-pgem: Script inspector hide at every width (SCR-075), N · M place (SCR-076), disabled ink, footer shadow
@@ -1693,6 +1733,7 @@ print(json.dumps(out))
 
   // 8. Empty state
   if (CORE) {
+  section = 'Empty'
   await page.setViewportSize({ width: 1600, height: 1000 })
   await install('empty')
   // w2-shell: the Media column replaces the filmstrip; same honest empty state.
@@ -1721,16 +1762,27 @@ print(json.dumps(out))
   }
 
   // Vocabulary gate: one step per captured state (C7/C23), then the name-identity step (C21).
+  section = 'Vocabulary'
   for (const [name, hits] of [...vocabHits].sort((a, b) => a[0].localeCompare(b[0]))) {
-    step(hits.length === 0, `vocabulary (${name}): no deny-listed word in visible text, title, aria-label or placeholder${hits.length ? ' ' + JSON.stringify(hits.slice(0, 6)) : ''}`)
+    step(hits.length === 0, `vocabulary (${name}): no deny-listed word in visible text, title, aria-label or placeholder${hits.length ? ' ' + JSON.stringify(hits.slice(0, 6)) : ''}`,
+      { id: `state:${name}`, reason: 'deny-listed words', observed: { count: hits.length, sample: hits.slice(0, 6) } })
   }
-  if (CORE) step(vocabHits.size >= 40, `the vocabulary gate scanned every captured state (${vocabHits.size})`)
+  if (CORE) step(vocabHits.size >= 40, `the vocabulary gate scanned every captured state (${vocabHits.size})`,
+    { id: 'coverage', reason: 'fewer than 40 captured states', observed: vocabHits.size })
   const idBad = [...takeIdentity].filter(([, v]) => v.bad.length)
   const idMulti = [...takeIdentity].reduce((n, [, v]) => n + v.multi, 0)
-  if (CORE) step(idBad.length === 0 && idMulti > 0, `C21 name identity: every job seen on more than one surface carries the same "Take N" and shows it (${idMulti} multi-surface sightings)${idBad.length ? ' ' + JSON.stringify(idBad.slice(0, 4)) : ''}`)
+  section = 'C21'
+  if (CORE) step(idBad.length === 0 && idMulti > 0, `C21 name identity: every job seen on more than one surface carries the same "Take N" and shows it (${idMulti} multi-surface sightings)${idBad.length ? ' ' + JSON.stringify(idBad.slice(0, 4)) : ''}`,
+    { id: 'take-name', reason: 'inconsistent or missing multi-surface names', observed: { idMulti, bad: idBad.slice(0, 4) } })
   if (reactWarnings.size) console.log('note: React dev warnings (not failed): ' + [...reactWarnings].join(' | '))
-  step(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''))
+  section = 'Errors'
+  step(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''),
+    { id: 'page-errors', reason: 'page errors', observed: errors.slice(0, 3) })
   await browser.close()
   console.log(`film-suite-page-live: ${steps} steps, ${failed ? 'FAILED' : 'all passed'}`)
+  report?.({ event: 'finish', job: evidenceJob, steps, exit: Number(failed) })
   process.exit(failed ? 1 : 0)
-})().catch(e => { console.error(e); process.exit(1) })
+})().catch(e => {
+  report?.({ event: 'abort', job: evidenceJob, reason: String(e) })
+  console.error(e); process.exit(1)
+})

@@ -137,8 +137,11 @@ module.exports = PL => async () => {
   await PL.page.click(q('[data-testid="fim-generate"]'))
   await PL.page.waitForFunction(() => window.__fake.gpt.submits.length >= 1, null, { timeout: 6000 }).catch(() => {})
   const sub = await PL.page.evaluate(() => window.__fake.gpt.submits[0] || null)
-  PL.step(sub && sub.target_id === CREATE && sub.controls.quality === 'high' && sub.controls.aspect_ratio === 'Landscape 1536×1024' && sub.references.length === 0 && !('batch' in sub) && !('loras' in sub),
-    `${at}: Create sends workflow-submit for the subscription target with the chosen quality and format ${JSON.stringify(sub)}`)
+  // Only what the artist set is sent (use-image-target.js requestControls, cold review w47 M1): Quality was chosen, Format
+  // was left at the descriptor's default, which the backend applies (image_workflow_contract.py values, the provider's
+  // _values). So the controls are exactly {quality: 'high'}; the format the take really got is the 1536 x 1024 below.
+  PL.step(sub && sub.target_id === CREATE && JSON.stringify(sub.controls) === JSON.stringify({ quality: 'high' }) && sub.references.length === 0 && !('batch' in sub) && !('loras' in sub),
+    `${at}: Create sends workflow-submit for the subscription target with the chosen quality and nothing the artist did not set (Format stays the default the backend applies) ${JSON.stringify(sub)}`)
   await PL.page.waitForFunction(s => { const i = document.querySelector(s + '[data-testid="image-result"] img:not([data-testid="fw-live-img"])'); return i && i.naturalWidth === 1536 }, IM, { timeout: 10000 }).catch(() => {})
   const shown = await PL.page.evaluate(s => { const i = document.querySelector(s + '[data-testid="image-result"] img:not([data-testid="fw-live-img"])'); return i ? [i.naturalWidth, i.naturalHeight] : null }, IM)
   PL.step(JSON.stringify(shown) === '[1536,1024]', `${at}: the take shows at the size the provider returned ${JSON.stringify(shown)}`)

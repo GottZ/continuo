@@ -195,7 +195,7 @@ const WORKFLOW_ROW_LABELS = [['seed', 'Seed'], ['steps', 'Steps'], ['cfg', 'CFG'
   ['aspect_ratio', 'Format'], ['megapixels', 'Megapixels'], ['lora_strength', 'LoRA strength'], ['mu', 'Schedule mu'], ['std', 'Schedule std'],
   ['prompt_enhancer', 'Enhance prompt'], ['reference_resolution', 'Reference size'], ['negative', 'Negative'],
   // w46-c (MOD-056): MiniMax-H3-Image's recipe controls, in the descriptor's words.
-  ['switch_at', 'Switch at'], ['lcm_noise', 'LCM start'], ['lcm_noise_end', 'LCM end'], ['second_pass_start', 'Pass 2 from']]
+  ['switch_at', 'Switch at'], ['lcm_noise', 'LCM start'], ['lcm_noise_end', 'LCM end'], ['second_pass_start', 'Pass 2 at']]
 const isWorkflowSpec = spec => Boolean(spec && spec.schema === WORKFLOW_SPEC && spec.controls && typeof spec.controls === 'object')
 const workflowModelName = item => item.modelLabel || (item.spec && item.spec.target_id ? modelDisplayNameKnown(item.spec.target_id) : '') || modelDisplayNameKnown(item.targetId)
 // The catalog's name only; never the video fallback word for a picture.

@@ -41,8 +41,8 @@ export function useImageTarget(modelCatalog, profile, ownerScope, touchedRef = n
   const values = Object.fromEntries((descriptor?.controls || []).map(c => [c.id, explicit[c.id] ?? c.default]));
   const requestControls = Object.fromEntries((descriptor?.controls || []).filter(c => Object.hasOwn(explicit, c.id)).map(c => [c.id, explicit[c.id]]));
   let controlError = '';
-  if (targetId === 'minimax-h3-image-create-v1' && Number.isInteger(values.steps) && values.steps >= 1) {
-    for (const id of ['switch_at', 'second_pass_start']) {
+  if (Number.isInteger(values.steps) && values.steps >= 1) {
+    for (const id of descriptor?.run?.before_last_step || []) {
       if (!Object.hasOwn(requestControls, id)) values[id] = Math.min(values[id], values.steps - 1);
       else if (requestControls[id] >= values.steps && !controlError) {
         const label = descriptor.controls.find(c => c.id === id)?.label || 'Setting';

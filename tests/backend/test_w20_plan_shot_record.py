@@ -1,8 +1,8 @@
 """Lane w20-plan item 2: one shot record per project (studio.shot-plan/1, state/shot-plan.json), keyed by the script's
 shot id: details (size, type, angle, movement, equipment, lens, duration, notes), the previz seam camera, pictures with an
 optional role, elements with a version, board order. Durable (atomic replace), append-safe (expected_revision, per-shot
-patches; another shot's fields are never touched), and the old ShotMargin data (Media marks shot:<id>) joins the record
-on read, nothing lost. Hand and Hermes use the same routes (continuo_shot_plan_read / _write).
+patches; another shot's fields are never touched), and the old ShotMargin data (Media marks shot:<id>) shows in the
+record on read, nothing lost (changed by SCR-095: the read writes nothing; the join is stored by the next explicit save). Hand and Hermes use the same routes (continuo_shot_plan_read / _write).
 Reference: StudioBinder shot list fields, ShotDeck vocabulary; OpenShotDesigner's one Shot record behind every view.
 """
 from __future__ import annotations
@@ -105,16 +105,30 @@ def test_old_shot_marks_join_the_record_and_a_removed_one_stays_removed(env, api
     marks = api._media_marks_read(scope)
     api._media_marks_write(api.MediaMarksWriteRequest.model_validate({"schema": "studio.media-marks/1", "owner_scope": scope,
         "expected_revision": marks["revision"], "changes": [{"item_id": PIC, "tags": ["shot:" + S1]}]}))
-    read = _read(env)
-    assert read["shots"][S1]["pictures"] == [{"item": PIC, "role": "storyboard"}], read
-    assert read["migrated"] == 1
-    stored = json.loads((env.directory / "state" / "shot-plan.json").read_text(encoding="utf-8"))
-    assert stored["shots"][S1]["pictures"][0]["item"] == PIC, "the migration is durable"
+    # Changed by SCR-095 (reading writes nothing): the marked picture still shows on its shot at
+    # once, but only in the read's answer; the join becomes durable with the first EXPLICIT save (one revision), after
+    # which it is joined once and a picture taken off stays off. Before, the read itself stored the join.
+    path = env.directory / "state" / "shot-plan.json"
+    assert not path.exists()
+    for _ in range(2):
+        read = _read(env)
+        assert read["shots"][S1]["pictures"] == [{"item": PIC, "role": "storyboard"}], read
+        assert read["migrated"] == 1 and read["revision"] == 0, read
+        assert not path.exists(), "the read stores nothing"
+    stale = _write(env, expected_revision=1, changes=[{"shot": S2, "details": {"size": "WS"}}])
+    assert stale["reason_code"] == "plan_conflict" and not path.exists(), stale
+    saved = _write(env, expected_revision=0, changes=[{"shot": S2, "details": {"size": "WS"}}])
+    assert saved["ok"] and saved["revision"] == 1, saved
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert stored["revision"] == 1 and stored["shots"][S1]["pictures"] == [{"item": PIC, "role": "storyboard"}], "durable with the save"
+    assert stored["shots"][S1]["joined"] == [PIC] and stored["shots"][S2]["details"] == {"size": "WS"}
     again = _read(env)
-    assert again["migrated"] == 0 and len(again["shots"][S1]["pictures"]) == 1, "joined once"
+    assert again["migrated"] == 0 and again["shots"][S1]["pictures"] == [{"item": PIC, "role": "storyboard"}], "joined once"
     gone = _write(env, expected_revision=again["revision"], changes=[{"shot": S1, "pictures": []}])
-    assert gone["ok"], gone
-    assert _read(env)["shots"][S1]["pictures"] == [], "a picture taken off stays off although its Media mark remains"
+    assert gone["ok"] and gone["revision"] == 2, gone
+    after = _read(env)
+    assert after["shots"][S1]["pictures"] == [] and after["migrated"] == 0, "a picture taken off stays off although its Media mark remains"
+    assert json.loads(path.read_text(encoding="utf-8"))["shots"][S1]["joined"] == [PIC]
 
 
 def test_bad_shot_id_and_no_path_in_answers(env):  # noqa: F811

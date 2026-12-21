@@ -2,6 +2,10 @@ from __future__ import annotations
 
 
 def _v4_destination(request: SubmitRequest) -> tuple[Path, str, str | None]:
+    return _v4_resolve_destination(request, preview=False)
+
+
+def _v4_resolve_destination(request: SubmitRequest, *, preview: bool) -> tuple[Path, str, str | None]:
     """Validate and normalize the sole V4 destination form before admission."""
     save_to = "" if request.save_to is None else request.save_to
     basename = "" if request.requested_basename is None else request.requested_basename
@@ -19,7 +23,10 @@ def _v4_destination(request: SubmitRequest) -> tuple[Path, str, str | None]:
             folder = _project_output_dir(project_directory, project_id, create=True)
             if basename and (not basename.lower().endswith(".mp4") or "/" in basename or "\\" in basename):
                 raise ValueError("requested basename is invalid")  # owner after p6: a typed name stays an MP4 name (no silent .mp4 append)
-            name = _project_result_name(project_directory, folder, manifest.get("name"), "video", ".mp4", typed=basename or None)  # p6-name
+            if preview and not basename:
+                name = _naming.preview(project_directory, folder, manifest.get("name") or "Project", "video", suffix=".mp4")
+            else:
+                name = _project_result_name(project_directory, folder, manifest.get("name"), "video", ".mp4", typed=basename or None)
             if "/" in name or "\\" in name or not name.lower().endswith(".mp4") or len(name) > 255:
                 raise ValueError("requested basename is invalid")
             return Path(folder).absolute(), name, project_id
@@ -403,6 +410,50 @@ def _h3_note_runtime(row: Any, health: Any) -> None:
         pass
 
 
+def _h3_check_delivery_pins(role: str, facts: Mapping[str, Any], meta: Mapping[str, Any]) -> None:
+    """Bind each planned clip to its side, not to the order in the sidecar's pin list."""
+    places = {"extend": ("before",), "prepend": ("after",), "bridge": ("before", "after")}[role]
+    plan = facts["continuation"]
+    sources, pins = plan["sources"], meta["pins"]
+    if (not isinstance(sources, list) or not isinstance(pins, list) or not len(sources) == len(places) == len(pins)
+            or not isinstance(meta["parents"], list) or set(meta["parents"]) != set(sources)
+            or meta["parent_id"] not in sources):
+        raise ValueError("inconsistent continuation sources")
+    by_place = {pin["place"]: pin for pin in pins}
+    for place, source in zip(places, sources):
+        pin = by_place[place]
+        start = pin["source_start"]
+        if (not isinstance(source, str) or len(source) != 64 or any(c not in "0123456789abcdef" for c in source)
+                or pin["source_id"] != source or pin["source_kind"] != "clip"
+                or type(start) is not int or start < 0 or start % _h3x_module.GROUP
+                or type(pin["source_frames"]) is not int or pin["source_frames"] != _h3x_module.WINDOW):
+            raise ValueError("inconsistent continuation pin")
+        if role != "bridge" and "source_frame" in plan:
+            # Legacy facts lack the parent's head trim. A delivered start cannot exceed its raw start.
+            frame = plan["source_frame"]
+            offset = pin["source_frames"] - 1 if role == "extend" else 0
+            if type(frame) is not int or not 0 <= frame - offset <= start:
+                raise ValueError("inconsistent continuation source frame")
+    if "expected_raw_starts" in facts:
+        expected = facts["expected_raw_starts"]
+        if (not isinstance(expected, list) or any(type(n) is not int for n in expected)
+                or expected != [by_place[place]["source_start"] for place in places]):
+            raise ValueError("inconsistent continuation raw starts")
+    for place, trim in (("before", meta["pinned_head_frames"]), ("after", meta["pinned_tail_frames"])):
+        allowed = range(1, by_place[place]["source_frames"] + 1) if place in places else (0,)
+        if type(trim) is not int or trim not in allowed:
+            raise ValueError("inconsistent continuation trim")
+    # A bridge has two seams, not a single parent join. The paired header uses zero there.
+    join = 0
+    if role == "extend":
+        join = by_place["before"]["source_start"] + meta["pinned_head_frames"]
+    elif role == "prepend":
+        pin = by_place["after"]
+        join = pin["source_start"] + pin["source_frames"] - meta["pinned_tail_frames"]
+    if type(meta["parent_join_frame"]) is not int or meta["parent_join_frame"] != join:
+        raise ValueError("inconsistent continuation join")
+
+
 async def _h3_verify_runtime(row: Any, operation: Any, root: Path) -> None:
     """First take on an untested runtime: check the published file, then record the runtime as tested.
 
@@ -414,10 +465,37 @@ async def _h3_verify_runtime(row: Any, operation: Any, root: Path) -> None:
         return
     policy = _comfy_provider_module.runtime_policy
     try:
+        role = _h3x_module.ROLES.get(row.target_id)
+        # A concurrent poll can see ready before sidecar collection writes paired or missing.
+        if role is not None and "mctx_state" not in facts:
+            return
         profile, _graph = _comfy_assets(row.target_id)
         manifest = profile.manifest if hasattr(profile, "manifest") else profile
         frames = facts.get("effective_frames")
-        if type(frames) is not int:
+        if role is not None or "continuation" in facts:
+            # The graph count includes context. Only the paired sidecar knows how much was trimmed.
+            meta, plan = facts["mctx"], facts["continuation"]
+            delivery = _comfy_job_store_module.JobStore._parse_v4_delivery_identity(row.provider_output_identity_json)
+            if (not role or facts["mctx_state"] != "paired" or "finish" in facts
+                    or facts.get("target_id", row.target_id) != row.target_id
+                    or delivery["published_identity"] != row.published_identity or meta["self_id"] != delivery["sha256"]
+                    or not meta["relation"] == plan["relation"] == role + "s"):
+                raise ValueError("unpaired continuation")
+            _h3_check_delivery_pins(role, facts, meta)
+            for key in ("width", "height"):
+                size = facts["canvas"][key]
+                if type(size) is not int or size <= 0 or type(meta[key]) is not int or meta[key] != size:
+                    raise ValueError("inconsistent continuation canvas")
+            raw, delivered = meta["raw_frames"], meta["delivered_frames"]
+            head, tail = meta["pinned_head_frames"], meta["pinned_tail_frames"]
+            added = plan["new_frames"]
+            if (any(type(n) is not int for n in (frames, raw, delivered, added))
+                    or raw != frames or not 0 < added <= delivered
+                    or added != _h3x_module.new_frames(role, raw)
+                    or delivered != raw - head - tail):
+                raise ValueError("inconsistent continuation frames")
+            frames = delivered
+        elif type(frames) is not int:
             frames = policy.expected_frames(manifest, int(row.request["args"]["duration_seconds"]))
         if isinstance(facts.get("finish"), Mapping):  # lane w1-h3: a finished take plays at its own fps (48 with RIFE)
             duration = {**manifest["capabilities"]["duration"], "fps": facts["finish"]["fps"]}

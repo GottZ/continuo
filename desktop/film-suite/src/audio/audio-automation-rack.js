@@ -76,7 +76,7 @@ function RackKnob({ ctx, lanes, stage, knob, value, moved, onMove, main = false 
     jsx('span', { className: 'fxr-kv', 'data-testid': 'fxr-value', children: knobText(knob, value) }),
     tip(lane ? `${label} has a lane: on render it follows the lane, not this value. Click to edit it on the waveform.` : `Automate ${label}: a lane under the waveform`,
       jsx('span', { className: 'fxr-lane', 'data-testid': 'fxr-lane', 'aria-label': `${lane ? 'Edit' : 'Add'} the ${label} lane`, 'aria-pressed': Boolean(lane),
-        ...press(() => openLane(ctx, lanes, stage, knob, value)), children: '〰' }))
+        ...press(() => openLane(ctx, lanes, stage, knob, value)), children: '〰\uFE0E' }))
   ] })
 }
 

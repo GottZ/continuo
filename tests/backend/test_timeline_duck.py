@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -22,8 +23,9 @@ import pytest
 
 from tests.backend.test_timeline_audio_sources import FFMPEG, FFPROBE, TAKE, _ff, api, env, sounds  # noqa: F401
 
-_LA = Path.home() / "AppData" / "Local" / "hermes" / "film-suite" / "engines" / "silero-vad"
-ENGINE = _LA if (_LA / "silero_vad.onnx").is_file() else None
+_DEFAULT = Path.home() / "AppData" / "Local" / "hermes" / "film-suite" / "engines" / "silero-vad"
+_ENGINE_DIR = Path(os.environ.get("FILM_SUITE_REAL_SPEECH_ENGINE_DIR") or _DEFAULT)
+ENGINE = _ENGINE_DIR if (_ENGINE_DIR / "silero_vad.onnx").is_file() else None
 
 pytestmark = [
     pytest.mark.skipif(not FFMPEG.is_file() or not FFPROBE.is_file(), reason="ffmpeg is required"),

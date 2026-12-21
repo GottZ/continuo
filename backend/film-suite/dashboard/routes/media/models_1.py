@@ -107,6 +107,16 @@ class MediaFrameRequest(BaseModel):
 class MediaListRequest(BaseModel):
     approved_roots: list[str] = Field(default_factory=list)
     project_ref: ProjectReference | None = None
+    # Opt-in paging (media/list_pages_1.py): without both fields the answer is the old newest-500 listing, unchanged.
+    page_size: int | None = Field(default=None, description="Files per page, 1 to 500; asks for a paged answer.")
+    cursor: str | None = Field(default=None, max_length=4096, description="paging.next_cursor of the previous page.")
+
+    @field_validator("page_size", mode="before")
+    @classmethod
+    def validate_page_size(cls, value: Any) -> Any:
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
+            raise ValueError("page_size must be a positive JSON integer.")
+        return value
 
 
 class MediaThumbRequest(BaseModel):

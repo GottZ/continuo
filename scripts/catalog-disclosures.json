@@ -2,7 +2,7 @@
   "schema": "film-suite.catalog-disclosures/1",
   "note": "Rule 13 disclosures of the catalog tree; the catalog release notes states each one. check-catalog.py fails on a host in runtime code that is not listed here. w21-pkg (BCK-206): build-catalog.py renders every list here into the catalog README section \"What this plugin does on your machine\".",
   "network_hosts": {
-    "127.0.0.1": "local ComfyUI (HTTP + websocket; /system_stats at most once in 30 seconds to learn its path separator) and the plugin's own loopback routes",
+    "127.0.0.1": "local ComfyUI (HTTP + websocket; /system_stats for path separators, availability and music compatibility checks) and the plugin's own loopback routes",
     "civitai.com": "LoRA lookup by file sha256, on the user's request",
     "image.civitai.com": "LoRA preview images of that lookup",
     "imagecache.civitai.com": "LoRA preview images of that lookup",
@@ -53,6 +53,7 @@
     "control-map extraction jobs (Video controls)",
     "voice-take jobs (Audio voice)",
     "music-take jobs (Audio music)",
+    "on Windows, a short-lived thread for the Recycle Bin operation when you confirm a take deletion",
     "ComfyUI job watchers (websocket to 127.0.0.1 while a generation you submitted runs)",
     "picture-mask jobs (asyncio tasks for a mask you asked for)",
     "model download line (one thread while files you chose with Download in the Image model picker load into ComfyUI's models folder on this computer, one file after the other; it ends when none waits; Stop ends it after the current block, and what arrived stays beside the destination, its name ending in .continuo-part, for the next Download)",
@@ -64,6 +65,8 @@
     "video-take line (one thread while video takes wait, a waiting take's predecessor runs or a take's cancel is not yet carried out: starts the next take when ComfyUI is free and follows it until it ends; a thread silent past the deadline is replaced by the next request, and every poll, cancel or Jobs list also recovers stalled takes; ends when nothing is left). Timers only decide when Hermes looks: what happened to a take is decided by what ComfyUI lists under the take's marker. Cleaning up late copies is best effort. A submit whose engine ID was lost is checked while Hermes is running and ComfyUI answers; that can take longer than five minutes. A late submission may start before Hermes sees it; Hermes then tries to stop it. A copy that already finished cannot be undone, and its output stays in ComfyUI. Hermes remembers a given-up take for 24 hours and looks in ComfyUI's queue and its last 100 history entries; a copy outside that can be missed. A later take can reach ComfyUI before an earlier delayed one. While a given-up take is remembered, one more thread looks every 15 seconds, also with no page open, and ends when none is left. Media already uploaded to ComfyUI are not deleted. A synchronous operation that hangs cannot be forcibly stopped in Python; its helper thread can remain until it returns or the process exits, and a cancel it was carrying out is taken over by the next recovery check after one minute. A Stop that got no answer may or may not have been kept: check the take and press Stop again if it still runs. A Hermes process that stops responding entirely needs a restart; the line then continues from where it was."
   ],
   "state_locations": [
+    "work folders: you or Hermes can hide folders within approved locations from the project library. The project saves these choices in media_roles.json, with relative paths inside the project and full paths outside it. This grants no new access",
+    "when you confirm Delete on a video take, Continuo moves its own verified files to the system trash without a separate folder prompt and records the removal beside the job database. The job record remains",
     "your project folders: project.json, script/, state/, pictures/, clips/, sound/, output/ (Deliver) and exports/ (script, picture and previz exports) inside the folder you chose",
     "<HERMES_HOME>/plugin-data/film-suite/: recent projects, job databases with a small owner note per running music or voice take, image edits, LoRA cache, style thumbnails",
     "<HERMES_HOME>/cache/film-suite/: staging copies of results before they are published to a project",
@@ -74,7 +77,7 @@
   ],
   "external_parts": {
     "ffmpeg": "required for Cut, Deliver and Audio; found through FFMPEG_PATH, then PATH, then C:\\ffmpeg\\bin. Tested with ffmpeg 7.1.1 (gyan.dev full build, 0.44 GB measured).",
-    "ComfyUI": "optional; only for generating images, video, music and voice. Root: FILM_SUITE_COMFY_ROOT when set, else the plugin setting comfy_root (Hermes Settings > Plugins > Continuo; an existing absolute local folder), otherwise the usual install (Documents\\ComfyUI-Easy-Install\\ComfyUI on Windows); models elsewhere: FILM_SUITE_COMFY_MODELS when set, else the plugin setting comfy_models; both folders are set by the artist only. Server: FILM_SUITE_COMFY_URL when set, else the plugin setting comfy_url (Hermes Settings > Plugins > Continuo; origin only: no credentials, path or query; another machine receives the prompts and pictures, and Continuo reads from it the node and model lists (/object_info) and, at most once in 30 seconds per address, its system (/system_stats) to spell model file paths the way that machine does), otherwise this machine only, http://127.0.0.1:8188 then http://127.0.0.1:8000 (the first that answers). The ComfyUI folder without models, custom nodes and outputs measured 0.27 GB; its Python environment, custom nodes and models need extra space (model sizes above).",
+    "ComfyUI": "optional; only for generating images, video, music and voice. Root: FILM_SUITE_COMFY_ROOT when set, else the plugin setting comfy_root (Hermes Settings > Plugins > Continuo; an existing absolute local folder), otherwise the usual install (Documents\\ComfyUI-Easy-Install\\ComfyUI on Windows); models elsewhere: FILM_SUITE_COMFY_MODELS when set, else the plugin setting comfy_models; both folders are set by the artist only. Server: FILM_SUITE_COMFY_URL when set, else the plugin setting comfy_url (Hermes Settings > Plugins > Continuo; origin only: no credentials, path or query; another machine receives the prompts and pictures, and Continuo reads from it the node and model lists (/object_info; the Image model picker also checks file names and sizes via /experiment/models/{folder} or names via /models/{folder}) and system information (/system_stats). The 30-second cache per address applies to path separators only. Music checks also read the engine’s startup arguments (system.argv) to detect incompatible attention settings), otherwise this machine only, http://127.0.0.1:8188 then http://127.0.0.1:8000 (the first that answers). The ComfyUI folder without models, custom nodes and outputs measured 0.27 GB; its Python environment, custom nodes and models need extra space (model sizes above).",
     "optional engines": "beat tracking, song map, scene analysis, object removal (LaMa) and speech detection. Not installed with this plugin: each has its own installer, which downloads its Python environment and model files when you run it (sizes under Optional analysis engines). Features that need one show it as not installed."
   },
   "dependency_environment_bytes_measured": {
@@ -130,6 +133,7 @@
     "seedvr2-video-upscale-v1": "Video: upscale by a factor or to a size (SeedVR2)",
     "lbh-video-upscale-v1": "Video: latent upscale to a size, optional refine pass (MiniMax H3)",
     "sa3-small-music-v1": "Audio: music from a prompt (Stable Audio 3 Small)",
-    "yue2-song-v1": "Audio: a song with lyrics (in progress)"
+    "yue2-song-v1": "Audio: a song with lyrics (in progress)",
+    "ace-music-flash-v1": "Audio: a song or an instrumental from a caption, with optional lyrics, score and plan (ACE Music V1 Flash)"
   }
 }

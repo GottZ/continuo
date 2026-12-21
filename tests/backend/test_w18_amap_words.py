@@ -40,6 +40,7 @@ def test_no_lyrics_transcribes_the_vocal_stem_into_words_and_lines(env, asr):  #
     words = _by_id(env.run_map())["words"]
     assert asr["calls"] == [str(env.song)]                       # the vocal stem, once
     assert words["status"] == "ready" and words["source"] == "transcribed"
+    assert "line_timing_note" not in words
     assert words["engine"] == {"id": "faster-whisper-large-v3", "version": "1.2.1"}
     assert [w["word"] for w in words["data"]][:4] == ["I", "walk", "home", "when"]
     assert set(words["data"][0]) == {"t", "end", "bar", "word", "value"} and words["data"][0]["bar"] == 1.25
@@ -48,6 +49,17 @@ def test_no_lyrics_transcribes_the_vocal_stem_into_words_and_lines(env, asr):  #
     assert words["confidence"] == round(sum([0.9] * 9 + [0.8, 0.7, 0.6]) / 12, 3)
     read = env.call("continuo_song_map_read", song=str(env.song), approved_roots=[str(env.folder)])["data"]
     assert _by_id(read["map"])["words"]["lines"] == words["lines"]   # Hermes reads the same lines and words
+
+
+def test_missing_soundfile_keeps_words_and_reports_timing_fact_in_map(env, asr):  # noqa: F811
+    _install_fake(env.edir)
+    with mock.patch.dict(sys.modules, {"soundfile": None}):
+        words = _by_id(env.run_map())["words"]
+        read = env.call("continuo_song_map_read", song=str(env.song), approved_roots=[str(env.folder)])["data"]
+    fact = "soundfile is unavailable. Vocal onsets and unrecognized sung spans were not measured; line starts use recognized timing."
+    assert words["status"] == "ready" and words["lines"]
+    assert words["line_timing_note"] == fact
+    assert _by_id(read["map"])["words"]["line_timing_note"] == fact
 
 
 def test_nothing_sung_is_no_vocals_never_no_lyrics(env, asr):  # noqa: F811

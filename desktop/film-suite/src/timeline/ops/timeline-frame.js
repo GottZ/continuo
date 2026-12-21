@@ -166,7 +166,7 @@ export function checkPart2(value, path) {
       for (let i = 0; i < track.length; i += 1) {
         const k = track[i], at = `${where}[${i}]`
         if (!isObj(k) || Object.keys(k).sort().join() !== 'ease,frame,value') return `${at}: holds frame, value and ease`
-        if (!isInt(k.frame) || Math.abs(k.frame) > KEY_FRAME_MAX) return `${at}.frame: must be a whole record frame (0 = the clip's first)`
+        if (!isInt(k.frame) || Math.abs(k.frame) > KEY_FRAME_MAX) return `${at}.frame must be an integer record frame number (0 is the start of the clip).`
         if (last !== null && k.frame <= last) return `${at}.frame: keys rise strictly (frame ${k.frame} after frame ${last})`
         last = k.frame
         if ((why = ranged(k.value, at + '.value', lo, hi, unit))) return why

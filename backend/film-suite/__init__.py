@@ -957,9 +957,11 @@ def _handle_image_action(args: dict[str, Any], **_kwargs: Any) -> Any:
             "window_id": target["window_id"],
             "reason_code": "image_renderer_no_ack",
             "message": (
-                "The Image pane did not pick up the action; it was withdrawn and will not be applied."
+                "The pending entry was withdrawn. The Image action may already have run or could still run. "
+                "Do not retry automatically. Check continuo_image_state and continuo_jobs_list before any retry."
                 if withdrawn else
-                "The Image pane took the action but did not acknowledge it in time; read continuo_image_state before retrying."
+                "No confirmation was received in time. The Image action may already have run or could still run. "
+                "Do not retry automatically. Check continuo_image_state and continuo_jobs_list before any retry."
             ),
         })
     except Exception as exc:  # noqa: BLE001 - tool boundary

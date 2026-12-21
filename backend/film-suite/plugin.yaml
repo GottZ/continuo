@@ -1,5 +1,5 @@
 name: film-suite
-version: 1.2.9
+version: 1.2.10
 # Catalog rule 14 / CATALOG.md #1: desktop_plugin_halves needs v0.22.6; ctx.runAction/ctx.files unverified there.
 requires_hermes: ">=0.22.7"
 description: "Film workstation for Hermes: script, image, video, audio, cut and deliver, with Hermes working in the same project."
@@ -167,6 +167,8 @@ provides_tools:
   - continuo_project_naming_write
   - continuo_project_open
   - continuo_project_open_recent
+  - continuo_project_work_folders_read
+  - continuo_project_work_folders_write
   - continuo_project_rename
   - continuo_project_sample
   - continuo_project_state
@@ -231,9 +233,12 @@ provides_tools:
   - continuo_timeline_export_status
   - continuo_timeline_footage_add
   - continuo_timeline_peaks
+  - continuo_timeline_place_job_bind
+  - continuo_timeline_place_job_reconcile
   - continuo_timeline_qc
   - continuo_timeline_read
   - continuo_timeline_refs
+  - continuo_timeline_replace_take
   - continuo_timeline_revisions
   - continuo_timeline_write
   - continuo_use_in_cut

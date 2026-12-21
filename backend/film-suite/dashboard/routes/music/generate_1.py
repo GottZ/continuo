@@ -133,6 +133,16 @@ def _music_gen_project(reference: ProjectReference) -> tuple[str, str, list[str]
     return directory, reference.project_id, list(manifest["approved_roots"]), str(manifest.get("name") or "Project")
 
 
+async def _music_gen_engine_argv() -> Any:
+    """The engine's start flags (/system_stats system.argv), None when unreadable."""
+    try:
+        stats = await _comfy_client_module.ComfyUIClient().system_stats()
+    except Exception:  # noqa: BLE001 - unreadable flags are a reason of the targets that name one
+        return None
+    system = stats.get("system") if isinstance(stats, dict) else None
+    return system.get("argv") if isinstance(system, dict) else None
+
+
 async def _music_gen_engine_facts(manifests: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Live /object_info for the required classes and /models/<folder> lists (None = engine unreachable)."""
     client = _comfy_client_module.ComfyUIClient()
@@ -166,8 +176,9 @@ async def music_gen_targets(request: MusicGenTargetsRequest):
         listed = [_music_gen_targets.public_target(m) for m in manifests.values()]
         if request.check:
             info, models = await _music_gen_engine_facts(manifests)
+            argv = await _music_gen_engine_argv() if info is not None else None
             for target in listed:
-                target["health"] = _music_gen_targets.health(manifests[target["id"]], info, models)
+                target["health"] = _music_gen_targets.health(manifests[target["id"]], info, models, argv)
         else:
             for target in listed:
                 target["health"] = {"ready": None, "reasons": ["Not checked"]}
@@ -203,6 +214,33 @@ def _music_gen_prompt_text(manifest: Mapping[str, Any], values: Mapping[str, Any
 _MUSIC_GEN_REQUESTS_KEEP = 64
 
 
+def _music_gen_needs_engine(manifest: Mapping[str, Any]) -> bool:
+    """A target that names start flags or finds its model by name is checked against the engine before a take."""
+    return bool((manifest.get("engine_flags") or {}).get("incompatible")) or any(m.get("find") == "by_name" for m in manifest["models"])
+
+
+def _music_gen_preflight(manifest: Mapping[str, Any], comfy: Any) -> dict[str, str]:
+    """The engine's start flags and the model file it lists, read now; a refusal names the reason."""
+    try:
+        stats = comfy.system_stats()
+    except Exception:  # noqa: BLE001 - an engine that does not answer cannot be checked
+        stats = None
+    system = stats.get("system") if isinstance(stats, dict) else None
+    problem = _music_gen_targets.engine_flag_problem(manifest, system.get("argv") if isinstance(system, dict) else None)
+    if problem is not None:
+        raise _music_gen_runner.MusicRunError(*problem)
+    names: dict[str, Any] = {}
+    for folder in sorted({m["folder"] for m in manifest["models"] if m.get("find") == "by_name"}):
+        try:
+            names[folder] = comfy.models(folder)
+        except Exception:  # noqa: BLE001 - an unreadable list is its own reason
+            names[folder] = None
+    files, problem = _music_gen_targets.find_model_files(manifest, names)
+    if problem is not None:
+        raise _music_gen_runner.MusicRunError(*problem)
+    return files or {}
+
+
 def _music_gen_request_digest(request: MusicGenGenerateRequest) -> str:
     """The request without its id (lane w21-rel, AUD-145): what a retry must repeat exactly."""
     body = request.model_dump(mode="json", exclude={"request_id"})
@@ -233,12 +271,14 @@ def _music_gen_generate(request: MusicGenGenerateRequest) -> dict[str, Any]:
     manifest = target["manifest"]
     values = dict(request.values)
     if request.notes_from is not None:
-        if manifest["engine"] != "yue2":
+        if manifest["engine"] not in ("yue2", "ace_flash"):
             raise _MusicGenError("notes_not_used", f"{manifest['engine_label']} does not read notes from a take")
         source = _music_gen_read(project_id)["takes"].get(request.notes_from)
         if not source or not (source.get("notes") or "").strip():
             raise _MusicGenError("notes_missing", "That take has no notes")
         values["notes"] = source["notes"]
+        if manifest["engine"] == "ace_flash" and (source.get("plan") or "").strip() and not str(values.get("plan") or "").strip():
+            values["plan"] = source["plan"]  # the score was written on this plan; the song keeps them together
     if "seed" in values and request.seeds:
         raise _MusicGenError("seed_twice", "The request names both seed and seeds")
     stages = _music_gen_targets.stage_plan(target, values)
@@ -253,6 +293,9 @@ def _music_gen_generate(request: MusicGenGenerateRequest) -> dict[str, Any]:
         if stage == "song" and "notes" in stages[:stages.index(stage)] and not str(check.get("notes") or "").strip():
             check["notes"] = "X:1"
         _music_gen_targets.compile_graph(target, stage, check)
+    if _music_gen_needs_engine(manifest):
+        # Start flags and the model file are read before anything is queued (again before each submit).
+        _music_gen_preflight(manifest, _music_gen_comfy())
     output = _project_output_dir(directory, project_id, create=True)
     by = "hermes" if _film_caller() == "hermes" else "artist"
     now = time.time()
@@ -264,6 +307,7 @@ def _music_gen_generate(request: MusicGenGenerateRequest) -> dict[str, Any]:
         rows[take_id] = {"target_id": manifest["id"], "values": take_values, "stages": stages, "seed": seed, "by": by,
                          "state": "waiting", "stage": None, "notes": values.get("notes") or None, "facts": {}, "recipe": None,
                          "error": None, "code": None, "studio_job_id": None, "created_at": now,
+                         "plan": values.get("plan") or None, "max_seconds": _music_gen_targets.ceiling_seconds(target, take_values),
                          # w41-audio F9: facts about values the model was not trained on, carried by the take.
                          "warnings": _music_gen_targets.take_warnings(target, stages[-1], take_values),
                          "expected_seconds": _music_gen_targets.expected_seconds(target, stages[-1], take_values)
@@ -338,17 +382,21 @@ def _music_gen_run_one(item: dict[str, Any]) -> None:
                 except Exception:  # noqa: BLE001 - the ledger row may already run (two stages)
                     pass
             _music_gen_set(project_id, take_id, state="waiting" if stage == "waiting_for_engine" else "running",
-                           stage=None if stage == "waiting_for_engine" else stage, notes=facts.get("notes") or values.get("notes") or None)
+                           stage=None if stage == "waiting_for_engine" else stage, notes=facts.get("notes") or values.get("notes") or None,
+                           plan=facts.get("plan") or values.get("plan") or None)
 
+        comfy = _MusicGenWatch(_music_gen_comfy())
+        preflight = (lambda: _music_gen_preflight(manifest, comfy)) if _music_gen_needs_engine(manifest) else (lambda: None)
         facts = _music_gen_runner.run_take(
             target=target, stages=item["stages"], values=values, compile_graph=_music_gen_targets.compile_graph,
-            expected_seconds=_music_gen_targets.expected_seconds, save_path=save_path, comfy=_MusicGenWatch(_music_gen_comfy()),
-            ffmpeg=FFMPEG_PATH, loudness=_music_gen_loudness, on_stage=on_stage, sleep=_music_gen_sleep,
+            expected_seconds=_music_gen_targets.expected_seconds, save_path=save_path, comfy=comfy,
+            ffmpeg=FFMPEG_PATH, loudness=_music_gen_loudness, on_stage=on_stage, sleep=_music_gen_sleep, preflight=preflight,
             on_progress=lambda value: _MUSIC_GEN_PROGRESS.__setitem__(take_id, value) if value is not None else _MUSIC_GEN_PROGRESS.pop(take_id, None))
         stored_values = dict(values)
-        if facts.get("notes"):
-            stored_values["notes"] = facts["notes"]
-        recipe = {**_music_gen_targets.recipe(target, item["stages"][-1], stored_values), "stages": item["stages"]}
+        for key in ("notes", "plan"):
+            if facts.get(key) and (key == "notes" or manifest["engine"] == "ace_flash"):
+                stored_values[key] = facts[key]
+        recipe = {**_music_gen_targets.recipe(target, item["stages"][-1], stored_values, facts.get("files")), "stages": item["stages"]}
         if record is not None:
             data = save_path.read_bytes()
             digest = hashlib.sha256(data).hexdigest()
@@ -361,8 +409,9 @@ def _music_gen_run_one(item: dict[str, Any]) -> None:
                                                               "args": {**args, "music_recipe": recipe}, "saveTo": str(save_path)},
                                                              job_id=record.studio_job_id, approved_roots=[str(folder)]))
         public = {k: facts.get(k) for k in ("seconds", "samples", "sample_rate", "channels", "peak", "clipped_samples", "loudness",
-                                            "expected_seconds", "length_exact", "took_seconds", "file")}
-        _music_gen_set(project_id, take_id, state="ready", stage=None, facts=public, recipe=recipe, notes=facts.get("notes") or values.get("notes") or None)
+                                            "expected_seconds", "length_exact", "took_seconds", "file", "model_seconds")}
+        _music_gen_set(project_id, take_id, state="ready", stage=None, facts=public, recipe=recipe, notes=facts.get("notes") or values.get("notes") or None,
+                       plan=facts.get("plan") or values.get("plan") or None)
     except Exception as exc:  # noqa: BLE001 - recorded on the take
         if record is not None:
             try:
@@ -465,7 +514,9 @@ def _music_gen_takes(request: MusicGenTakesRequest) -> dict[str, Any]:
                     "loudness": facts.get("loudness") or {}, "sample_rate": facts.get("sample_rate"), "channels": facts.get("channels"),
                     "file": facts.get("file"), "took_seconds": facts.get("took_seconds"), "recipe": take.get("recipe"),
                     "studio_job_id": take.get("studio_job_id"), "error": error, "code": code, "created_at": take.get("created_at"),
-                    "warnings": take.get("warnings") or []})
+                    "warnings": take.get("warnings") or [],
+                    # The plan the score was written on, the ceiling asked and the length the model chose.
+                    "plan": take.get("plan"), "max_seconds": take.get("max_seconds"), "model_seconds": facts.get("model_seconds")})
     if wanted is not None and len(out) != len(wanted):
         raise _MusicGenError("take_unknown", "That take is not in this project")
     out.sort(key=lambda item: item["created_at"] or 0)

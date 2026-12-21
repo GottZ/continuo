@@ -30,7 +30,7 @@ function artistRefusal(text) {
       `Pass ${Number(i) + 1}: ${{ s_noise_end: 'end noise', s_noise: 'noise amount', noise: 'noise', steps: 'steps', sampler: 'sampler' }[field]}`)
     .replace(/sigmas\[(\d+)\]/g, (_, i) => `Step ${Number(i) + 1}: noise level`)
   // Unrecognised structured fields must not leak through another error shape.
-  if (/\b(?:passes|sigmas)\b|\b[a-z]+_[a-z_]+\b|\b\w+\[\d+\]|[{}]/i.test(value)) return 'Check the generation settings and try again.'
+  if (/\b(?:passes|sigmas)\b|\b[a-z]+_[a-z_]+\b|\b\w+\[\d+\]|[{}]/i.test(value)) return 'The generation settings are invalid.'
   return value
 }
 

@@ -90,7 +90,7 @@ function RangeShade({ viewRef, range, model, version }) {
 }
 
 
-function DeliverPage({ project, doc, model: activeModel, marks, edit = null, ownerScope = '', visible = true, onClose }) {
+function DeliverPage({ project, doc, model: activeModel, notices = [], marks, edit = null, ownerScope = '', visible = true, onClose }) {
   const projectId = project ? project.project_id : ''
   const timelines = doc && doc.state && Array.isArray(doc.state.timelines) ? doc.state.timelines.filter(t => t && t.id) : []
   const [cutId, setCutId] = useState(() => (doc && doc.state && doc.state.active) || (timelines[0] && timelines[0].id) || '')
@@ -183,6 +183,7 @@ function DeliverPage({ project, doc, model: activeModel, marks, edit = null, own
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); void add(); return }
       if (typing(event.target) || event.ctrlKey || event.metaKey || event.altKey) return
       if (event.target && event.target.getAttribute && event.target.getAttribute('role') === 'separator') return // a focused panel edge sizes with its arrows
+      if (event.key === ' ' && event.target?.closest?.('.tlv-hermes button')) return
       if (transport.key(event)) { event.preventDefault(); event.stopPropagation() }
     }
     document.addEventListener('keydown', onKey, true)
@@ -233,11 +234,11 @@ function DeliverPage({ project, doc, model: activeModel, marks, edit = null, own
   // top of the scrolling column) while the cut, the settings and the queue scroll under them.
   const middle = compact
     ? jsxs('section', { className: 'tldp-mid', 'data-testid': 'tl-deliver-mid', 'aria-label': 'Cut', children: [
-        cuthead,
+        cuthead, ...notices,
         jsxs('div', { className: 'tldp-stick', 'data-testid': 'tl-deliver-stick', children: [viewer, transportRow, renderbar] }, 'stick'),
         tracks
       ] })
-    : jsxs('section', { className: 'tldp-mid', 'data-testid': 'tl-deliver-mid', 'aria-label': 'Cut', children: [cuthead, viewer, transportRow, renderbar, tracks] })
+    : jsxs('section', { className: 'tldp-mid', 'data-testid': 'tl-deliver-mid', 'aria-label': 'Cut', children: [cuthead, ...notices, viewer, transportRow, renderbar, tracks] })
   // Range: picture (cut decision 13): IN at the first frame, OUT on the last picture frame; the range becomes IN – OUT.
   const pictureRange = pic => { transport.setMarks({ in: 0, out: Math.max(0, pic - 1) }); setScope('marks') }
   const settingsCol = jsx(RenderSettings, { model, settings, set, reset, name, check, range, onPictureRange: pictureRange, onBrowse: () => void browse(), onAdd: () => void add(), adding: queue.busy, addNote: note, compact, onLocate: it => void locate(it), running, subtitles: subtitleCount, onShow: () => { setMark(running.job_id); setNote({ text: `These settings already render as Job ${running.number}` }) } })

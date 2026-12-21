@@ -30,6 +30,38 @@ def api():
     return load_repository_plugin_api()
 
 
+def test_target_health_redirects_a_music_target_without_probing(api):
+    handlers = load_tools().handlers_for(api)
+
+    def call(name, args):
+        return json.loads(asyncio.run(handlers[name](args)))
+
+    target_id = "sa3-small-music-v1"
+    with mock.patch.object(api._comfy_client_module, "ComfyUIClient", side_effect=AssertionError("no engine")) as client:
+        music = call("continuo_music_gen_targets", {"check": False})
+        result = call("continuo_target_health", {"provider_id": "comfyui-local", "target_id": target_id})
+    client.assert_not_called()
+    assert target_id in {target["id"] for target in music["data"]["targets"]}
+    assert result["http_status"] == 200 and result["ok"] is False
+    error = result["data"]["error"]
+    assert all(text in error for text in ("invalid_request", "target_id", target_id, "provider_id", "comfyui-local",
+                                          "continuo_music_gen_targets", "check=true")), error
+
+
+def test_target_health_names_the_registered_provider_without_echoing_input(api):
+    handler = load_tools().handlers_for(api)["continuo_target_health"]
+    private = r"C:\private\secret.txt"
+    with mock.patch.object(api._comfy_client_module, "ComfyUIClient", side_effect=AssertionError("no engine")) as client:
+        wrong_provider = json.loads(asyncio.run(handler({"provider_id": private, "target_id": "minimax-h3-t2v"})))
+        unknown_target = json.loads(asyncio.run(handler({"provider_id": "comfyui-local", "target_id": private})))
+    client.assert_not_called()
+    error = wrong_provider["data"]["error"]
+    assert "target_id=minimax-h3-t2v" in error and "provider_id=comfyui-local" in error, error
+    error = unknown_target["data"]["error"]
+    assert "target_id" in error and "provider_id=comfyui-local" in error and "continuo_targets_catalog" in error, error
+    assert all("secret.txt" not in result["data"]["error"] for result in (wrong_provider, unknown_target))
+
+
 def test_agent_lists_projects_through_existing_recent_store(api, tmp_path):
     tools = load_tools()
     store = api.studio_core.RecentProjectStore(hermes_home=tmp_path / "home")

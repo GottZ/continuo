@@ -257,7 +257,7 @@ function CreateStep({ chooser }) {
   const submit = event => {
     if (event && event.preventDefault) event.preventDefault()
     if (empty && event?.currentTarget) event.currentTarget.querySelector('input[aria-label="Project name"]')?.focus()
-    guarded(() => createProject())()
+    void createProject(chooser.create)
   }
   return jsxs('form', {
     className: 'fss-form', onSubmit: submit, 'data-testid': 'project-create',
@@ -265,21 +265,22 @@ function CreateStep({ chooser }) {
       jsx('h2', { className: 'fss-form-h', children: 'New project' }, 'h'),
       jsxs('p', { className: 'fss-dir', title: chooser.create.directory, children: [jsx(FwIcon, { name: 'folder' }, 'i'), jsx('span', { 'data-user-text': '1', children: chooser.create.directory }, 't')] }, 'dir'),
       jsxs('label', { className: 'fss-field', children: ['Project name', jsx(Input, { type: 'text', value: chooser.name, onChange: event => setProjectName(event.target.value), placeholder: 'Project name', 'aria-label': 'Project name', 'aria-invalid': chooser.error === 'No project name.' ? 'true' : undefined, 'aria-describedby': chooser.error === 'No project name.' ? 'project-name-error' : undefined }), chooser.error === 'No project name.' ? jsx('span', { id: 'project-name-error', className: 'fss-error', role: 'alert', children: chooser.error }) : null] }, 'name'),
-      chooser.error && chooser.error !== 'No project name.' ? jsx('p', { className: 'fss-error', role: 'alert', children: chooser.error }, 'error') : null,
+      chooser.error && chooser.error !== 'No project name.' ? jsxs('p', { className: 'fss-error', role: 'alert', children: [chooser.error, chooser.errorCode ? jsx('small', { children: ` (${chooser.errorCode})` }) : null] }, 'error') : null,
       jsx(Tip, { label: 'Copy models, controls and folders (not takes or queue)', children: jsxs('label', { className: 'fss-check', children: [
         jsx('input', { type: 'checkbox', checked: chooser.copy, onChange: event => setCopyCurrentSetup(event.target.checked), 'aria-label': 'Copy current setup' }, 'c'),
         jsx('span', { children: 'Copy current setup' }, 't')
       ] }) }, 'copy'),
       jsxs('div', { className: 'fss-form-act', children: [
-        jsx(Button, { type: 'button', variant: 'ghost', onClick: cancelCreateProject, children: 'Cancel' }, 'cancel'),
-        jsx(Tip, { label: empty ? 'Create · Enter a project name' : 'Create', children: jsx(Button, { type: 'submit', className: 'fw-btn fw-btn-primary', 'aria-disabled': empty ? 'true' : undefined, title: empty ? 'Create · Enter a project name' : 'Create', children: 'Create' }) }, 'create')
+        jsx(Button, { type: 'button', variant: 'ghost', disabled: Boolean(chooser.create.sent && !chooser.error), onClick: cancelCreateProject, children: 'Cancel' }, 'cancel'),
+        jsx(Tip, { label: empty ? 'Create · Enter a project name' : 'Create', children: jsx(Button, { type: 'submit', disabled: Boolean(chooser.create.checking || chooser.create.sent), className: 'fw-btn fw-btn-primary', 'aria-disabled': empty ? 'true' : undefined, title: empty ? 'Create · Enter a project name' : 'Create', children: 'Create' }) }, 'create')
       ] }, 'act')
     ]
   }, 'form')
 }
 
-// Below this width (split tile) the grid has two columns and the lockup shrinks.
-const START_NARROW_PX = 640
+// Use the panel border box: switching padding must not move the breakpoint.
+// Keep the narrow layout up to its original 640px of content plus both insets.
+const START_NARROW_PX = 640 + 2 * 16
 // How long a re-opening project shows only its quiet "Opening" line.
 const START_SLOW_RESTORE_MS = 1500
 
@@ -295,9 +296,10 @@ function ProjectStartScreen({ onDropFiles = null } = {}) {
   useEffect(() => {
     const node = rootRef.current
     if (!node || typeof ResizeObserver === 'undefined') return undefined
-    const observer = new ResizeObserver(entries => setNarrow((entries[0] ? entries[0].contentRect.width : node.clientWidth) < START_NARROW_PX))
-    observer.observe(node)
-    setNarrow(node.clientWidth < START_NARROW_PX)
+    const measure = () => setNarrow(node.getBoundingClientRect().width < START_NARROW_PX)
+    const observer = new ResizeObserver(measure)
+    observer.observe(node, { box: 'border-box' })
+    measure()
     return () => observer.disconnect()
   }, [])
   const decided = Boolean(decision)
@@ -436,6 +438,7 @@ function ProjectStartScreen({ onDropFiles = null } = {}) {
       jsxs('div', { className: 'fss-in', children: [
         ...body,
         !create && chooser.error ? jsxs('p', { className: 'fss-error', role: 'alert', children: [chooser.error, chooser.errorCode ? jsx('small', { children: ` (${chooser.errorCode})` }) : null] }, 'error') : null,
+        chooser.hint ? jsx('p', { className: 'fss-status', role: 'status', children: chooser.hint }, 'hint') : null,
         // The project the page showed is gone from its folder (project-session.js): its timing draft could not be saved there.
         !create && chooser.draftLost ? jsx('p', { className: 'fss-error', role: 'alert', 'data-testid': 'start-draft-lost', children: 'Unsaved timing changes were not kept' }, 'draft') : null,
         dropNote ? jsx('p', { className: 'fss-error', role: 'alert', 'data-testid': 'start-drop-note', children: dropNote }, 'drop') : null

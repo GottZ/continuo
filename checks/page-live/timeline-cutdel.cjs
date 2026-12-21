@@ -62,7 +62,7 @@ module.exports = PL => async () => {
     await PL.install('full', { before: [INJECT, FAKE] })
     PL.pushEvents = false
     await page.evaluate(([state, sources, extra]) => { window.__tl = Object.assign({ calls: [], revision: 1, state, sources, kept: {}, applied: [], jobs: [] }, extra) }, [SAMPLE_CUT.state, SOURCES, extra])
-    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 914 }) }, PROJECT)
+    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, subtitleBinding: () => 'a'.repeat(64), contextEpoch: 914 }) }, PROJECT)
     await page.waitForSelector(TL + '[data-testid="tl"][data-state="ready"]', { timeout: 8000 })
     await page.waitForTimeout(500)
   }
@@ -320,7 +320,7 @@ module.exports = PL => async () => {
     await PL.install('full', { before: [INJECT, FAKE] })
     PL.pushEvents = false
     await page.evaluate(([state, sources]) => { window.__tl = { calls: [], revision: 1, state, sources, kept: {}, applied: [], jobs: [] } }, [SAMPLE_CUT.state, SOURCES])
-    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 915 }) }, PROJECT)
+    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, subtitleBinding: () => 'a'.repeat(64), contextEpoch: 915 }) }, PROJECT)
     await page.waitForSelector('[data-slot="image"]', { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(2500)
     const onImg = await page.evaluate(() => ({ image: Boolean(document.querySelector('[data-slot="image"]:not([hidden])')), cut: document.querySelectorAll('[data-slot="timeline"] [data-testid="tl"]').length }))
     const i0 = await chip(), ic0 = await exportCalls()

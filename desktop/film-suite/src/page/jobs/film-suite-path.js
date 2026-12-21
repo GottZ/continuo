@@ -400,7 +400,7 @@ function FilmSuiteJobRow({ job, now, onCancel, moduleLabel = JOB_MODULE_LABEL, c
           }),
           jsx('div', { className: 'fsp-job-status', children: status }),
           job.publicationDelayed ? jsx('div', { className: 'fsp-job-status', children: 'Still saving into Media' }) : null,
-          job.fetchDelayed ? jsx('div', { className: 'fsp-job-status', children: 'Slow to arrive; tried again on the next look' }) : null,
+          job.fetchDelayed ? jsx('div', { className: 'fsp-job-status', children: 'Image delayed · Automatic fetch on next check' }) : null,
           (job.state === 'failed' || job.state === 'refused') && !job.resentBy && !job.interrupted ? jsx(FailureRemedy, { job, onRemedy }) : null,
           (job.state === 'failed' || job.state === 'refused') && job.error ? jsx(FailureDetails, { message: job.error, testid: 'film-suite-job-details' }) : null,
           !((job.state === 'failed' || job.state === 'refused') && job.error) && ((runName && job.resultName) || namedId)
