@@ -89553,11 +89553,9 @@ function useImageState(ctx) {
   const moduleState = typeof image?.message === "string" ? image : null;
   const listedUnreadable = ctx.options.jobsImageUnreadable;
   const savedJobs = listedUnreadable === void 0 ? image?.unreadable_jobs?.jobs : listedUnreadable?.jobs;
-  let savedJobsNotice = "";
+  let savedJobsNotice = null;
   if (image?.state !== "unavailable" && Array.isArray(savedJobs) && savedJobs.length) {
-    savedJobsNotice = "Some pictures cannot be shown";
-    if (savedJobs.every((job2) => job2?.reason_code === "workflow-pin-unknown")) savedJobsNotice += " · Unknown workflow";
-    else if (savedJobs.every((job2) => job2?.reason_code === "job-schema")) savedJobsNotice = "Some pictures need a newer Continuo";
+    savedJobsNotice = savedJobs.every((job2) => job2?.reason_code === "job-schema") ? { text: "Some saved pictures need a newer Continuo", why: "A newer version saved them. They are kept unchanged." } : { text: "Some saved pictures cannot be shown", why: "This version does not know how they were made. They are kept unchanged." };
   }
   const reloadContexts = useCallback(async () => {
     if (!ownerScope) {
@@ -95411,7 +95409,7 @@ function FilmSuiteImageModule({ visible, jobsImageUnreadable, onOpenLarge, onOpe
           }, "lora") : null,
           editOn || w.imageTarget.descriptor ? null : jsxs73(FwSection, { id: "sampling", testid: "fim-sampling", title: "Sampling", icon: "sliders", summary: `${sampling.steps} steps · CFG ${fimNumberText(sampling.cfg)}`, open: secOpen(samplingOpen), onToggle: secToggle(samplingOpen, setSamplingOpen), children: genRows.slice(0, 3) }, "sampling")
         ] }) }, "body"),
-        w.savedJobsNotice ? jsx87("div", { className: "fim-issue is-waiting fim-saved-jobs", role: "status", "data-testid": "fim-saved-jobs-notice", children: w.savedJobsNotice }, "saved-jobs") : null,
+        w.savedJobsNotice ? jsx87("div", { className: "fim-issue is-waiting fim-saved-jobs", role: "status", "data-testid": "fim-saved-jobs-notice", title: w.savedJobsNotice.why, children: w.savedJobsNotice.text }, "saved-jobs") : null,
         jsxs73(InspectorFooter, { skin: "image", className: "fw-insp-f fw-insp-f-row", children: [
           jsx87("div", { className: cn30("fw-cue", !moreBelow && "is-gone"), "aria-hidden": "true", "data-testid": "fim-more" }, "cue"),
           jsx87("div", { className: "fw-sheetbtns", role: "group", "aria-label": "Open a side sheet", children: inspTabs.map((tab2) => jsx87(FwButton, { variant: "ghost", icon: { controls: "sliders", layers: "layers", history: "history" }[tab2.id], "aria-label": tab2.label, title: tab2.label, "data-testid": `fw-sheet-btn-${tab2.id}`, "aria-pressed": sheetValue === tab2.id, onClick: () => sheetValue === tab2.id ? setSheet("") : pickSheet(tab2.id) }, tab2.id)) }, "sb"),

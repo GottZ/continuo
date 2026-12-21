@@ -684,7 +684,7 @@ function FilmSuiteImageModule({ visible, jobsImageUnreadable, onOpenLarge, onOpe
             : null,
           editOn || w.imageTarget.descriptor ? null : jsxs(FwSection, { id: 'sampling', testid: 'fim-sampling', title: 'Sampling', icon: 'sliders', summary: `${sampling.steps} steps · CFG ${fimNumberText(sampling.cfg)}`, open: secOpen(samplingOpen), onToggle: secToggle(samplingOpen, setSamplingOpen), children: genRows.slice(0, 3) }, 'sampling'),
         ] }) }, 'body'),
-        w.savedJobsNotice ? jsx('div', { className: 'fim-issue is-waiting fim-saved-jobs', role: 'status', 'data-testid': 'fim-saved-jobs-notice', children: w.savedJobsNotice }, 'saved-jobs') : null,
+        w.savedJobsNotice ? jsx('div', { className: 'fim-issue is-waiting fim-saved-jobs', role: 'status', 'data-testid': 'fim-saved-jobs-notice', title: w.savedJobsNotice.why, children: w.savedJobsNotice.text }, 'saved-jobs') : null,
         jsxs(InspectorFooter, { skin: 'image', className: 'fw-insp-f fw-insp-f-row', children: [
           jsx('div', { className: cn('fw-cue', !moreBelow && 'is-gone'), 'aria-hidden': 'true', 'data-testid': 'fim-more' }, 'cue'),
           jsx('div', { className: 'fw-sheetbtns', role: 'group', 'aria-label': 'Open a side sheet', children: inspTabs.map(tab =>

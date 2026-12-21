@@ -5,7 +5,7 @@ module.exports = PL => async () => {
   const second = 'prj_' + '2'.repeat(32)
   const notice = '[data-testid="fim-saved-jobs-notice"]'
   const generate = '[data-testid="fim-generate"]'
-  const text = 'Some pictures cannot be shown · Unknown workflow'
+  const text = 'Some saved pictures cannot be shown'
   PL.frame = null; PL.shootLive = false; PL.modelMode = 'ready'; PL.v2Mode = 'v2'; PL.liveMode = null; PL.pushEvents = false
   await page.setViewportSize({ width: 1600, height: 900 })
   await page.evaluate(() => { window.__storage = { 'filmSuite.page.module': 'image' } })
@@ -51,7 +51,7 @@ module.exports = PL => async () => {
     if (!el || !btn) return { count: items.length }
     const rect = el.getBoundingClientRect(), range = document.createRange()
     range.selectNodeContents(el)
-    return { count: items.length, exact: el.textContent === text, status: el.getAttribute('role') === 'status', lines: range.getClientRects().length,
+    return { count: items.length, exact: el.textContent === text && el.title.includes('kept unchanged'), status: el.getAttribute('role') === 'status', lines: range.getClientRects().length,
       fits: el.clientWidth === el.scrollWidth && rect.height > 0 && rect.x >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
       enabled: !btn.disabled && btn.getAttribute('aria-disabled') !== 'true' }
   }, [notice, generate, text])

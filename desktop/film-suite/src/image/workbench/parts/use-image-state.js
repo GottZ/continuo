@@ -294,12 +294,12 @@ export function useImageState(ctx) {
   const listedUnreadable = ctx.options.jobsImageUnreadable
   // Undefined means no usable jobs read; null is a successful read with nothing set aside.
   const savedJobs = listedUnreadable === undefined ? image?.unreadable_jobs?.jobs : listedUnreadable?.jobs
-  let savedJobsNotice = ''
+  let savedJobsNotice = null
   if (image?.state !== 'unavailable' && Array.isArray(savedJobs) && savedJobs.length) {
     // The backend can cap the list before filtering it to this project, so no exact total is known.
-    savedJobsNotice = 'Some pictures cannot be shown'
-    if (savedJobs.every(job => job?.reason_code === 'workflow-pin-unknown')) savedJobsNotice += ' · Unknown workflow'
-    else if (savedJobs.every(job => job?.reason_code === 'job-schema')) savedJobsNotice = 'Some pictures need a newer Continuo'
+    savedJobsNotice = savedJobs.every(job => job?.reason_code === 'job-schema')
+      ? { text: 'Some saved pictures need a newer Continuo', why: 'A newer version saved them. They are kept unchanged.' }
+      : { text: 'Some saved pictures cannot be shown', why: 'This version does not know how they were made. They are kept unchanged.' }
   }
 
   // Read the project's saved revisions so the pane can offer to continue from
