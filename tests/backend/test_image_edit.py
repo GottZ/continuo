@@ -24,6 +24,7 @@ import importlib
 import io
 import json
 import secrets
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,7 +67,9 @@ class Modules:
 
     @classmethod
     def load(cls):
-        if cls.api is None:
+        # Test files that isolate the generation package take it out of sys.modules. The tests here import it by name,
+        # so a kept API is only good while its package is still registered (whichever files ran before).
+        if cls.api is None or "film_suite_generation" not in sys.modules:
             cls.api = load_repository_plugin_api()
         return cls.api
 
