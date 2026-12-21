@@ -303,3 +303,16 @@ def test_install_baseline_ships_every_skill(tmp_path):
         assert entry and entry["repository_path"] == f"backend/film-suite/skills/{name}/SKILL.md", (name, entry)
         assert entry["live_path_relative_to_hermes_home"] == f"plugins/film-suite/skills/{name}/SKILL.md"
         assert len(entry["sha256"]) == 64
+
+
+def test_continuo_routes_delivery_and_engine_questions_through_tools():
+    text = " ".join(_text("continuo").split())
+    delivery = text.split("## Deliver ", 1)[-1].split("## ", 1)[0]
+    assert "`continuo_timeline_export_check`" in delivery and "preflight" in delivery
+    assert "`continuo_timeline_qc`" in delivery and "this project at this revision" in delivery
+    assert "offer an export" in delivery and "do not start one" in delivery
+    assert delivery.index("`continuo_timeline_export_queue`") < delivery.index("`continuo_timeline_export_reveal`")
+    assert "finished job" in delivery and "shell" in delivery
+    health = text.split("## Consent ", 1)[1].split("The artist picks", 1)[0]
+    assert health.index("`continuo_settings_read`") < health.index("`continuo_settings_test`") < health.index("`continuo_target_health`")
+    assert "never probe in the shell" in health
