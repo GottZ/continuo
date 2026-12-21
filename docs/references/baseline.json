@@ -949,7 +949,7 @@
         "path_boundary.py": "2ffdc869755b484f9a914dea487b002f9a4f57ee0323e2566db1de86cb22aea9",
         "posix_rename.py": "96e06c59a0f363d48ff0d758d1bb5f5f1c9ec3e7644408d2f3f12a44d592cc10",
         "private_operations.py": "dfb4383ad6c9e04748bf6dfa4de59150b80e7214c21a475d58e594bcc866b187",
-        "project_store.py": "a112a21ecc83705b476e26cd20e1111d92b58577ae1c3dce995cf45e8c111ca0",
+        "project_store.py": "4151b8d0d1349cf976aea026792d96fd60bde2b2ed9f42227dd7e238e66c70f0",
         "refusal_text.py": "0af986759c4f02b1a511414071fabc26bb77477017215c143360c1b125a26769",
         "win_io.py": "e2c4a98a0b486478b57ef004239b4fdbedd9ad042370d673bba5ff6dc1f02548"
       }
