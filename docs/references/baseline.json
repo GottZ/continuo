@@ -6,7 +6,7 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "943350492d7de46f5985a390b526bb5df9e39140dd8a600a6c947228c34847f5"
+      "sha256": "7ffa3be371292d6e762d6e59c6b18078be862fe53815032ceec13df9b4d32c7d"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
@@ -974,7 +974,7 @@
         "ops.py": "5a4839ce888b35c1f097edd7ff48569d4c16a6615ef098c702c0904b12214dd5",
         "ops_audio.py": "aad7c5da46ce2e54f15feaf8a91d06cca30fd8e32bcbe0b93bf9098db79761db",
         "ops_continue.py": "0953dad51b60231d00d9e68db6400dc545a7ade359d3f61f532befb3ecb567bc",
-        "ops_core.py": "8317cce09c8e3c6ecc2964330d3524ead544529ce0590c32ee422a8d29b73d13",
+        "ops_core.py": "2ae8e3919ec7ccc57666e925ad58cc24c461fc741b70f28a1ae81955423783df",
         "ops_cut.py": "8c879a4641db11d356ab315ea7c88e748e0db58911decf6fc99f6ca9d7e073bb",
         "ops_frame.py": "25c77a9ab6a54d06e1339b07a08b4058b44ec2b175290a5386def4493ae3c1b7",
         "ops_place.py": "bcfb33644459afccba7f6ede1557603620de82cb746b2164580ef289b838c79a",

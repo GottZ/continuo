@@ -113344,8 +113344,13 @@ function opPlaceMusic(state, args) {
   const lane = timeline.tracks.find((t2) => t2.kind === "music");
   const legacy = Boolean(lane && lane.music != null);
   const same3 = "file:" + args.track_sha256;
-  const matches2 = songItems(timeline).filter(([, i2]) => i2.source.ref === same3);
+  let matches2 = songItems(timeline).filter(([, i2]) => i2.source.ref === same3);
   if (matches2.length + Number(legacy) > 1) fail("song_ambiguous", "Song used more than once in Cut");
+  if (!matches2.length && !legacy) {
+    const laneTrack = audioTracks(timeline).find((t2) => t2.role === "music");
+    const inWay = songItems(timeline).filter(([t2, i2]) => t2 === laneTrack && has3(i2, "map_id") && i2.record_start_frame < start + duration && start < i2.record_start_frame + i2.duration_frames);
+    if (inWay.length === 1) matches2 = inWay;
+  }
   if (legacy) unlocked(lane).music = null;
   let track = matches2.length ? matches2[0][0] : audioTracks(timeline).find((t2) => t2.role === "music");
   track = unlocked(track || addMusicTrack(timeline));

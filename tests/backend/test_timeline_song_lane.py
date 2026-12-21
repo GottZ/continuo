@@ -159,3 +159,36 @@ def test_use_in_cut_refuses_to_replace_multiple_uses_of_the_same_song():
         ops.apply_op(state, PLACE)
     assert caught.value.code == "song_ambiguous"
     assert state == before
+
+
+def _other(state, start, frames, track="c", **over):
+    return ops.apply_op(state, {"op": "place_music", "track_sha256": track * 64, "map_id": "d" * 64, "duration_frames": frames,
+                                "record_start_frame": start, **over})
+
+
+def _songs(state):
+    return [(i["source"]["ref"][5:6], i["record_start_frame"], i["duration_frames"])
+            for t in _tracks(state) if t["kind"] == "audio" for i in t["items"]]
+
+
+def test_use_in_cut_with_another_song_replaces_the_only_song_in_the_way():
+    state, first = ops.apply_op(_base(), PLACE)
+    state, result = _other(state, 0, 240)
+    assert result["removed"] == first["created"] and _songs(state) == [("c", 0, 240)]
+
+
+def test_use_in_cut_with_another_song_leaves_a_song_elsewhere_alone():
+    state, _ = ops.apply_op(_base(), {**PLACE, "record_start_frame": 0, "duration_frames": 100})
+    kept = copy.deepcopy([i for t in _tracks(state) if t["kind"] == "audio" for i in t["items"]][0])
+    state, result = _other(state, 100, 50)
+    assert result["removed"] == [] and _songs(state) == [("b", 0, 100), ("c", 100, 50)]
+    assert [i for t in _tracks(state) if t["kind"] == "audio" for i in t["items"]][0] == kept
+
+
+def test_use_in_cut_with_another_song_over_two_songs_changes_nothing():
+    state, _ = ops.apply_op(_base(), {**PLACE, "record_start_frame": 0, "duration_frames": 100})
+    state, _ = _other(state, 100, 50)
+    before = copy.deepcopy(state)
+    with pytest.raises(schema.TimelineError) as caught:
+        _other(state, 0, 200, track="e")
+    assert caught.value.code == "overlap" and state == before

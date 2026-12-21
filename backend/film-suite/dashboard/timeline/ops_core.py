@@ -878,6 +878,12 @@ def op_place_music(state, args, ctx):
     matches = [(track, item) for track, item in _song_items(timeline) if item["source"]["ref"] == same]
     if len(matches) + int(legacy) > 1:
         fail("song_ambiguous", "Song used more than once in Cut")
+    if not matches and not legacy:
+        # Another song in the way is replaced while it is the only song there; songs elsewhere and several songs stay.
+        lane_track = next((t for t in _audio_tracks(timeline) if t["role"] == "music"), None)
+        in_way = [(track, item) for track, item in _song_items(timeline) if track is lane_track and "map_id" in item
+                  and item["record_start_frame"] < start + duration and start < item["record_start_frame"] + item["duration_frames"]]
+        matches = in_way if len(in_way) == 1 else []
     if legacy:
         _unlocked(lane)["music"] = None
     track = matches[0][0] if matches else next((t for t in _audio_tracks(timeline) if t["role"] == "music"), None)

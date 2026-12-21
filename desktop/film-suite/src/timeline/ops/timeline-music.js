@@ -92,8 +92,14 @@ export function opPlaceMusic(state, args) {
   const lane = timeline.tracks.find(t => t.kind === 'music')
   const legacy = Boolean(lane && lane.music != null)
   const same = 'file:' + args.track_sha256
-  const matches = songItems(timeline).filter(([, i]) => i.source.ref === same)
+  let matches = songItems(timeline).filter(([, i]) => i.source.ref === same)
   if (matches.length + Number(legacy) > 1) fail('song_ambiguous', 'Song used more than once in Cut')
+  if (!matches.length && !legacy) {
+    // Another song in the way is replaced while it is the only song there; songs elsewhere and several songs stay.
+    const laneTrack = audioTracks(timeline).find(t => t.role === 'music')
+    const inWay = songItems(timeline).filter(([t, i]) => t === laneTrack && has(i, 'map_id') && i.record_start_frame < start + duration && start < i.record_start_frame + i.duration_frames)
+    if (inWay.length === 1) matches = inWay
+  }
   if (legacy) unlocked(lane).music = null
   let track = matches.length ? matches[0][0] : audioTracks(timeline).find(t => t.role === 'music')
   track = unlocked(track || addMusicTrack(timeline))
