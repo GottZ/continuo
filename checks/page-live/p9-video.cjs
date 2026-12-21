@@ -351,7 +351,8 @@ module.exports = PL => async () => {
       if (g.missing || g.atEnd || g.atStart || g.seps + (g.rows - 1) < 2 || g.seps < 1) bad.push({ w, ...g })
       if (w === 840 || w === 1600) await shot(`p9-video-5-generate-line-${w}`)
     }
-    PL.step(!bad.length && wrapped > 0, `${at} 5a: the line under Generate never ends or starts a line with "·" at 496-1920 (40 px) and 840 (it wraps at ${wrapped} widths) ${JSON.stringify({ bad: bad.slice(0, 3), n: bad.length, seen })}`)
+    PL.step(!bad.length && wrapped > 0, `${at} 5a: the line under Generate never ends or starts a line with "·" at 496-1920 (40 px) and 840 (it wraps at ${wrapped} widths) ${JSON.stringify({ bad: bad.slice(0, 3), n: bad.length, seen })}`,
+      { id: 'generate-line-wrap', reason: 'separator geometry or wrap count disagrees', observed: { wrapped, bad, seen } })
     await page.evaluate(() => { window.__fake.shootHold = false })
     await page.setViewportSize({ width: 1600, height: 1000 })
   })

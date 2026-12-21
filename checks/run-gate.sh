@@ -5,6 +5,7 @@
 # replaces the old second run against a rebuilt bundle (run-bundle-parity.sh).
 # Run it on a frozen commit (git worktree) so work can continue in the main tree.
 #   bash checks/run-gate.sh [--jobs N] [--no-cache]
+#   bash checks/run-gate.sh --list | --fresh-job JOB   (diagnostics only)
 # Gate cache (checks/lib/gate-cache.cjs): a check whose key (plugin.js, every file under checks/, the backend
 # and test files the checks read as listed in checks/lib/gate-inputs.json, Node, Chrome, the check name) has a
 # recorded PASS in $TMPDIR/gate-cache is not run again and prints CACHED with the run that proved it; it counts
@@ -16,8 +17,11 @@ set -u
 set -o pipefail
 jobs=8
 use_cache=1
+mode=gate
 while [ $# -gt 0 ]; do
   case "$1" in
+    --list) [ "$#" -eq 1 ] || exit 2; mode=list; shift ;;
+    --fresh-job) [ "$#" -eq 2 ] || exit 2; mode=fresh; selected=$2; shift 2 ;;
     --jobs) jobs=$2; shift 2 ;;
     --no-cache) use_cache=0; shift ;;
     *) printf 'usage: bash checks/run-gate.sh [--jobs N] [--no-cache]\n' >&2; exit 2 ;;
@@ -25,6 +29,21 @@ while [ $# -gt 0 ]; do
 done
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 2
 cd "$repo" || exit 2
+gate_inventory() {
+  local sections check
+  # Seed already runs inside the R2A shard; literal want() calls also name loop-driven sections.
+  sections=$(grep -o "want('[A-Za-z0-9]*')" checks/film-suite-page-live.cjs | sed "s/want('\(.*\)')/\1/" | LC_ALL=C sort -u | grep -vx Seed)
+  [ -n "$sections" ] || { printf 'FAIL: no page-live sections found\n' >&2; return 1; }
+  printf 'page-live:core\n'
+  for check in $sections; do printf 'page-live:%s\n' "$check"; done
+  for check in checks/*.cjs; do
+    case "$check" in *film-suite-page-live*) ;; *) printf '%s\n' "$check" ;; esac
+  done
+}
+if [ "$mode" = list ]; then gate_inventory; exit $?; fi
+if [ "$mode" = fresh ]; then
+  gate_inventory | grep -Fx -- "$selected" >/dev/null || { printf 'Unknown UI job: %s\n' "$selected" >&2; exit 2; }
+fi
 node_exe=${NODE_EXE:-node}
 command -v "$node_exe" >/dev/null 2>&1 || { printf 'Node not found; set NODE_EXE.\n' >&2; exit 2; }
 # Node packages: the one lookup of build, checks and installer (tools/node-packages.cjs: HERMES_NODE_MODULES, else the
@@ -45,15 +64,13 @@ if [ -z "${FCPXML_DTD:-}" ] && [ -n "${LOCALAPPDATA:-}" ]; then
 fi
 logs=$("$node_exe" -e 'process.stdout.write(require("path").resolve(process.argv[1], "gate-logs-" + Date.now()))' "$scratch") || exit 2
 mkdir -p "$logs" || exit 2
-export GATE_LOGS="$logs" GATE_NODE="$node_exe"
+export GATE_LOGS="$logs" GATE_NODE="$node_exe" CONTINUO_GATE_EVENTS=1
 # Checks cannot drift with the machine: checks/lib/fixed-zone.cjs, preloaded, sets TZ inside Node for the check
 # and every child it starts (git-bash drops an exported TZ before it starts a native program); pages get locale
 # + timezoneId from the harness. checks/lib/net-guard.cjs: no Node socket beyond 127.0.0.1/localhost.
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 lib=$repo/checks/lib; command -v cygpath >/dev/null 2>&1 && lib=$(cygpath -m "$lib")
 export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=\"$lib/fixed-zone.cjs\" --require=\"$lib/net-guard.cjs\""
-start=$(date +%s)
-"$node_exe" tools/build.cjs --check >"$logs/build-check.log" 2>&1 || { printf 'FAIL build --check: plugin.js is not what src/ builds (%s)\n' "$logs/build-check.log"; exit 1; }
 run_one() {
   local job=$1 name t0 rc
   t0=$(date +%s)
@@ -67,14 +84,21 @@ run_one() {
   printf '%s %s %s\n' "$rc" "$(( $(date +%s) - t0 ))" "$name" >>"$GATE_LOGS/results.txt"
 }
 export -f run_one
+if [ "$mode" = fresh ]; then
+  # Same launcher and guards as the gate, no build check, cache lookup or cache write.
+  run_one "$selected" || exit 2
+  read -r rc _ name <"$logs/results.txt" || exit 2
+  printf 'DIAGNOSTIC %s exit=%s\nLogs: %s\n' "$name" "$rc" "$logs"
+  exit "$rc"
+fi
+start=$(date +%s)
+"$node_exe" tools/build.cjs --check >"$logs/build-check.log" 2>&1 || { printf 'FAIL build --check: plugin.js is not what src/ builds (%s)\n' "$logs/build-check.log"; exit 1; }
 # page-live runs as shards, one browser each: `core` (walk-through + whole-run gates) plus every
 # `want('<Section>')` in the file, read from the source so a new section can never be skipped.
 # Listed shards first, then the other checks; the cache plan reorders what runs longest first.
 # lane inv-look: checks/design-states.cjs (accent/pill/glow/gradient on states, one primary per surface) runs through the ls checks/*.cjs line below like every top-level check; RED on install94 by design until Etappe 9.
-sections=$(grep -o "want('[A-Za-z0-9]*')" checks/film-suite-page-live.cjs | sed "s/want('\(.*\)')/\1/" | sort -u | grep -vx Seed)  # Seed already runs inside the R2A shard
-[ -n "$sections" ] || { printf 'FAIL: no page-live sections found\n'; exit 1; }
 cache_dir="$scratch/gate-cache"
-{ echo page-live:core; for x in $sections; do echo "page-live:$x"; done; ls checks/*.cjs | grep -v film-suite-page-live; } \
+gate_inventory \
   | "$node_exe" checks/lib/gate-cache.cjs plan . "$cache_dir" "$use_cache" "$logs/plan.tsv" || { printf 'FAIL: gate cache plan\n'; exit 1; }
 : >"$logs/results.txt"
 while IFS=$'\t' read -r state job name key run; do

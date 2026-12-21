@@ -393,7 +393,8 @@ module.exports = PL => async ({ IM }) => {
   // The render (picture size) lifts only the band.
   const dIn = await dev(100, 200), dOut = await dev(500, 200)
   PL.step(Math.abs(kE.range[0] - (dE - 0.1)) < 0.003 && Math.abs(kE.range[1] - (dE + 0.1)) < 0.003 && dIn && dOut && dIn[0] - dOut[0] >= 20,
-    'MASKB depth eyedropper: a click at depth ' + dE.toFixed(3) + ' sets the band +/- 0.1; the render lifts the near band only ' + JSON.stringify({ range: kE.range, dIn, dOut }))
+    'MASKB depth eyedropper: a click at depth ' + dE.toFixed(3) + ' sets the band +/- 0.1; the render lifts the near band only ' + JSON.stringify({ range: kE.range, dIn, dOut }),
+    { id: 'depth-eyedropper', reason: 'depth range or pixel lift disagrees with the sample', observed: { depth: dE, range: kE.range, dIn, dOut } })
   // One job per picture: the depth is read once and reused (a second Depth Range asks nothing).
   const calls1 = await PL.page.evaluate(() => window.__fake.depthJob.calls)
   await PL.page.click(q('[data-testid="fw-mask-add"]'), T).catch(() => {}); await PL.page.waitForTimeout(80)

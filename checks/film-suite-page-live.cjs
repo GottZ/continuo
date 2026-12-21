@@ -24,6 +24,7 @@
  */
 const fs = require('fs')
 const path = require('path')
+const evidenceStart = performance.now()
 const ZONE = require('./lib/fixed-zone.cjs') // first: fixed TZ for Node-side date math; locale + timezoneId for the page
 const TYPE_SCALE = require('./lib/type-scale.cjs') // also sets globalThis.__typeFloor for Node-side asserts
 const os = require('os')
@@ -34,6 +35,11 @@ const shotsAt = process.argv.indexOf('--shots')
 const SHOTS = shotsAt > 0 ? process.argv[shotsAt + 1] : null
 const onlyAt = process.argv.indexOf('--only')
 const ONLY = onlyAt > 0 ? new Set(process.argv[onlyAt + 1].split(',').map(s => s.trim().toLowerCase()).filter(Boolean)) : null
+const evidenceJob = onlyAt > 0 ? process.argv[onlyAt + 1] : 'full'
+const report = process.env.CONTINUO_GATE_EVENTS === '1'
+  ? row => fs.writeSync(1, 'RECHECK ' + JSON.stringify({ ...row, elapsed_ms: performance.now() - evidenceStart }) + '\n')
+  : null
+report?.({ event: 'start', job: evidenceJob })
 const want = name => !ONLY || ONLY.has(name.toLowerCase())
 // The core walk-through plus the whole-run gates (empty state, vocabulary coverage, C21 identity).
 // `--only core` runs exactly that, so the release gate can shard the sections over browsers.
@@ -317,7 +323,28 @@ const THEME = `
 ;(async () => {
   let failed = false
   let steps = 0
-  const step = (ok, msg) => { steps += 1; console.log(`${ok ? 'ok' : 'FAIL'}: ${msg}`); if (!ok) failed = true }
+  let section = 'Setup'
+  const occurrences = new Map(), ordinals = new Map()
+  const step = (ok, msg, evidence) => {
+    steps += 1
+    console.log(`${ok ? 'ok' : 'FAIL'}: ${msg}`)
+    if (!ok) failed = true
+    if (!report) return
+    const ordinal = (ordinals.get(section) || 0) + 1
+    ordinals.set(section, ordinal)
+    // Legacy steps keep section-relative ordinals; dynamic observation text is never an ID.
+    const key = `${section}/${evidence?.id ?? `check-${ordinal}`}`
+    const occurrence = (occurrences.get(key) || 0) + 1
+    occurrences.set(key, occurrence)
+    report({ event: 'step', section, id: occurrence === 1 ? key : `${key}#${occurrence}`,
+      state: ok ? 'pass' : 'fail', reason: ok ? null : evidence?.reason ?? 'assertion failed',
+      observed: evidence?.observed ?? String(msg) })
+  }
+  const scoped = async (name, fn) => {
+    const previous = section
+    section = name
+    try { await fn() } finally { section = previous }
+  }
   // Harness context for the split section files (checks/page-live/*.cjs): live getters,
   // setters for the shared lets, so a section sees exactly what its old closure saw.
   const PL = {
@@ -1403,7 +1430,7 @@ print(json.dumps(out))
 
   // --only <names>: run just those sections (comma list, e.g. --only 4c,Wan). The
   // core walk-through and the whole-run gates are skipped; a full run stays the release gate.
-  const timed = async (name, fn) => { const t = Date.now(); await fn(); console.log(`section ${name}: ${((Date.now() - t) / 1000).toFixed(1)} s`) }
+  const timed = async (name, fn) => { const t = Date.now(); await scoped(name, fn); console.log(`section ${name}: ${((Date.now() - t) / 1000).toFixed(1)} s`) }
   if (CORE) await timed('core', require('./page-live/core.cjs')(PL))
 
   // 28. Project start screen (retargeted from the old modal dialog: the chooser
@@ -1454,8 +1481,8 @@ print(json.dumps(out))
   if (want('R1')) await timed('R1', sectionR1)
   // 23. R1.5 + R2: panes, model file, batch grid (+ live preview when present)
   if (want('R2A')) await timed('R2A', sectionR2A)
-  if (want('R2B') && typeof sectionR2B === 'function') await sectionR2B()
-  if (want('R2A') || want('Seed')) await sectionSeed()
+  if (want('R2B') && typeof sectionR2B === 'function') await scoped('R2B', sectionR2B)
+  if (want('R2A') || want('Seed')) await scoped('Seed', sectionSeed)
   if (want('R2D')) await timed('R2D', sectionR2D)
   // 23b. WP1 job truth: ghost rows leave after one jobs poll; Stop calls cancel
   if (want('JT')) await timed('JT', sectionJT)
@@ -1695,6 +1722,7 @@ print(json.dumps(out))
 
   // 8. Empty state
   if (CORE) {
+  section = 'Empty'
   await page.setViewportSize({ width: 1600, height: 1000 })
   await install('empty')
   // w2-shell: the Media column replaces the filmstrip; same honest empty state.
@@ -1723,16 +1751,27 @@ print(json.dumps(out))
   }
 
   // Vocabulary gate: one step per captured state (C7/C23), then the name-identity step (C21).
+  section = 'Vocabulary'
   for (const [name, hits] of [...vocabHits].sort((a, b) => a[0].localeCompare(b[0]))) {
-    step(hits.length === 0, `vocabulary (${name}): no deny-listed word in visible text, title, aria-label or placeholder${hits.length ? ' ' + JSON.stringify(hits.slice(0, 6)) : ''}`)
+    step(hits.length === 0, `vocabulary (${name}): no deny-listed word in visible text, title, aria-label or placeholder${hits.length ? ' ' + JSON.stringify(hits.slice(0, 6)) : ''}`,
+      { id: `state:${name}`, reason: 'deny-listed words', observed: { count: hits.length, sample: hits.slice(0, 6) } })
   }
-  if (CORE) step(vocabHits.size >= 40, `the vocabulary gate scanned every captured state (${vocabHits.size})`)
+  if (CORE) step(vocabHits.size >= 40, `the vocabulary gate scanned every captured state (${vocabHits.size})`,
+    { id: 'coverage', reason: 'fewer than 40 captured states', observed: vocabHits.size })
   const idBad = [...takeIdentity].filter(([, v]) => v.bad.length)
   const idMulti = [...takeIdentity].reduce((n, [, v]) => n + v.multi, 0)
-  if (CORE) step(idBad.length === 0 && idMulti > 0, `C21 name identity: every job seen on more than one surface carries the same "Take N" and shows it (${idMulti} multi-surface sightings)${idBad.length ? ' ' + JSON.stringify(idBad.slice(0, 4)) : ''}`)
+  section = 'C21'
+  if (CORE) step(idBad.length === 0 && idMulti > 0, `C21 name identity: every job seen on more than one surface carries the same "Take N" and shows it (${idMulti} multi-surface sightings)${idBad.length ? ' ' + JSON.stringify(idBad.slice(0, 4)) : ''}`,
+    { id: 'take-name', reason: 'inconsistent or missing multi-surface names', observed: { idMulti, bad: idBad.slice(0, 4) } })
   if (reactWarnings.size) console.log('note: React dev warnings (not failed): ' + [...reactWarnings].join(' | '))
-  step(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''))
+  section = 'Errors'
+  step(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''),
+    { id: 'page-errors', reason: 'page errors', observed: errors.slice(0, 3) })
   await browser.close()
   console.log(`film-suite-page-live: ${steps} steps, ${failed ? 'FAILED' : 'all passed'}`)
+  report?.({ event: 'finish', job: evidenceJob, steps, exit: Number(failed) })
   process.exit(failed ? 1 : 0)
-})().catch(e => { console.error(e); process.exit(1) })
+})().catch(e => {
+  report?.({ event: 'abort', job: evidenceJob, reason: String(e) })
+  console.error(e); process.exit(1)
+})

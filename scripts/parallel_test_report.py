@@ -1,16 +1,18 @@
-"""pytest plugin for scripts/run-tests-parallel.py: one JSON line per collected id, test report and session end.
+"""Opt-in pytest evidence for either a plain serial run or the parallel runner.
 
-Loaded by the runner only (``-p scripts.parallel_test_report --parallel-report=FILE``); a plain pytest run never loads
-it. It records, it does not change a result: no hook here returns a value or touches an item.
+Enable with ``-p scripts.parallel_test_report --parallel-report=FILE``. It records, it does not change a result:
+no hook here returns a value or touches an item.
 
 Lines: ``{"event": "collected", "nodeids": [...]}`` after selection (``-m``, deselection), ``{"event": "collect-error",
-...}`` per failed collector, ``{"event": "report", ...}`` per setup/call/teardown report (subtest reports carry
+...}`` per failed collector, ``{"event": "deselected", "nodeids": [...]}`` per deselection notification,
+``{"event": "report", ...}`` per setup/call/teardown report (subtest reports carry
 ``"subtest"``), and ``{"event": "finish", "exitstatus": N}`` last. A worker that dies has no ``finish`` line.
 """
 from __future__ import annotations
 
 import json
 import os
+import time
 
 
 def pytest_addoption(parser):
@@ -20,9 +22,11 @@ def pytest_addoption(parser):
 
 class _Writer:
     def __init__(self, path: str) -> None:
+        self.started = time.monotonic_ns()
         self.handle = open(path, "a", encoding="utf-8")
 
     def write(self, record: dict) -> None:
+        record["elapsed_ns"] = time.monotonic_ns() - self.started
         self.handle.write(json.dumps(record, sort_keys=True) + "\n")
         self.handle.flush()
         os.fsync(self.handle.fileno())  # a worker killed later keeps every line written so far
@@ -63,6 +67,12 @@ def pytest_collection_finish(session):
     writer = _writer(session.config)
     if writer:
         writer.write({"event": "collected", "nodeids": [item.nodeid for item in session.items]})
+
+
+def pytest_deselected(items):
+    writer = _writer(_CONFIG[0]) if _CONFIG else None
+    if writer:
+        writer.write({"event": "deselected", "nodeids": [item.nodeid for item in items]})
 
 
 def pytest_runtest_logreport(report):
