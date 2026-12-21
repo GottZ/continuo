@@ -288,7 +288,18 @@ export function useImageState(ctx) {
   const [contexts, setContexts] = useState([])
   const [loadingContexts, setLoadingContexts] = useState(false)
   // Lane w24-models item 3: the project opened although Image could not come up; Image names its own state.
-  const moduleState = context && context.modules && context.modules.image && typeof context.modules.image.message === 'string' ? context.modules.image : null
+  const image = context?.modules?.image
+  const moduleState = typeof image?.message === 'string' ? image : null
+  const listedUnreadable = ctx.options.jobsImageUnreadable
+  // Undefined means no usable jobs read; null is a successful read with nothing set aside.
+  const savedJobs = listedUnreadable === undefined ? image?.unreadable_jobs?.jobs : listedUnreadable?.jobs
+  let savedJobsNotice = ''
+  if (image?.state !== 'unavailable' && Array.isArray(savedJobs) && savedJobs.length) {
+    // The backend can cap the list before filtering it to this project, so no exact total is known.
+    savedJobsNotice = 'Saved picture jobs set aside'
+    if (savedJobs.every(job => job?.reason_code === 'workflow-pin-unknown')) savedJobsNotice += ' · Unknown setup'
+    else if (savedJobs.every(job => job?.reason_code === 'job-schema')) savedJobsNotice += ' · Newer Continuo version'
+  }
 
   // Read the project's saved revisions so the pane can offer to continue from
   // one. This is a read: it starts no work and costs nothing.
@@ -609,7 +620,7 @@ export function useImageState(ctx) {
   setRunSize, sizeNow, renderSpec, runJobs,
   runJobsRef, setRunJobs, runFollowRef, runPollRef,
   stopRun, imageBasis, setImageBasis, job,
-  setJob, issue, setIssue, busy,
+  setJob, issue, setIssue, busy, savedJobsNotice,
   setBusy, varyRunning, setVaryRunning, operationRef,
   pollRef, picture, setPicture, pictureJobRef,
   pictureRetryRef, modelCatalog, modelCatalogState, recheckModels,
