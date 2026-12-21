@@ -814,7 +814,7 @@
         "music/bridge_1.py": "7af9313c931eddd7f56c5ffe7647881371665cf764808268c37a4f5b830a8fbf",
         "music/cache_1.py": "fdb205196539a2018ea96d3e0b5777e61a723432e0dd9e646585a4a4a44e05be",
         "music/evidence_1.py": "ff2eed11d005570607648f2a64f11cba63939be21db8d91771dc67c308ac8030",
-        "music/generate_1.py": "161db57c45c2dd054176f6c82fe398d96c817062d06ad9c22d60c03bcd0e7991",
+        "music/generate_1.py": "8c085292ed66931c101fc45e3a091def3522a18d149abd8944ed5bcaae756f05",
         "music/interpretation_1.py": "4e7f8a333c9016aa4c35d4893035e08f53202e5c8c09b591e091b8af916c410a",
         "music/models_1.py": "c79a7e1d83a7b8bd783101f13ea30d13c673029e7e8472f50331687cb2f36a34",
         "music/range_1.py": "e20263b7e1dbe1aaa16c2871ef645997c405d5dc98d4d90a5a098d6426f8f5a7",
@@ -877,7 +877,7 @@
         "styles/browser.py": "c39c93af1926731e5e96fd85a11980ac978fee5a4a2487455ec54cec6bb95ec9",
         "voice/README.md": "20737d0300cbdf501dec343d6f4e0d913f64f13993363901645141fd8d7d2c4f",
         "voice/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "voice/stop_1.py": "df6fc5db09f8a0c89111ec0904a9e271f6cbda4219f03bf98add71f5e0d005e4",
+        "voice/stop_1.py": "36295f160a4c035dc7a9e5c8b8e538018d8f718faac1edb02214070559a11c1a",
         "voice/voice_1.py": "53cb36242aa676ff07ccdcc0c449f31a44d53a40a416ef4e2f5f2e8208d170ef"
       }
     },
