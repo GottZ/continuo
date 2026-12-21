@@ -17,6 +17,15 @@ root confinement, ownership, revision checks, idempotency, provider allowlists,
 health gates and finite service errors therefore remain the UI's own guards.
 The adapter never substitutes a provider implementation or a generation ledger.
 
+Registration imports no backend. Hermes gives a plugin's import and `register()` one deadline (10 seconds by default)
+and drops every tool of a plugin that passes it, and the backend takes seconds to import. So the body schemas are
+generated ahead into `dashboard/routes/agent_tool_schemas.v1.json`: after a change to a route tool or to the request
+model of its route run `python scripts/build-tool-schemas.py` and commit the file (`--check` only compares;
+`tests/backend/test_register_without_backend.py` fails while it is behind). The backend loads on the first call that
+needs it (every route tool), unless the dashboard has mounted it already, or on a thread of its own when a restart left
+a local video take to resume (`generation/open_takes.py`). A backend that cannot load no longer keeps the plugin from
+loading: each call then answers `agent_backend_unavailable`, and Hermes' log names the error and its place.
+
 New video requests require `studio.generation-request/1`, a catalog provider
 and target, and a stable `client_request_id`; the agent cannot fall through to
 the legacy mode-only submission shortcut. Image submit requires an explicit

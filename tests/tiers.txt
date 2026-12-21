@@ -408,6 +408,10 @@ tests/backend/test_r4_work_folders.py | hermes | needs the Hermes Agent checkout
 tests/backend/test_r4_work_folders.py::test_a_role_set_through_a_junction_is_stored_as_the_real_folder | local | Windows-only and needs the Hermes Agent: the hermes CI job runs on Linux, where this test skips
 tests/backend/test_recheck.py | core | runs with git and Python; does not launch a browser or load the product
 tests/backend/test_recipe_compatibility.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_register_without_backend.py::LeftTakes | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_register_without_backend.py::test_the_first_tool_call_loads_the_backend_once_for_every_tool | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_register_without_backend.py::test_the_shipped_schemas_are_the_backends_own | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_register_without_backend.py::test_two_copies_of_the_plugin_load_the_backend_once | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_release_preflight.py | core | runs on the core machine (git and the script under test only)
 tests/backend/test_release_preflight.py::test_the_import_scanner_check_fails_on_a_label_ending_in_from | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_route_loader.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages

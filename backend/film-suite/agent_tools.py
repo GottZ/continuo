@@ -6,6 +6,8 @@ finite errors and service guards are identical to Desktop REST requests.
 """
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import importlib.util
 import json
 import logging
@@ -244,8 +246,12 @@ ROUTE_TOOLS = (
     # Lane w21-pkg item 4 (BCK-212): Start's Sample film tile, the same route.
     ("continuo_project_sample", "POST", "/projects/sample/open", "Open a new copy of Continuo's Sample film (three scenes, six pictures on V1, a music pad; no model needed): copies it into <Documents>/Continuo/Sample film (or the next free name; parent overrides the folder), creates the project there and opens nothing in the page (follow with continuo_project_open_recent). Answers project {project_id, name, revision} and sample {scenes, clips, music}. Refusals: sample_unavailable, sample_folder_unavailable, sample_media_unavailable."),
 )
-_LOAD_LOCK = threading.RLock()
+# One lock per process, not per copy of this module: Hermes loads the plugin once per profile, and again on a reload.
+_LOAD_LOCK = sys.modules.setdefault("_film_suite_facade_loading", type(sys)("_film_suite_facade_loading")).__dict__.setdefault(
+    "agent_lock", threading.RLock())
+_LOAD_WAIT_SECONDS = 120.0  # above one load and its wait for the dashboard's; a load that hangs does not hold every tool
 _API_PATH = Path(__file__).with_name("dashboard") / "plugin_api.py"
+_SCHEMAS_PATH = _API_PATH.with_name("routes") / "agent_tool_schemas.v1.json"  # generated from the request models (AGENTS.md)
 
 
 def _serves_route_tools(module: Any) -> bool:
@@ -259,16 +265,26 @@ def _serves_route_tools(module: Any) -> bool:
     return all((path, method) in served for _name, method, path, _description in ROUTE_TOOLS)
 
 
+def _loaded_facade() -> Any:
+    """This checkout's facade when this process holds one that serves every route tool (the mounted one first), else None."""
+    here = _API_PATH.resolve()
+    for module in (sys.modules.get("hermes_dashboard_plugin_film-suite"), *tuple(sys.modules.values())):
+        file = getattr(module, "__file__", None)
+        # The name decides first: resolving the path of every module Hermes has loaded takes a noticeable time on Windows.
+        if file and Path(file).name == _API_PATH.name and Path(file).resolve() == here and _serves_route_tools(module):
+            return module
+    return None
+
+
 def backend_api() -> Any:
     """Reuse this checkout's mounted facade; load once for CLI-only sessions."""
-    with _LOAD_LOCK:
-        mounted = sys.modules.get("hermes_dashboard_plugin_film-suite")
-        if mounted is not None and getattr(mounted, "__file__", None) and Path(mounted.__file__).resolve() == _API_PATH.resolve() and _serves_route_tools(mounted):
-            return mounted
-        for module in tuple(sys.modules.values()):
-            file = getattr(module, "__file__", None)
-            if file and Path(file).resolve() == _API_PATH.resolve() and _serves_route_tools(module):
-                return module
+    if not _LOAD_LOCK.acquire(timeout=_LOAD_WAIT_SECONDS):
+        _logger.error("backend load has not ended for %d seconds", _LOAD_WAIT_SECONDS)
+        raise RuntimeError("The Continuo backend is still loading")
+    try:
+        loaded = _loaded_facade()
+        if loaded is not None:
+            return loaded
         name = "film_suite_agent_backend_api"
         spec = importlib.util.spec_from_file_location(name, _API_PATH)
         if spec is None or spec.loader is None:
@@ -277,10 +293,14 @@ def backend_api() -> Any:
         sys.modules[name] = module
         try:
             spec.loader.exec_module(module)
-        except BaseException:
+        except BaseException as exc:
             sys.modules.pop(name, None)
+            if isinstance(exc, Exception):
+                _trace_failure("backend load", exc)  # also when no tool asked for it (resume_open_takes)
             raise
         return module
+    finally:
+        _LOAD_LOCK.release()
 
 
 def _json(value: Any) -> str:
@@ -408,7 +428,8 @@ def handlers_for(api: Any = None) -> dict[str, Any]:
                         return _json({"ok": False, "error": {"code": "invalid_agent_request", "message": "Use a catalog target and a stable request ID"}})
                     if name == "continuo_image_submit" and type(args.get("render_spec")) is not dict:
                         return _json({"ok": False, "error": {"code": "invalid_agent_request", "message": "render_spec is required: continuo_models_catalog answers one per Krea 2 row (family krea2, variants turbo and raw, submit.render_spec); send it with its seed, width and height"}})
-                    target_api = api if api is not None else backend_api()
+                    # On a thread: the first call may load the backend, and other tools can share this loop.
+                    target_api = api if api is not None else await asyncio.to_thread(backend_api)
                     app, request_path, headers = _dispatch_target(target_api, method, path, use_host=api is None)
 
                     async def trace_app(scope, receive, send):
@@ -455,14 +476,53 @@ def handlers_for(api: Any = None) -> dict[str, Any]:
     return handlers
 
 
+def shipped_schemas() -> dict[str, dict[str, Any]]:
+    """schemas_for() without a backend. Hermes loads a plugin under one deadline (10 seconds unless its config says
+    otherwise) and drops every tool of a plugin that passes it; importing the backend only for the schemas could take
+    that long. The parameters come from a file generated from the same request models."""
+    parameters = json.loads(_SCHEMAS_PATH.read_text(encoding="utf-8"))
+    missing = [name for name, *_ in ROUTE_TOOLS if name not in parameters]
+    if missing:
+        raise RuntimeError(f"{_SCHEMAS_PATH.name} is behind the route tools: no schema for {', '.join(missing)}")
+    return {name: {"name": name, "description": description, "parameters": parameters[name]}
+            for name, _method, _path, description in ROUTE_TOOLS}
+
+
 def register_route_tools(ctx: Any, *, api: Any = None) -> None:
-    schema_api = api if api is not None else backend_api()
     handlers = handlers_for(api)
-    for name, schema in schemas_for(schema_api).items():
+    # A backend this process already holds answers for its own request models: after an update on disk it is the earlier one.
+    loaded = api if api is not None else _loaded_facade()
+    for name, schema in (schemas_for(loaded) if loaded is not None else shipped_schemas()).items():
         ctx.register_tool(
             name=name, toolset="continuo", schema=schema, handler=handlers[name],
             is_async=True, check_fn=_API_PATH.is_file, emoji="▣",
         )
+
+
+def resume_open_takes(folder: Path | None) -> None:
+    """Hermes' own process runs no router lifespan, so registration resumes the local takes a restart left behind. A
+    facade this process already holds is asked. Without one, only a take left in the stores of ``folder`` (or a folder
+    that cannot be told) loads the backend, on its own thread: the load deadline is for register() alone."""
+    loaded = _loaded_facade()
+    if loaded is not None:
+        loaded._vq_on_startup()
+        return
+    if folder is not None:
+        spec = importlib.util.spec_from_file_location("film_suite_agent_open_takes", _API_PATH.with_name("generation") / "open_takes.py")
+        if spec is None or spec.loader is None:
+            raise RuntimeError("The Continuo take stores are unavailable")
+        open_takes = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(open_takes)
+        if not open_takes.left(folder):
+            return
+
+    def resume() -> None:
+        try:
+            backend_api()._vq_on_startup()
+        except Exception:  # noqa: BLE001 - backend_api logged where; a later submit, poll or Jobs list wakes the line
+            pass
+    # The context carries the profile Hermes registers this plugin for.
+    threading.Thread(target=contextvars.copy_context().run, args=(resume,), name="fs-open-takes", daemon=True).start()
 
 
 # Song map (lane w6-song): the GET read takes song + approved_roots as query parameters (appended; the

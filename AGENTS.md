@@ -47,7 +47,7 @@ Follow imports only into the leaf your task changes.
 - `checks/`: renderer behaviour gates, fake I/O harness in `checks/lib/`.
 - `tests/backend/`: route/provider/security/persistence/installer tests.
 - `tools/build.cjs`: esbuild; `tools/verify-source-graph.cjs`: diagnostics; `tools/split/`: a historical audit of the module split, not an ongoing generator.
-- `scripts/install-local.py`: crash/drift-safe installer; `scripts/verify-baseline.py`: hashes/package membership; `scripts/build-catalog.py`: the user package. Proof scripts send real generations: never run them without being asked.
+- `scripts/install-local.py`: crash/drift-safe installer; `scripts/verify-baseline.py`: hashes/package membership; `scripts/build-catalog.py`: the user package; `scripts/build-tool-schemas.py`: the agent tools' schemas, after a change to a route tool or its request model. Proof scripts send real generations: never run them without being asked.
 - `docs/plans/FILM-SUITE-ARCHITECTURE.md`: architecture principles.
 - `ci/`: pinned packages and the scripts `.github/workflows/` run; `tests/conftest.py`: test tiers.
 - **Adding a model:** read `docs/references/STAGE3-CATALOG-CAPABILITIES.md` first; catalog + adapter, no model-specific UI changes.

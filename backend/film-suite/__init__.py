@@ -112,17 +112,22 @@ class _FolderRefused(Exception):
 _ROUTE_TOOLS_MODULE: Any = None
 
 
-def _route_api() -> Any:
-    """The backend facade the route tools dispatch to (agent_tools.backend_api: the mounted one when Desktop runs)."""
+def _route_tools() -> Any:
+    """agent_tools.py, loaded once for all tools of this plugin."""
     global _ROUTE_TOOLS_MODULE
     if _ROUTE_TOOLS_MODULE is None:
-        spec = importlib.util.spec_from_file_location("film_suite_agent_route_tools_roots", Path(__file__).with_name("agent_tools.py"))
+        spec = importlib.util.spec_from_file_location("film_suite_agent_route_tools", Path(__file__).with_name("agent_tools.py"))
         if spec is None or spec.loader is None:
             raise RuntimeError("Continuo route tools are unavailable")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         _ROUTE_TOOLS_MODULE = module
-    return _ROUTE_TOOLS_MODULE.backend_api()
+    return _ROUTE_TOOLS_MODULE
+
+
+def _route_api() -> Any:
+    """The backend facade the route tools dispatch to (agent_tools.backend_api: the mounted one when Desktop runs)."""
+    return _route_tools().backend_api()
 
 
 def _approved_source(args: dict[str, Any]) -> Path:
@@ -1389,6 +1394,15 @@ def _register_image_tools(ctx: Any) -> None:
         )
 
 
+def _take_stores() -> Path | None:
+    """The folder of the generation ledger and the video line (job_store.JobStore), None when it cannot be told."""
+    try:
+        from hermes_constants import get_hermes_home
+        return state_root(Path(get_hermes_home()) / "plugin-data")
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
 def register(ctx: Any) -> None:
     for entry in _TOOLS:
         if len(entry) == 6:
@@ -1415,16 +1429,9 @@ def register(ctx: Any) -> None:
         )
     _register_image_tools(ctx)
     _register_suite_tools(ctx)
-    spec = importlib.util.spec_from_file_location(
-        "film_suite_agent_route_tools", Path(__file__).with_name("agent_tools.py")
-    )
-    if spec is None or spec.loader is None:
-        raise RuntimeError("Continuo route tools are unavailable")
-    route_tools = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(route_tools)
-    route_tools.register_route_tools(ctx)
+    _route_tools().register_route_tools(ctx)
     # ASGITransport does not run router lifespan; registration resumes an existing line.
-    route_tools.backend_api()._vq_on_startup()
+    _route_tools().resume_open_takes(_take_stores())
     _register_skills(ctx)
     _publish_settings_door(ctx)
 
