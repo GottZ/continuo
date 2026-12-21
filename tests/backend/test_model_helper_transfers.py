@@ -378,18 +378,21 @@ class ModelHelperTransferTests(HelperCase):
     @unittest.skipIf(os.name == "nt", "Windows moves with a rename, which never replaces, on every file system")
     def test_a_folder_with_no_way_to_place_a_file_without_replacing_is_found_before_any_byte_and_the_part_stays(self) -> None:
         # No hard links and no move that never replaces (fetch()'s check before the first request): the job ends with
-        # no_safe_move, nothing is asked of Hugging Face, the part from before is unchanged and nothing is replaced.
+        # no_safe_move, nothing is asked of Hugging Face, the part from before is unchanged (also one larger than the file
+        # on record, which a load that goes on removes) and nothing is replaced.
         self.serve()
         client = self.client()
         part = self.fetch.part_path(self.dest(LORA))
-        part.write_bytes(self.data[LORA][:65536])
-        before = snapshot(self.models)
-        with self.opened(), mock.patch.object(self.fetch.os, "link", side_effect=OSError(errno.EPERM, "Operation not permitted")), \
-                mock.patch.object(self.fetch, "_c_library_move", return_value=None):
-            status, out, _signed = client.start(self.item(LORA))
-            self.assertEqual(status, 202)
-            self.assertEqual(client.wait(out["job"])["code"], "no_safe_move")
-        self.assertEqual((self.hub.requests, snapshot(self.models)), ([], before))
+        for kept in (self.data[LORA][:65536], self.data[LORA] + b"x" * 10):
+            with self.subTest(part_from_before=len(kept)):
+                part.write_bytes(kept)
+                before = snapshot(self.models)
+                with self.opened(), mock.patch.object(self.fetch.os, "link", side_effect=OSError(errno.EPERM, "Operation not permitted")), \
+                        mock.patch.object(self.fetch, "_c_library_move", return_value=None):
+                    status, out, _signed = client.start(self.item(LORA))
+                    self.assertEqual(status, 202)
+                    self.assertEqual(client.wait(out["job"])["code"], "no_safe_move")
+                self.assertEqual((self.hub.requests, snapshot(self.models)), ([], before))
 
     def test_bytes_changed_at_the_same_length_are_never_put_in_place(self) -> None:
         self.serve()
