@@ -1147,6 +1147,21 @@ class ModelFileNameTests(unittest.TestCase):
                 self.assertEqual((self.api._dl_fetch.part_path(dest).name, self.api._dl_fetch.lock_path(dest).name),
                                  (case["part"], case["lock"]))
 
+    def test_the_model_helper_offers_by_name_exactly_the_plain_safetensors_files_of_the_source_list(self) -> None:
+        # tools/model-helper/continuo_model_helper.py keeps its own copy of the rule (it is one stdlib file): for every
+        # entry of workflows/model-sources.json its answer is _dl_plain's and a .safetensors suffix.
+        from tests.backend.model_helper_harness import load_helper
+        helper = load_helper()
+        for key, entry in REAL_SOURCES["models"].items():
+            with self.subTest(key):
+                try:
+                    self.api._dl_plain(entry)
+                    plain = True
+                except ValueError:
+                    plain = False
+                offered = plain and Path(entry["name"]).suffix.lower() == ".safetensors"
+                self.assertEqual(helper.name_refusal(entry["folder"], entry["name"]) is None, offered)
+
 
 def load_model_fetch():
     """generation/model_fetch.py on its own (stdlib only), as the route loads it: no plugin, no Hermes checkout."""
