@@ -11,16 +11,10 @@ _REVIEW_MODULE_NAME = "film_suite_review_decisions"
 
 
 def _review_module() -> Any:
-    module = sys.modules.get(_REVIEW_MODULE_NAME)
-    if module is not None:
-        return module
     spec = importlib.util.spec_from_file_location(_REVIEW_MODULE_NAME, Path(__file__).with_name("review") / "decisions.py")
     if spec is None or spec.loader is None:
         raise RuntimeError("The review module is unavailable.")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[_REVIEW_MODULE_NAME] = module
-    spec.loader.exec_module(module)
-    return module
+    return _lazy_module.load(spec)
 
 
 def _review_store() -> Any:

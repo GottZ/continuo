@@ -12,16 +12,10 @@ from __future__ import annotations
 # continuo_song_map_read (agent_tools.ROUTE_TOOLS) answer what the Music page reads.
 
 def _song_map_load() -> Any:
-    existing = sys.modules.get("film_suite_song_map")
-    if existing is not None:
-        return existing
     spec = importlib.util.spec_from_file_location("film_suite_song_map", Path(__file__).with_name("music_core") / "song_map.py")
     if spec is None or spec.loader is None:
         raise RuntimeError("The song map module is unavailable.")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["film_suite_song_map"] = module
-    spec.loader.exec_module(module)
-    return module
+    return _lazy_module.load(spec)
 
 
 _song_map_module = _song_map_load()

@@ -16,17 +16,10 @@ _SCENE_JOBS_KEEP = 32
 
 
 def _scene_engine() -> Any:
-    module = sys.modules.get(_SCENE_ENGINE_NAME)
-    if module is not None:
-        return module
-    # The unit runs in plugin_api's namespace: __file__ is dashboard/plugin_api.py.
     spec = importlib.util.spec_from_file_location(_SCENE_ENGINE_NAME, Path(__file__).with_name("scene_core") / "scene_engine.py")
     if spec is None or spec.loader is None:
         raise RuntimeError("The scene engine module is unavailable.")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[_SCENE_ENGINE_NAME] = module
-    spec.loader.exec_module(module)
-    return module
+    return _lazy_module.load(spec)
 
 
 class SceneAnalyseRequest(_ProjectRequest):
@@ -220,16 +213,10 @@ _CAMERA_CACHE_KEEP = 64
 
 
 def _camera_flow() -> Any:
-    module = sys.modules.get(_CAMERA_FLOW_NAME)
-    if module is not None:
-        return module
     spec = importlib.util.spec_from_file_location(_CAMERA_FLOW_NAME, Path(__file__).with_name("scene_core") / "camera_flow.py")
     if spec is None or spec.loader is None:
         raise RuntimeError("The camera measure is unavailable.")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[_CAMERA_FLOW_NAME] = module
-    spec.loader.exec_module(module)
-    return module
+    return _lazy_module.load(spec)
 
 
 class SceneCameraRequest(BaseModel):

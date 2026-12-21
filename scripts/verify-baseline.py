@@ -297,6 +297,13 @@ def refresh_baseline(
             "repository_path": manifest_relative,
             "live_path_relative_to_hermes_home": "plugins/film-suite/dashboard/manifest.json",
         }
+    lazy_module_relative = "backend/film-suite/dashboard/lazy_module.py"
+    if (repository_root / lazy_module_relative).exists():
+        sources = dict(sources)
+        sources["lazy_module"] = {
+            "repository_path": lazy_module_relative,
+            "live_path_relative_to_hermes_home": "plugins/film-suite/dashboard/lazy_module.py",
+        }
     # Tool wiring imports this module beside __init__.py. The installer copies
     # explicit baseline sources, not arbitrary files at the plugin root.
     agent_tools_relative = "backend/film-suite/agent_tools.py"

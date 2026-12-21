@@ -14,6 +14,7 @@ backend/film-suite/dashboard/generation/registry.py text eol=lf
 backend/film-suite/dashboard/generation/request_identity.py text eol=lf
 backend/film-suite/dashboard/generation/workflow_manifest.py text eol=lf
 backend/film-suite/dashboard/plugin_api.py text eol=lf
+backend/film-suite/dashboard/lazy_module.py text eol=lf
 backend/film-suite/__init__.py text eol=lf
 backend/film-suite/dashboard/music_analysis.py text eol=lf
 backend/film-suite/dashboard/known-recordings.v1.json text eol=lf

@@ -17,17 +17,10 @@ import threading  # noqa: E402 - the composition namespace has no threading impo
 
 def _music_gen_load(name: str) -> Any:
     module_name = f"film_suite_music_gen_{name}"
-    existing = sys.modules.get(module_name)
-    if existing is not None:
-        return existing
-    # Executed in plugin_api's namespace: __file__ is dashboard/plugin_api.py, the modules are dashboard/music_gen/*.py.
     spec = importlib.util.spec_from_file_location(module_name, Path(__file__).with_name("music_gen") / f"{name}.py")
     if spec is None or spec.loader is None:
         raise RuntimeError("The music module is unavailable.")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    return module
+    return _lazy_module.load(spec)
 
 
 _music_gen_targets = _music_gen_load("targets")

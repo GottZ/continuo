@@ -12,21 +12,10 @@ _VIDEO_STEPS_NAME = "film_suite_video_steps"
 
 
 def _video_steps_module() -> Any:
-    module = sys.modules.get(_VIDEO_STEPS_NAME)
-    if module is not None:
-        return module
-    # The unit runs in plugin_api's namespace: __file__ is dashboard/plugin_api.py.
     spec = importlib.util.spec_from_file_location(_VIDEO_STEPS_NAME, Path(__file__).with_name("generation") / "video_steps.py")
     if spec is None or spec.loader is None:
         raise RuntimeError("The video step module is unavailable.")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[_VIDEO_STEPS_NAME] = module
-    try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        sys.modules.pop(_VIDEO_STEPS_NAME, None)
-        raise
-    return module
+    return _lazy_module.load(spec)
 
 
 class VideoStepSupportRequest(BaseModel):

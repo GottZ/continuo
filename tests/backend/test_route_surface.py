@@ -269,13 +269,14 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # _vq_ended_keep, _vq_ended_live, _vq_ended_any and _vq_ended_pass in generation/video_line_engine_1.py; the cancel
     # routes of takes and image jobs write its tombstone, and the tombstone watcher looks at it.
     # Audio stop shares one take lifecycle and replaces the separate music/voice prompt watchers.
-    assert len(declarations) == 2474
+    # The shared lazy loader adds its three bootstrap statements; HTTP declarations do not change.
+    assert len(declarations) == 2477
     # The sha256 of the same declarations in canonical form: every AST node with its field names and values, so a
     # changed body, signature, default, constant, decorator or docstring changes it, a comment does not. The value pins
     # the route code itself, not only its size. After an intended change take the new value from this test's failure
     # and name the declarations whose bodies changed in the commit message; the history of earlier values is in git.
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        'b1d1fa8296f02ff1ff5aaeae3ea5bb2aafdf50f2f42af906f74c3b4f78b5ebee'
+        'd21704da2524595a742d53e4bf62fe6f7886f820819802185b5edb094fd48b68'
     )
 
 

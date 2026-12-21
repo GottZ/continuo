@@ -27,6 +27,13 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+# Also loaded by path without the dashboard package.
+_lazy_module_spec = importlib.util.spec_from_file_location(
+    "film_suite_lazy_module", Path(__file__).resolve().parents[2] / "lazy_module.py"
+)
+_lazy_module = importlib.util.module_from_spec(_lazy_module_spec)
+_lazy_module_spec.loader.exec_module(_lazy_module)
+
 try:
     from hermes_constants import get_hermes_home
 except ImportError:  # pragma: no cover - repository tests install Hermes' root
@@ -157,10 +164,7 @@ def _load_path_boundary() -> ModuleType:
     )
     if spec is None or spec.loader is None:
         raise ImportError("path boundary unavailable")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    return _lazy_module.load(spec, check_origin=True)
 
 
 path_boundary = _load_path_boundary()

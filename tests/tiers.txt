@@ -994,3 +994,4 @@ tests/backend/test_r4_filmfix_cancelled_take.py | hermes | needs the Hermes Agen
 tests/backend/test_r4_filmfix_scope_field.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_r4_img10_probe_did_not_run.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_r4_img10_take_measure_did_not_run.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_lazy_module.py | core | exercises synthetic imports and the dashboard AST without Hermes

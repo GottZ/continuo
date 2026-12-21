@@ -11,6 +11,8 @@ thresholds below are the only knobs; the answer names them so the agent sees the
 """
 from __future__ import annotations
 
+import importlib.util
+
 import json
 import re
 import subprocess
@@ -20,6 +22,13 @@ from typing import Any, Callable
 
 # One minimal environment for every child process (lane w39-env): dashboard/engine_process, loaded by path.
 import importlib.util as _child_env_import
+
+# Also loaded by path without the dashboard package.
+_lazy_module_spec = importlib.util.spec_from_file_location(
+    "film_suite_lazy_module", Path(__file__).resolve().parents[1] / "lazy_module.py"
+)
+_lazy_module = importlib.util.module_from_spec(_lazy_module_spec)
+_lazy_module_spec.loader.exec_module(_lazy_module)
 _child_env_spec = _child_env_import.spec_from_file_location(
     "film_suite_engine_process", Path(__file__).resolve().parents[1] / "engine_process" / "__init__.py")
 _child_env_module = _child_env_import.module_from_spec(_child_env_spec)
@@ -63,18 +72,11 @@ SYNC_SOURCES = ("scene_engine", "file_start")  # lane w6-scene: which measure th
 def scene_sync(path: Path) -> dict[str, Any] | None:
     """Sound vs picture as the scene engine measures it on the mouth (lane w6-scene), or None when the engine
     is not installed, finds no face/sound, or calls the sound foreign: then the stream start times decide."""
-    import importlib.util
-    import sys
-
     name = "film_suite_scene_engine"
-    module = sys.modules.get(name)
-    if module is None:
-        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[1] / "scene_core" / "scene_engine.py")
-        if spec is None or spec.loader is None:
-            return None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        spec.loader.exec_module(module)
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[1] / "scene_core" / "scene_engine.py")
+    if spec is None or spec.loader is None:
+        return None
+    module = _lazy_module.load(spec)
     if module.locate() is None:
         return None
     out = module.run(path, parts=("sync",))
