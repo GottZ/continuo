@@ -11,7 +11,9 @@ watcher's interval is scaled down; no test waits for the product's 30 seconds.
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -150,6 +152,23 @@ class LoneTakeTests(_Watch):
         self.assertEqual(record.state, "ready")
         self.assertEqual(record.published_identity, hashlib.sha256(CLIP).hexdigest())
         self.assertEqual(self.views, [f"{prompt}.mp4"])
+        # The first page may ask for the tile before it ever polls the job.
+        from PIL import Image
+
+        jpeg = io.BytesIO()
+        Image.new("RGB", (8, 8), "blue").save(jpeg, format="JPEG")
+        cache = self.api._thumb_cache_module.ThumbCache(lambda: Path(self.temp_dir.name) / "thumbs")
+        self.addCleanup(cache.close)
+        preview = self.api.MediaFeedThumbRequest(schema="studio.media-feed/1", kind="media_feed_thumb",
+                                                 owner_scope="film_owner:scratch", item_id=job)
+        with mock.patch.object(self.api, "_THUMB_CACHE", cache), \
+                mock.patch.object(self.api, "_video_poster_jpeg", return_value=jpeg.getvalue()) as draw:
+            first = asyncio.run(self.api.media_feed_thumb(preview))
+            again = asyncio.run(self.api.media_feed_thumb(preview))
+        self.assertEqual(first, {"schema": "studio.media-feed/1", "mime_type": "image/jpeg",
+                                 "data_base64": base64.b64encode(jpeg.getvalue()).decode("ascii")})
+        self.assertEqual(again, first)
+        draw.assert_called_once_with(str(Path(self.temp_dir.name) / "takes" / "lt-ready.mp4"), 320)
         # A page that opens later reads the published file (and nothing is fetched from ComfyUI again).
         answer = asyncio.run(self.api.poll(self.api.PollRequest(id=job, expected_project_id=None)))
         self.assertEqual(answer["details"]["status"], "ready")
