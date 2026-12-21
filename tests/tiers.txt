@@ -501,6 +501,8 @@ tests/backend/test_timeline_volume_keys_export.py | media | needs ffmpeg and ffp
 tests/backend/test_timeline_volume_keys_export.py::test_the_keyed_fcpxml_is_valid_against_apples_dtd | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_timeline_wiring.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_timeline_wiring.py::test_refresh_covers_the_timeline_packages | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_tombstone_of_a_job_ended_here.py | core | runs on the core machine (nothing beyond ci/requirements.txt); stand-in engines on 127.0.0.1
+tests/backend/test_tombstone_of_a_job_ended_here_routes.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_v4_comfy_download_digest_identity.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_video_job_causes.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_video_steps.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages

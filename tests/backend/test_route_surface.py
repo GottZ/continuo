@@ -265,13 +265,16 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # It starts in _vq_on_startup; _v4_poll_route and _v4_recover_lost_submit preserve undecided watched takes.
     # PR #63 adds media/thumbs_1.py, including POST /media/feed/thumb and the folder preview cache overrides.
     # The clip preview rechecks take authority, with the same refusal for an unknown or remembered path.
-    assert len(declarations) == 2453
+    # The stop of a prompt whose job ended here (follow-up of #56) adds _VQ_ENDED_TABLE, _VQ_ENDED_CLAIM_SECONDS,
+    # _vq_ended_keep, _vq_ended_live, _vq_ended_any and _vq_ended_pass in generation/video_line_engine_1.py; the cancel
+    # routes of takes and image jobs write its tombstone, and the tombstone watcher looks at it.
+    assert len(declarations) == 2459
     # The sha256 of the same declarations in canonical form: every AST node with its field names and values, so a
     # changed body, signature, default, constant, decorator or docstring changes it, a comment does not. The value pins
     # the route code itself, not only its size. After an intended change take the new value from this test's failure
     # and name the declarations whose bodies changed in the commit message; the history of earlier values is in git.
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '4def32976d35d9fa5336c42e3bbca7911cd3c86db14180a58d0464f141204b63'
+        '52fee757a1a2456b0e5ddca0b554501234a9ae8a266d69aa27abee43e18ee10c'
     )
 
 

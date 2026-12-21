@@ -513,7 +513,9 @@ async def _cancel_route(request: CancelRequest) -> dict[str, Any]:
             )
             receipt = _receipt_from_job(record)
             if record.state == "cancelled" and record.reason_code == "unreachable":  # ended here: its engine is gone
-                receipt["reason_text"] = _engine_gone_cause(_comfy_store().engine_of(studio_job_id))
+                engine = _comfy_store().engine_of(studio_job_id)
+                receipt["reason_text"] = _engine_gone_cause(engine)
+                await asyncio.to_thread(_vq_ended_keep, engine, record.provider_job_id)  # stopped there once it answers
             return receipt
         except Exception as exc:
             return _comfy_error(exc, "Comfy cancellation failed")
@@ -557,7 +559,9 @@ async def _cancel_route(request: CancelRequest) -> dict[str, Any]:
             )
         if _v4_outcome_kind(outcome) == "transport_error" and await asyncio.to_thread(_comfy_endpoint_module.engine_gone, engine):
             # The engine that took the take is not the address in use and does not answer: the take ends here
-            # (cancelled, unreachable) and frees the video line; that engine is not reached.
+            # (cancelled, unreachable) and frees the video line; that engine is not reached. Its prompt is stopped there
+            # once that engine answers again (a tombstone, written only after the take ended here and was released).
+            prompt_id = row.provider_job_id
             row = _comfy_store().transition_scoped(
                 studio_job_id=row.studio_job_id,
                 expected_project_id=row.project_id,
@@ -566,6 +570,7 @@ async def _cancel_route(request: CancelRequest) -> dict[str, Any]:
                 reason_code="unreachable",
             )
             ops.release_terminal_without_output(operation, "cancelled")
+            await asyncio.to_thread(_vq_ended_keep, engine, prompt_id)
             return {**_receipt_from_job(row), "reason_text": _engine_gone_cause(engine)}
         if _v4_outcome_kind(outcome) != "accepted":
             return _v4_error(_v4_status_reason(outcome, "unreachable"), prefix="Comfy cancellation failed")

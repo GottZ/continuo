@@ -13,7 +13,8 @@ variable or setting raises ValueError (a stated fact), never a silent fallback t
 
 Trust rule: an origin is scheme + host + port only - no credentials, no path, no query, no fragment; redirects are
 never followed. Without the variable or the setting no other host is ever reached, except by a job posted while one
-named it: that job is followed at its address until it ends (``job_engine``).
+named it: that job is followed at its address until it ends (``job_engine``), and a job a cancel ended here because
+that engine was gone has that engine asked to stop its prompt until it answers or a day has passed (``stop_prompt``).
 
 Every client sends its graph through ``engine_graph``: a model file in a subfolder goes with the separator of the
 computer the engine runs on (``engine_system``), not with this computer's.
@@ -21,7 +22,9 @@ computer the engine runs on (``engine_system``), not with this computer's.
 A job stays with the engine that took it (``job_engine``): its polls, results and cancel go to the address it was
 posted to, also after the address setting changed. That address is the one in use when the job was posted, so only an
 address that was configured (or found on this machine) is ever reached, and only for that job. When that engine is not
-the address in use and does not answer (``engine_gone``), a cancel ends the job here.
+the address in use and does not answer (``engine_gone``), a cancel ends the job here; its prompt may still wait or
+run there, so the plugin keeps a tombstone and asks that engine to stop exactly that prompt when it answers again
+(``stop_prompt``, best effort).
 
 Standalone (stdlib only, no package-relative imports): modules that are loaded by path import it by path.
 """
@@ -42,7 +45,7 @@ import socket
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 URL_ENV = "FILM_SUITE_COMFY_URL"
 ENV = URL_ENV
@@ -461,6 +464,77 @@ def engine_gone(origin: object, timeout: float = TEST_TIMEOUT_SECONDS) -> bool:
         return True
 
 
+def stop_prompt(origin: object, prompt_id: object, timeout: float = TEST_TIMEOUT_SECONDS) -> bool:
+    """Ask the engine at ``origin``, and no other address, to stop the prompt ``prompt_id`` of a job a cancel ended here
+    because that engine was gone (engine_gone); the address in use is not read. ``POST /api/jobs/<id>/cancel`` takes the
+    prompt out of the queue while it waits and interrupts it only while it is the one running. A ComfyUI without that
+    endpoint (HTTP 404 or 405) is asked for its queue: a waiting prompt is deleted by id. Leave a running prompt alone
+    and retire its tombstone: a queue snapshot cannot authorize a later ``/interrupt``, which older engines may apply
+    to whichever prompt is running by then.
+
+    True when the tombstone can end: the engine answered (the prompt is stopped, or it no longer waits or runs there:
+    it finished, or the engine started anew without it), or what answers there has no queue that could hold it (any
+    other HTTP answer, but a server error, 408 or 429). False when nothing was asked (no valid address or id, an address
+    this process never asks), when no answer came (none, a reply that is not HTTP, one not read whole, a server error,
+    408 or 429), or when the queue listed a waiting prompt and its delete was not taken (anything but 2xx): ask again
+    later."""
+    try:
+        kept = normalize(origin) if isinstance(origin, str) and origin else None
+    except ValueError:
+        return False
+    if kept is None or type(prompt_id) is not str or not 0 < len(prompt_id) <= 128:
+        return False
+    if kept in _STATE.blocked or (os.environ.get(NO_PROBE_ENV, "") and kept in LOCAL_CANDIDATES):
+        return False  # never asked (as in reachable)
+    status, _answer = _ask_engine("POST", f"{kept}/api/jobs/{quote(prompt_id, safe='')}/cancel", None, timeout)
+    if status not in (404, 405):
+        return status is not None and status < 500 and status not in (408, 429)
+    status, queue = _ask_engine("GET", kept + "/queue", None, timeout)
+    if status is None or status >= 500 or status in (408, 429):
+        return False
+    if not (200 <= status < 300 and isinstance(queue, dict)):
+        return True  # no queue there that could hold it
+
+    def listed(key: str) -> bool:
+        items = queue.get(key)
+        return isinstance(items, list) and any(isinstance(item, list) and len(item) > 1 and item[1] == prompt_id
+                                               for item in items)
+    if listed("queue_running") or not listed("queue_pending"):
+        return True
+    status, _answer = _ask_engine("POST", kept + "/queue", {"delete": [prompt_id]}, timeout)
+    return status is not None and 200 <= status < 300
+
+
+MAX_JSON_BYTES = 16 * 1024 * 1024  # the most of an engine's JSON answer that is read (ComfyUIClient reads as much)
+
+
+def _ask_engine(method: str, url: str, body: object, timeout: float) -> tuple[int | None, object]:
+    """One request under the trust rule (no redirect, ``timeout``): the HTTP status and the JSON answer (None when the
+    body is no JSON), or (None, None) without an answer read whole: none, a reply that is not HTTP, or a body longer
+    than MAX_JSON_BYTES or shorter than its Content-Length (cut off; http.client counts down what the header named, and
+    ignores a header that is no number). A queue cut off that way may still hold the prompt, so it is never taken for
+    an answer without one. A body sent without a Content-Length (and not chunked) ends with the connection: a cut there
+    cannot be told from its end, and it is read as it came."""
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"} if data else {},
+                                     method=method)
+    try:
+        with _opener.open(request, timeout=timeout) as response:  # noqa: S310 - a job's own address (trust rule)
+            status, raw = response.status, response.read(MAX_JSON_BYTES + 1)
+            missing = response.length  # of the Content-Length, what did not come (None without one)
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        return exc.code, None
+    except (OSError, http.client.HTTPException, ValueError):
+        return None, None
+    if len(raw) > MAX_JSON_BYTES or missing:
+        return None, None  # not read whole: no answer in this look
+    try:
+        return status, json.loads(raw)
+    except ValueError:
+        return status, None
+
+
 def current_label() -> str:
     """``host:port`` in use WITHOUT asking any engine (registration at import time must not reach the network)."""
     configured = configured_origin()
@@ -538,5 +612,5 @@ __all__ = [
     "plugin_setting", "reachable", "setting_text", "tried_labels", "unreachable_reason",
     "MISS_SECONDS", "MODEL_FILE_SUFFIXES", "SYSTEM_SECONDS", "engine_graph", "engine_separator", "engine_spelling", "engine_system",
     "model_file", "model_file_input", "model_listed", "model_path", "names_model_folders", "same_graph",
-    "engine_answered", "engine_gone", "engine_in_use", "job_engine", "job_origin",
+    "engine_answered", "engine_gone", "engine_in_use", "job_engine", "job_origin", "stop_prompt", "MAX_JSON_BYTES",
 ]
