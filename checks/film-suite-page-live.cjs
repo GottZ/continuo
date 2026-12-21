@@ -1658,6 +1658,7 @@ print(json.dumps(out))
   if (want('W20Vid')) await timed('W20Vid', require('./page-live/video-chain.cjs')(PL)) // lane w20-vid: the F3 chain on a fresh project (Media picture -> keyframe 1, project output, H3 take, continue, Use in Cut)
   if (want('W20Song')) await timed('W20Song', require('./page-live/song-to-cut.cjs')(PL)) // lane w20-song: song to cut (Use in Cut IN-OUT without analysis, tempo, lyrics lines, drop on V1, Source keys)
   if (want('W20SongCut')) await timed('W20SongCut', require('./page-live/song-cut-fit.cjs')(PL)) // lane w20-song: the Cut side (Source arrows, library drop on V1)
+  if (want('CutMusicSource')) await timed('CutMusicSource', require('./page-live/cut-music-source.cjs')(PL))
   if (want('W20Plan')) await timed('W20Plan', require('./page-live/planning-base.cjs')(PL)) // lane w20-plan: planning layer base (shot list, Board, shot details, elements with versions)
   if (want('W20Plan2')) await timed('W20Plan2', require('./page-live/planning-review.cjs')(PL)) // lane w20-plan2: planning polish (Part A) + Previz stage 1 (Part B)
   if (want('W20Plan2B')) await timed('W20Plan2B', require('./page-live/previz-stage1.cjs')(PL)) // lane w20-plan2 Part B: Previz stage 1
