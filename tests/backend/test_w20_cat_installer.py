@@ -4,7 +4,6 @@ update``). A regression guard: green on 576677d1 too; the real rollback on the b
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,13 +40,9 @@ def test_catalog_build_never_copies_the_installer():
     build = (ROOT / "scripts" / "build-catalog.py").read_text(encoding="utf-8")
     tree = ast.parse(build)
     copied = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.endswith(".py")}
-    # Changed by w23-first (ROADMAP.md): build-roadmap.py is READ by the build (spec_from_file_location, it writes
-    # ROADMAP.md), never copied into the tree: allowed here, and the tree check below keeps it out of the tree.
     # Changed by owner (run 193): h3_controls.py is the tree's OWN file that strip_unwired_loras edits in place
     # (gen / "h3_controls.py" under the built tree), not a copy of a repo script; the installer stays out (below).
     # Other runtime helpers may be added over time; only the local installer is forbidden.
     assert "install-local.py" not in copied
     assert 'h3 = gen / "h3_controls.py"' in build
     assert "install-local" not in build
-    assert re.search(r'ROADMAP_SCRIPT = Path\(__file__\)\.with_name\("build-roadmap\.py"\)', build)
-    assert "copy2(ROADMAP_SCRIPT" not in build and "copyfile(ROADMAP_SCRIPT" not in build

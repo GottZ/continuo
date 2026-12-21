@@ -65,7 +65,6 @@ NODE_INDEX_URL = "https://nodejs.org/dist/index.json"
 LEDGER_HOME_VARIABLE = "CONTINUO_LEDGER_HOME"
 LEDGER_PROBE_VARIABLE = "CONTINUO_LEDGER_PROBE"
 PRIVATE_LIST_VARIABLE = "CONTINUO_PRIVATE_GUARD_LIST"
-PLAN_VARIABLE = "FILM_SUITE_PLAN"
 CHECKS = ("worktree", "identity", "coauthor", "tiers", "tool-pins", "capability-pins", "gate-build", "gate-baseline", "gate-privacy",
           "gate-wait", "gate-source-size", "gate-design", "package", "package-import", "comment-labels",
           "ledger-source", "ledger-package", "links")
@@ -579,7 +578,6 @@ def check_package_tree(tree: Path, public: Path | None, head: str) -> Result:
 
 def build_package(repo: Path, out: Path, *, release: bool) -> tuple[Result | None, str]:
     """Build into ``out``; (a failing Result or None, a note about the private word list)."""
-    plan = os.environ.get(PLAN_VARIABLE)
     args = [sys.executable, "-B", "scripts/build-catalog.py", "--out", str(out)]
     note = ""
     if not (os.environ.get(PRIVATE_LIST_VARIABLE) and Path(os.environ[PRIVATE_LIST_VARIABLE]).is_file()):
@@ -588,11 +586,6 @@ def build_package(repo: Path, out: Path, *, release: bool) -> tuple[Result | Non
                                    f"word list"), note
         args.append("--no-private-list")
         note = "; built without the private word list (contributor run)"
-    if not plan:
-        if release:
-            return fail("package", f"{PLAN_VARIABLE} is not set: a release package writes ROADMAP.md from the plan"), note
-        args += ["--plan", "ci/roadmap-plan.json"]
-        note += "; ROADMAP.md from ci/roadmap-plan.json"
     if out.exists():
         shutil.rmtree(out)
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"}

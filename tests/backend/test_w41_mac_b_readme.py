@@ -25,7 +25,8 @@ def _section(text: str) -> str:
 def test_platform_row_names_macos_as_run_by_a_contributor_and_links_the_section():
     row = next(line for line in _template().splitlines() if line.startswith("| Platform |"))
     assert "macOS (Apple Silicon)" in row and "[macOS](#macos)" in row
-    assert "macOS is on the roadmap" not in row
+    assert "A contributor ran it on macOS 26.5 on an Apple M4 Pro" in row
+    assert row.count("macOS") == 3  # No additional, possibly contradictory macOS status claim.
     assert "Tested on Windows 11" in row and "not yet tested" in row  # Linux stays as it was
 
 

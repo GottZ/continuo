@@ -102,7 +102,6 @@ jobs:
           LC_ALL: C.UTF-8
           CI_SCRATCH: ${{ runner.temp }}/continuo
           HERMES_AGENT_ROOT: ${{ github.workspace }}/hermes-agent
-          FILM_SUITE_PLAN: ${{ github.workspace }}/src/x/continuo/ci/roadmap-plan.json
         run: >-
           bash src/x/continuo/ci/run-tier.sh "hermes"
           --shard=${{ matrix.shard }}/${{ strategy.job-total }}

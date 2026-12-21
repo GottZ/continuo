@@ -230,3 +230,15 @@ backend/film-suite/dashboard/music_gen/runner.py text eol=lf
 backend/film-suite/dashboard/voice/runner.py text eol=lf
 backend/film-suite/dashboard/routes/media/README.md text eol=lf
 backend/film-suite/dashboard/thumb_cache/__init__.py text eol=lf
+
+# The source baseline hashes these files as raw bytes on every checkout.
+backend/film-suite/**/*.py text eol=lf
+backend/film-suite/dashboard/**/*.json text eol=lf
+backend/film-suite/dashboard/routes/**/*.md text eol=lf
+backend/film-suite/skills/**/*.md text eol=lf
+backend/film-suite/dashboard/samples/sample_film/script.fountain text eol=lf
+workflows/model-sources.json text eol=lf
+# Sample media is hashed too; preserve its binary bytes.
+backend/film-suite/dashboard/samples/**/*.jpg binary
+backend/film-suite/dashboard/samples/**/*.mp3 binary
+backend/film-suite/dashboard/samples/**/*.mp4 binary

@@ -20,6 +20,8 @@ _SHA256_PATTERN = re.compile(r"[0-9a-fA-F]{64}")
 _MAX_PACKAGE_FILES = 4096
 _MAX_RELATIVE_BYTES = 512
 _REPARSE_POINT = 0x400
+_REPOSITORY_HASH_HINT = ("\nIf this is an existing Windows checkout, Git may have kept CRLF line endings after pulling. "
+                         "Try the same commit in a fresh clone; do not refresh the baseline to hide a mismatch.")
 
 
 class BaselineError(RuntimeError):
@@ -186,11 +188,12 @@ def _validate_package(repository_root: Path, name: str, entry: Any) -> tuple[Pat
             detail.append(f"extra={extra[:3]}")
         if changed:
             detail.append(f"hash_mismatch={changed[:3]}")
-        raise BaselineMismatch(f"{label} membership mismatch: {'; '.join(detail)}")
+        hint = _REPOSITORY_HASH_HINT if changed else ""
+        raise BaselineMismatch(f"{label} membership mismatch: {'; '.join(detail)}{hint}")
     return directory, expected
 
 
-def _check_file(path: Path, expected: str, label: str) -> str:
+def _check_file(path: Path, expected: str, label: str, *, mismatch_hint: str = "") -> str:
     try:
         is_file = path.is_file() and not _is_reparse_or_symlink(path)
     except (OSError, RuntimeError, ValueError) as exc:
@@ -204,7 +207,7 @@ def _check_file(path: Path, expected: str, label: str) -> str:
     print(f"{label}: {path} sha256={actual}")
     if actual != expected:
         raise BaselineMismatch(
-            f"{label} hash mismatch: {path}\n  expected recorded sha256={expected}\n  actual sha256={actual}"
+            f"{label} hash mismatch: {path}\n  expected recorded sha256={expected}\n  actual sha256={actual}{mismatch_hint}"
         )
     return actual
 
@@ -232,7 +235,7 @@ def verify_baseline(
         expected = _recorded_hash(entry, label)
         path = _confined_path(repository_root, relative, label, "the repository root")
         try:
-            _check_file(path, expected, label)
+            _check_file(path, expected, label, mismatch_hint=_REPOSITORY_HASH_HINT)
         except BaselineMismatch as exc:
             if require_repository_match:
                 raise
@@ -243,7 +246,8 @@ def verify_baseline(
             raise BaselineError(f"{label} is not an object in the recorded baseline")
         relative = _relative_path(entry.get("repository_path"), label)
         expected = _recorded_hash(entry, label)
-        _check_file(_confined_path(repository_root, relative, label, "the repository root"), expected, label)
+        _check_file(_confined_path(repository_root, relative, label, "the repository root"), expected, label,
+                    mismatch_hint=_REPOSITORY_HASH_HINT)
     for name, entry in packages.items():
         try:
             directory, expected = _validate_package(repository_root, name, entry)

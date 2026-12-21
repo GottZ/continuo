@@ -58,7 +58,7 @@ jobs:
           HERMES_AGENT_ROOT: ${{ github.workspace }}/hermes-agent
           HERMES_HOME: ${{ runner.temp }}/home
         run: |
-          python scripts/build-catalog.py --out "$RUNNER_TEMP/catalog" --plan ci/roadmap-plan.json --no-private-list > "$RUNNER_TEMP/build.json"
+          python scripts/build-catalog.py --out "$RUNNER_TEMP/catalog" --no-private-list > "$RUNNER_TEMP/build.json"
           python -c "import json,sys; d=json.load(open(sys.argv[1])); print('files', d['files'], 'tools', d['tools'])" "$RUNNER_TEMP/build.json"
       - name: built package passes the privacy guard
         working-directory: src/x/continuo

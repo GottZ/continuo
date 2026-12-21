@@ -15,6 +15,7 @@ tests/backend/test_audio_stems.py | hermes | needs the Hermes Agent checkout (HE
 tests/backend/test_baseline_import.py::BaselineImportTests::test_desktop_baseline_check_accepts_repository_target | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_baseline_import.py::BaselineImportTests::test_plugin_api_is_loaded_from_repository_copy | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_baseline_import.py::BaselineImportTests::test_repository_loader_ignores_plugin_api_path_override | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_baseline_line_endings.py | core | checks the Git attributes of every baseline file
 tests/backend/test_camera_flow.py | local | needs a GPU engine, the private overlay, a Chrome/Playwright browser or a model file (not in CI)
 tests/backend/test_camera_flow.py::test_the_engine_missing_is_a_plain_refusal | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_camera_flow.py::test_transfer_and_note_are_plain_arithmetic | core | runs on the core machine (nothing beyond ci/requirements.txt)

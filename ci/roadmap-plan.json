@@ -1,5 +1,0 @@
-{
-  "_comment": "Stand-in project plan for CI builds: scripts/build-catalog.py writes ROADMAP.md from a plan. The release build uses the maintainer's plan; this one lists nothing.",
-  "roadmap_meta": {"spuren": []},
-  "register": []
-}

@@ -374,9 +374,10 @@ Continuo uses no private Hermes interface. Hermes signs in every request to Cont
 | A model is missing | Ask Hermes "Which model files am I missing for &lt;workflow&gt;?" (`continuo_models_missing`), which names each file with its folder, size, sha256 and pinned download link; put the file into that ComfyUI folder. |
 | An analysis shows as unavailable | It may need an optional engine. See [Optional analysis engines](#optional-analysis-engines). |
 
-## Roadmap
+## Helping
 
-What comes next is listed in `ROADMAP.md`.
+Tasks that can be done as written, with no design decision left open, carry the label
+[agent-ready](https://github.com/realartsbro/continuo/labels/agent-ready). [CONTRIBUTING.md](CONTRIBUTING.md) says how work gets in.
 
 ## Feedback
 

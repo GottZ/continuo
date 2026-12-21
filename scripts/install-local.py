@@ -48,6 +48,10 @@ _MAX_OVERLAY_FILES = 4096
 _REPARSE_POINT = 0x400
 
 
+_REPOSITORY_HASH_HINT = ("\nIf this is an existing Windows checkout, Git may have kept CRLF line endings after pulling. "
+                         "Try the same commit in a fresh clone; do not refresh the baseline to hide a mismatch.")
+
+
 class InstallError(RuntimeError):
     """Raised when an install/rollback precondition or transaction fails."""
 
@@ -293,7 +297,8 @@ def _validate_package_entry(repository_root: Path, name: str, entry: Any) -> tup
             detail.append(f"extra={extra[:3]}")
         if changed:
             detail.append(f"hash_mismatch={changed[:3]}")
-        raise InstallError(f"{label} membership mismatch: {'; '.join(detail)}")
+        hint = _REPOSITORY_HASH_HINT if changed else ""
+        raise InstallError(f"{label} membership mismatch: {'; '.join(detail)}{hint}")
     return resolved, expected
 
 
@@ -434,7 +439,7 @@ def _check_repository_matches_baseline(repository_root: Path, baseline_path: Pat
         if actual != expected:
             raise InstallError(
                 f"repository {label} hash mismatch: {relative}\n"
-                f"  expected recorded sha256={expected}\n  actual sha256={actual}"
+                f"  expected recorded sha256={expected}\n  actual sha256={actual}{_REPOSITORY_HASH_HINT}"
             )
     for name, entry in packages.items():
         _validate_package_entry(repository_root, name, entry)
