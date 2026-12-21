@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import os
+import shlex
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 import pytest
+import yaml
 
 import tests.conftest as root_conftest
 
@@ -88,6 +91,49 @@ def test_a_shard_split_puts_every_test_file_in_exactly_one_shard() -> None:
     for bad in ("0/3", "4/3", "2", "a/b", "2/0"):
         with pytest.raises(pytest.UsageError):
             root_conftest.parse_shard(bad)
+
+
+def test_hosted_hermes_matrix_is_a_complete_file_partition() -> None:
+    workflow = yaml.safe_load((root_conftest.ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+    jobs = workflow['jobs']
+    strategy = jobs['hermes']['strategy']
+    matrix = strategy['matrix']
+    assert set(matrix) == {'shard'}
+    assert strategy['fail-fast'] is False
+    shard_ids = matrix['shard']
+    count = len(shard_ids)
+    assert shard_ids == list(range(1, count + 1))
+    run = next(step['run'] for step in jobs['hermes']['steps'] if step.get('name') == 'hermes tier')
+    assert '${{ strategy.job-total }}' in run
+    assert jobs['ci']['name'] == 'ci'
+    assert set(jobs['ci']['needs']) == {'linux', 'hermes', 'windows', 'macos'}
+
+    planned_count, weights = root_conftest.hermes_shard_weights()
+    assert count == planned_count
+    tiers = root_conftest.load_tiers()
+    files = {prefix.split('::', 1)[0] for prefix, tier in tiers.items() if tier == 'hermes'}
+    assert set(weights) <= files
+    for file, hint in weights.items():
+        assert type(hint['seconds']) is int and hint['seconds'] > 0
+        assert type(hint['shard']) is int and hint['shard'] in shard_ids
+        assert root_conftest.shard_of(file + '::case', count) == hint['shard']
+
+    # The core job has no Hermes checkout. Exercise the matrix over the tier inventory with stand-in collected IDs;
+    # actual collected node IDs are checked by comparing the unsharded and sharded Hermes collections.
+    nodeids = [f'{file}::Case::test_example[{param}]' for file in sorted(files) for param in (1, 2)]
+    collected = Counter()
+    for shard in shard_ids:
+        command = run.replace('${{ matrix.shard }}', str(shard)).replace('${{ strategy.job-total }}', str(count))
+        args = shlex.split(command)
+        assert args[2] == 'hermes'
+        options = [arg.removeprefix('--shard=') for arg in args if arg.startswith('--shard=')]
+        assert options == [f'{shard}/{count}']
+        index, total = root_conftest.parse_shard(options[0])
+        selected = [nodeid for nodeid in nodeids if root_conftest.shard_of(nodeid, total) == index]
+        assert selected
+        assert all(root_conftest.shard_of(nodeid.split('::', 1)[0], total) == index for nodeid in selected)
+        collected.update(selected)
+    assert collected == Counter(nodeids)
 
 
 def test_the_private_overlay_is_opt_in_only() -> None:

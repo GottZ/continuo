@@ -28,11 +28,13 @@ there, never its bytes.
 from __future__ import annotations
 
 import atexit
+import json
 import os
 import shutil
 import sys
 import tempfile
 import zlib
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -222,10 +224,20 @@ def parse_shard(text: str) -> tuple[int, int] | None:
     return int(index), int(count)
 
 
+@cache
+def hermes_shard_weights() -> tuple[int, dict[str, dict[str, int]]]:
+    """The hosted shard count and a small set of timing-based file placements."""
+    data = json.loads((ROOT / "ci" / "hermes-shards.json").read_text(encoding="utf-8"))
+    return data["count"], data["files"]
+
+
 def shard_of(nodeid: str, count: int) -> int:
-    """The shard (1..count) of a test: a stable hash of its file's path. A file's tests stay together (module fixtures,
-    the per-module leak guard), and adding a file never moves another one."""
-    return zlib.crc32(nodeid.split("::")[0].encode("utf-8")) % count + 1
+    """Assign a whole file to one shard. Unlisted files and other splits use the stable path hash."""
+    path = nodeid.split("::", 1)[0]
+    hosted_count, weights = hermes_shard_weights()
+    if count == hosted_count and path in weights:
+        return weights[path]["shard"]
+    return zlib.crc32(path.encode("utf-8")) % count + 1
 
 
 def _selected(config, tier: str) -> bool:
