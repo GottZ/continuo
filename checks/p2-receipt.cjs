@@ -7,7 +7,7 @@ const src = fs.readFileSync(path.join(__dirname, '../desktop/film-suite/src/shoo
   let tick, clock = 1_000_000, requests = []
   class Clock extends Date { static now() { return clock } }
   const box = { Date: Clock, Math, String, Number, Array, Boolean, Object, RegExp, Error, Set, Map,
-    useCallback: f => f, useEffect: f => f(), usePluginEvent() {}, setInterval: f => { tick = f; return 1 }, clearInterval() {}, document: { hidden: false },
+    useCallback: f => f, useEffect: f => f(), useRef: value => ({ current: value }), usePluginEvent() {}, setInterval: f => { tick = f; return 1 }, clearInterval() {}, document: { hidden: false },
     generationIdentityState: () => 'complete', normaliseRememberedJob: j => j, receiptFields: p => ({ providerJobId: p.details.provider_job_id }), outcomeFor: () => 'accepted',
     HISTORICAL_PROVIDER_ID: 'comfyui-local', HISTORICAL_TARGET_ID: 'minimax-h3-t2v', isActive: j => j.status !== 'cancelled', pollCadence: () => 5000, MAX_AUTO_POLL_MS: 1000,
     canCancelJob: j => j.status === 'waiting' && !j.providerJobId, cancelRequestBody: j => ({ id: j.id, expected_project_id: null }), pollRequestBody: j => ({ id: j.id }),

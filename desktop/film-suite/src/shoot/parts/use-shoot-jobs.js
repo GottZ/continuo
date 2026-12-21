@@ -8,7 +8,7 @@ import { rest } from "../../shared/api/runtime.js";
 import { MAX_AUTO_POLL_MS } from "../../shared/util/constants.js";
 import { approvedRootsForPath, mediaPathInRoot, mediaRootLargeReason } from "../../shared/util/media/by-frame.js";
 import { basename, pickPaths } from "../../shared/util/paths/is-url.js";
-import { useCallback, useEffect } from "../../shared/util/react.js";
+import { useCallback, useEffect, useRef } from "../../shared/util/react.js";
 import { haptic, host } from "@hermes/plugin-sdk";
 import { requestContext } from "../../project/context/request-context.js";
 import { lineTotalOf } from "../../shared/jobs/job-state.js";
@@ -168,6 +168,20 @@ export function useShootJobs(ctx) {
     [ctx.approvedRoots, ctx.note]
   )
 
+  // A jobs.changed that names a take while this page reads or cancels it is kept, once per take, and read when that read
+  // or cancel settles, also when it failed: the event may carry an end the running read started too early to see, and
+  // past the auto-poll cap no later read comes by itself.
+  const refreshAfter = useRef(new Set())
+  const refreshJob = job => {
+    if (ctx.inFlight.current.has(job.id) || ctx.cancellingRef.current.has(job.id)) refreshAfter.current.add(job.id)
+    else ctx.pollRef.current?.(job)
+  }
+  const drainRefresh = id => {
+    if (!refreshAfter.current.delete(id)) return
+    const job = ctx.jobsRef.current.find(item => item.id === id)
+    if (job) refreshJob(job)
+  }
+
   const pollJob = useCallback(
     async (jobOrId, target, providerId, targetId) => {
       const job =
@@ -191,6 +205,7 @@ export function useShootJobs(ctx) {
       } finally {
         ctx.inFlight.current.delete(id)
         ctx.setPollingIds([...ctx.inFlight.current])
+        drainRefresh(id)
       }
     },
     [applyPayload, ctx.note]
@@ -223,6 +238,7 @@ export function useShootJobs(ctx) {
       } finally {
         ctx.cancellingRef.current.delete(job.id)
         ctx.setCancellingIds([...ctx.cancellingRef.current])
+        drainRefresh(job.id)
       }
     },
     [applyPayload, ctx.note]
@@ -232,13 +248,13 @@ export function useShootJobs(ctx) {
     ctx.pollRef.current = pollJob
   }, [pollJob])
 
-  // Weg A1: a pushed jobs.changed naming an active Shoot job reads it now;
+  // Weg A1: a pushed jobs.changed naming an active Shoot job reads it now (after a read or cancel of it that runs);
   // the per-job cadence below stays as the safety net.
   usePluginEvent('jobs.changed', payload => {
     const ids = Array.isArray(payload.job_ids) ? payload.job_ids : []
     if (!ids.length) return
     for (const job of ctx.jobsRef.current) {
-      if (isActive(job) && ids.includes(job.id) && !ctx.cancellingRef.current.has(job.id)) ctx.pollRef.current?.(job)
+      if (isActive(job) && ids.includes(job.id)) refreshJob(job)
     }
   })
 
@@ -254,7 +270,9 @@ export function useShootJobs(ctx) {
         const age = stamp - (job.startedAt || stamp)
         // A take waiting in the shared line has not started: the cap counts from when it leaves the line (startedAt is
         // stamped then); while it waits it keeps the slow cadence and a pushed jobs.changed reads it at once.
-        if (age > MAX_AUTO_POLL_MS && job.status !== 'waiting') continue
+        // Past the cap the backend follows the take to its end and jobs.changed reads it here; a take this page has not
+        // read yet (a reload, a window opened again) is read once, so one that ended meanwhile shows how it ended.
+        if (age > MAX_AUTO_POLL_MS && job.status !== 'waiting' && ctx.lastPolled.current.has(job.id)) continue
         const last = ctx.lastPolled.current.get(job.id) || 0
         if (stamp - last >= pollCadence(age)) {
           // Poll through the frozen provider/target the job was submitted

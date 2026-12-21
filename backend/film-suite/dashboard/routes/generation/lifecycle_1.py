@@ -194,6 +194,8 @@ async def _v4_poll_route(request: PollRequest, looked_up: Any) -> dict[str, Any]
             updated_at = getattr(row, "updated_at", None)
             if isinstance(updated_at, (int, float)) and time.time() - float(updated_at) < 60.0:
                 return _receipt_from_job(row)
+            if _vt_undecided(row):  # the take watcher's poll, an engine not known to be the take's: not lost here
+                return _receipt_from_job(row)
         if kind in {"cancelled", "failed", "missing", "refused", "malformed"}:
             reason = _v4_status_reason(
                 outcome,
@@ -609,6 +611,8 @@ async def _v4_recover_lost_submit(row: Any) -> dict[str, Any]:
             return _receipt_from_job(await _v4_bind_or_stop(row, row.project_id, recovered.provider_job_id, client))
     if age < V4_LOST_SUBMIT_LIMIT_SECONDS or _v4_outcome_kind(recovered) == "transport_error":
         return _receipt_from_job(row)  # w47-u1: the engine did not answer the marker lookup: nothing is decided
+    if row.state != "submitting" and _vt_undecided(row):  # sent to an engine that may not be the one in use (watcher)
+        return _receipt_from_job(row)
     # w47-t1 item 1 (cr50 H7): a row still submitting was never handed to ComfyUI: one compare-and-set ends it, and a
     # sender that comes later finds it ended and sends nothing.
     # w47-u1 item 1b/1d (cr51 H11): a row already sending (queued without a prompt id) may have been POSTed, or may
