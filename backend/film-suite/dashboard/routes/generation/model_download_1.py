@@ -335,7 +335,7 @@ def _dl_one(engine_key: str, key: str, job: dict[str, Any], stop: Any) -> None:
         clean = _dl_fetch.fetch(job["url"], dest, job["bytes"], job["sha256"], base=Path(job["base"]), stop=stop, progress=progress,
                                 checking=checking)
         result = {"state": "done", "done_bytes": job["bytes"], "checked": "sha256"}
-        if not clean:  # Windows: another program held the part's name open; the file itself is in place
+        if not clean:  # the file is in place; a file stayed under the part's name (held open by another program, or another writer's)
             result["leftover"] = dest.name + _dl_fetch.PART_SUFFIX
     except _dl_fetch.Stopped:
         part = _dl_fetch.part_path(dest)
