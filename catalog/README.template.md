@@ -120,6 +120,7 @@ the Continuo pane inside Hermes Desktop, video, the larger image models, and son
 are welcome, see [Feedback](#feedback).
 
 - **ffmpeg:** `brew install ffmpeg`.
+- The optional Beat, Song and Scene installers need `uv` on `PATH`. On macOS, run `brew install uv` or use [Astral’s installer](https://docs.astral.sh/uv/getting-started/installation/).
 - **Machine-local records** (approved folders, analysis caches, job records) live in
   `~/Library/Application Support/hermes/film-suite/` unless `LOCALAPPDATA` is set, not in the temp folder macOS empties.
 - **Engines** install from their own macOS hash locks (`scripts/engine-locks/ENGINE.macos.txt`: the same package
