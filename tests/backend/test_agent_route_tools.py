@@ -337,3 +337,43 @@ def test_review_start_names_what_shot_is():
     assert (method, path) == ("POST", "/projects/review/start")
     assert "shot (the Script shot id sh-xxxxxxxx when the takes came from a Script shot, otherwise the take's own id)" in text
     assert "Never decide for the artist." in text
+
+
+@pytest.mark.parametrize("route_failure", [True, False])
+def test_unexpected_tool_failure_logs_only_tool_class_and_plugin_frame(monkeypatch, caplog, route_failure):
+    tools = load_tools()
+    private_text = "synthetic private exception message"
+    private_arg = "synthetic private argument"
+    plugin = repository_root() / "backend" / "film-suite"
+    relative = "dashboard/routes/projects/timeline_1.py"
+    where = f"{relative}:3"
+    program = "from fastapi import Request\nasync def fail(request: Request):\n    raise LookupError(private_text)\n"
+    if not route_failure:
+        program = "def fail():\n    raise LookupError(private_text)\n"
+        where = f"{relative}:2"
+    namespace = {"private_text": private_text}
+    exec(compile(program, str(plugin / relative), "exec"), namespace)
+    if route_failure:
+        app = FastAPI()
+        app.post("/projects/timeline/read")(namespace["fail"])
+        handler = tools.handlers_for(app)["continuo_timeline_read"]
+    else:
+        monkeypatch.setattr(tools, "backend_api", namespace["fail"])
+        handler = tools.handlers_for()["continuo_timeline_read"]
+
+    raw = asyncio.run(handler({"private": private_arg}))
+    assert private_text not in raw + caplog.text
+    assert private_arg not in raw + caplog.text
+    assert str(plugin) not in raw + caplog.text
+    records = [record for record in caplog.records if record.name == "continuo.agent_tools"]
+    assert len(records) == 1
+    assert records[0].getMessage() == f"continuo_timeline_read LookupError {where}"
+    assert records[0].exc_info is None
+    if route_failure:
+        assert json.loads(raw) == {"ok": False, "http_status": 500, "error": {
+            "code": "agent_backend_unavailable", "message": "Continuo returned a non-JSON response", "where": where,
+        }}
+    else:
+        assert json.loads(raw) == {"ok": False, "error": {
+            "code": "agent_backend_unavailable", "message": "The Continuo backend is unavailable", "where": where,
+        }}
