@@ -625,7 +625,11 @@ def _fetch_held(held: _Held, url: str, dest: Path, size: int, sha256: str, stop:
     if refused:
         raise _no_safe_move(dest.parent, *refused, "nothing was loaded", part_kept=bool(have))
     if have > size:
-        _drop(part, held.take())
+        try:
+            _drop(part, held.take())
+        except OSError as exc:
+            raise FetchError("no_write", f"The oversized part could not be removed ({exc.strerror or 'refused'})",
+                             part_kept=True) from exc
         have = 0
     free = shutil.disk_usage(dest.parent).free
     if free < size - have + SPARE_BYTES:

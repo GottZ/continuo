@@ -1331,6 +1331,27 @@ class ModelFetchTests(unittest.TestCase):
                 self.assertEqual(part.stat().st_size, len(self.data))
                 self.assertFalse(dest.exists())
 
+    def test_an_oversized_part_that_cannot_be_removed_is_reported_as_kept(self) -> None:
+        dest = self.dir / "f.safetensors"
+        part, lock = self.fetch.part_path(dest), self.fetch.lock_path(dest)
+        oversized = self.data + b"extra"
+        part.write_bytes(oversized)
+        real_unlink = os.unlink
+
+        def refused(path, *args, **kwargs):
+            if os.path.basename(path) == part.name:
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return real_unlink(path, *args, **kwargs)
+
+        with mock.patch.object(self.fetch, "LOCKED_PAUSE_S", 0), mock.patch.object(self.fetch.os, "unlink", refused):
+            with self.assertRaises(self.fetch.FetchError) as caught:
+                self.run_fetch(dest)
+        self.assertEqual((caught.exception.code, caught.exception.part_kept), ("no_write", True))
+        self.assertEqual(part.read_bytes(), oversized)
+        self.assertEqual(self.hub.requests, [])
+        self.assertFalse(dest.exists())
+        self.assertFalse(lock.exists())
+
     def test_a_part_from_before_stays_on_record_when_the_lock_cannot_be_written(self) -> None:
         dest = self.dir / "f.safetensors"
         part, lock = self.fetch.part_path(dest), self.fetch.lock_path(dest)
