@@ -1901,12 +1901,13 @@ class ModelFetchTests(unittest.TestCase):
     def test_a_folder_with_neither_hard_links_nor_a_move_that_never_replaces_is_found_before_any_byte(self) -> None:
         # No hard links, and no move that never replaces: the C library has no such call, the system has none (ENOSYS),
         # or the file system lacks the flag (EINVAL on Linux, ENOTSUP on macOS). That is found before the first request:
-        # nothing is loaded, a part from before stays as it is, no name of the check stays behind, and the fact says why.
+        # nothing is loaded, a part from before stays as it is (also one larger than the file on record, which a download
+        # that goes on removes), no name of the check stays behind, and the fact says why.
         cases = [("no such call", None, None), *((errno.errorcode[code], code, self.c_move_failing(code))
                                                  for code in (errno.ENOSYS, errno.EINVAL, errno.ENOTSUP))]
         for name, code, found in cases:
-            for kept in (b"", self.data[:65536]):
-                with self.subTest(name, part_from_before=bool(kept)):
+            for kept in (b"", self.data[:65536], self.data + b"x" * 10):
+                with self.subTest(name, part_from_before=len(kept)):
                     dest = self.dir / f"{name.replace(' ', '-')}-{len(kept)}" / "f.safetensors"
                     part = self.fetch.part_path(dest)
                     dest.parent.mkdir()
