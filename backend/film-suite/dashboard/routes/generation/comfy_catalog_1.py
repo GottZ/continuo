@@ -252,7 +252,7 @@ def _invalid_generation_health(request: GenerationHealthRequest) -> dict[str, An
     provider = f"provider_id={request.provider_id}" if request.provider_id in provider_ids else "the supplied provider_id"
     if request.target_id in _music_gen_targets.TARGET_IDS:
         return _error(f"invalid_request: target_id={request.target_id} is a music target and has no generation health "
-                      f"entry for {provider}. Use continuo_music_gen_targets with check=true.")
+                      f"entry for {provider}. continuo_music_gen_targets reports music readiness with check=true.")
     for provider_id in provider_ids:
         try:
             target = registry.resolve(provider_id, request.target_id)
@@ -260,8 +260,8 @@ def _invalid_generation_health(request: GenerationHealthRequest) -> dict[str, An
             continue
         return _error(f"invalid_request: target_id={target.target_id} is registered under provider_id={target.provider_id}, "
                       f"not {provider}.")
-    return _error(f"invalid_request: target_id is not registered for {provider}. Use continuo_targets_catalog "
-                  "to find a supported provider_id and target_id.")
+    return _error(f"invalid_request: target_id is not registered for {provider}. continuo_targets_catalog "
+                  "lists supported provider_id and target_id pairs.")
 
 
 @router.post("/generation/health")

@@ -424,7 +424,7 @@ def _audio_video_refusal(request: PollRequest | CancelRequest, row: Any) -> dict
         return _v4_error("expected_project_id_missing")
     if request.expected_project_id != project_id:
         return _v4_error("project_scope_mismatch")
-    return _error(f"The video tools cannot poll or cancel an audio job. Use {tool} to read its status.")
+    return _error(f"The video tools cannot poll or cancel an audio job. {tool} reports its status.")
 
 
 async def _poll_route(request: PollRequest) -> dict[str, Any]:
