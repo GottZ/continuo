@@ -18,7 +18,7 @@ const imageNamedRefusal = error => {
 import { storageGet, storageSet } from "../../../shared/api/storage.js";
 import { useCallback, useEffect, useRef, useState } from "../../../shared/util/react.js";
 import { IMAGE_TERMINAL_STATES, PICTURE_FETCH_BACKOFF_MS, PICTURE_FETCH_RETRIES, PICTURE_LOAD_FAILED, STATUS_POLL_BACKOFF_MAX_MS, STATUS_POLL_INTERVAL_MS, STATUS_POLL_LIMIT, imageJobUnknown, compileKrea2Prompt, countPromptWords, imageRunDone, imageRunSettled, newOperationId } from "../../builder-model/status-poll-limit.js";
-import { IMAGE_SPEC_V2, imageEffectiveFiles, imageIs422, imageV1Spec } from "../../model/fim-controls-open-key.js";
+import { IMAGE_SPEC_V2, imageSpecOnWire, imageTakesAvoid, imageEffectiveFiles, imageIs422, imageV1Spec } from "../../model/fim-controls-open-key.js";
 import { LORA_MAX } from "../../loras/lora-api.js";
 import { IMAGE_RUN_STYLES_KEY, runStylesNote } from "../../styles/style-api.js";
 import { frameShotBody } from "../../entry/frame-request.js";
@@ -428,7 +428,7 @@ export function useImageGeneration(ctx) {
       seed: spec.seed, // lane w24-rest (IMG-046): the seed the picture is made with, never a second copy
       width: spec.width,
       height: spec.height,
-      render_spec: spec,
+      render_spec: imageSpecOnWire(ctx.specV2, spec),
       // Lane w6-link: a run for a Script shot names it; Keep assigns the picture from the job's recipe.
       ...frameShotBody(),
       // Naming comes after the work, not before it: an unnamed run builds
@@ -556,12 +556,11 @@ export function useImageGeneration(ctx) {
     } else if (variableId && variableId.startsWith('axis:')) {
       text = compileKrea2Prompt(ctx.catalog, { ...ctx.selections, [variableId.slice(5)]: value }, ctx.intent).prompt.trim()
     }
-    return {
-      prompt: text,
-      render_spec: ctx.specV2
-        ? { schema: IMAGE_SPEC_V2, profile: prof, ...samp, negative: prof === 'raw' ? samp.negative : '', seed: seedValue, width: ctx.sizeNow.width, height: ctx.sizeNow.height, batch_size: 1, batch_index: 0, loras, files: imageEffectiveFiles(ctx.specV2, prof, ctx.fileChoices[prof]) }
-        : { schema: IMAGE_PRESENTATION.spec_schemas.v1, profile: prof, ...samp, negative: prof === 'raw' ? samp.negative : '', seed: seedValue, width: 1024, height: 1024, batch_size: 1, loras }
-    }
+    const negative = imageTakesAvoid(ctx.specV2, prof) ? samp.negative : ''
+    const spec = ctx.specV2
+      ? { schema: IMAGE_SPEC_V2, profile: prof, ...samp, negative, seed: seedValue, width: ctx.sizeNow.width, height: ctx.sizeNow.height, batch_size: 1, batch_index: 0, loras, files: imageEffectiveFiles(ctx.specV2, prof, ctx.fileChoices[prof]) }
+      : { schema: IMAGE_PRESENTATION.spec_schemas.v1, profile: prof, ...samp, negative, seed: seedValue, width: 1024, height: 1024, batch_size: 1, loras }
+    return { prompt: text, render_spec: imageSpecOnWire(ctx.specV2, spec) }
   }
   const varyCurrent = { seed: varySeed, profile: ctx.profile, ...ctx.sampling, selections: ctx.selections, loras: Object.fromEntries(ctx.renderSpec.loras.map(item => [item.file, item.strength])) }
   const keepJob = useCallback(async (jobId, name) => {

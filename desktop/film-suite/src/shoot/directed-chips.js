@@ -1,3 +1,4 @@
+import { catalogTakesAudioSwitch } from "../catalog/targets/derive-provider-target.js";
 import { FixedValue, FormatField } from "../shared/ui/components/format.js";
 // Migrated declarations: original text and comments preserved.
 import { ASPECT_RATIOS, DURATION_MIN } from "../shared/util/constants.js";
@@ -23,7 +24,7 @@ function FshDirectedChips({ wb }) {
     fixedResolution ? fshRow('r', 'Resolution', jsx(FixedValue, { text: String(fixedResolution), title: `${target?.display_label || target?.label || 'This model'} always renders at ${fixedResolution}` })) : null,
     jsx(FshSeedRow, { input: seedInput, value: wb.seed, min: 0, max: FSH_SEED_MAX, onChange: value => wb.setSeed(value) }, 'seed'),
     jsxs('div', { className: 'fsh-switches', children: [
-      target?.capabilities?.generated_audio && jsx(FshSwitch, { label: 'Audio', checked: wb.audio, onChange: wb.setAudio }, 'a'),
+      catalogTakesAudioSwitch(target) && jsx(FshSwitch, { label: 'Audio', checked: wb.audio, onChange: wb.setAudio }, 'a'),
       target?.capabilities?.grounding && jsx(FshSwitch, { label: 'Grounding', checked: wb.grounding, onChange: wb.setGrounding }, 'g')
     ] }, 'sw')
   ] })

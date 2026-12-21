@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "../../../shar
 import { IMAGE_BUILDER_DEFAULTS, IMAGE_FREE_DEFAULTS, compileKrea2Prompt, imageOwnerScope, imageTileKey } from "../../builder-model/status-poll-limit.js";
 import { KEPT_THUMB_LIMIT, KEPT_THUMB_PX, shrinkPicture } from "../../kept/kept-thumb-limit.js";
 import { IMAGE_PROMPT_DRAFT_KEY } from "../../edits/prompt-draft-keys.js";
-import { IMAGE_FILES_KEY, IMAGE_SEED_KEY, IMAGE_STYLES_KEY, IMAGE_SEED_MODES, imageSeedNext, imageSeedRead, imageSizePreset, imageFormats, IMAGE_RUN_SIZE_KEY, IMAGE_SPEC_V2, imageCustomFileOk, imageEffectiveFiles, imageFormatDims, imageModelFileName, imagePresetValues, imageRunDims, imageRunSizeRead, imageSizeOk, imageSpecV2, parseModelCatalog } from "../../model/fim-controls-open-key.js";
+import { IMAGE_FILES_KEY, IMAGE_SEED_KEY, IMAGE_STYLES_KEY, IMAGE_SEED_MODES, imageSeedNext, imageSeedRead, imageSizePreset, imageFormats, IMAGE_RUN_SIZE_KEY, IMAGE_SPEC_V2, imageCustomFileOk, imageEffectiveFiles, imageFormatDims, imageModelFileName, imagePresetValues, imageRunDims, imageRunSizeRead, imageSizeOk, imageSpecV2, imageTakesAvoid, parseModelCatalog } from "../../model/fim-controls-open-key.js";
 import { loraShortName } from "../../vary/vary-max-cells.js";
 import { loraKeyOf, loraNameOk } from "../../loras/lora-api.js";
 import { IMAGE_RUN_STYLES_KEY, IMAGE_STYLES_MAX, runStylesFind, styleItem } from "../../styles/style-api.js";
@@ -186,7 +186,7 @@ export function useImageState(ctx) {
   const sizeNow = specV2 ? imageRunDims(specV2, runSize) : { width: 1024, height: 1024 }
   const loraSpecNow = selectedLoraOptions.map(option => ({ file: option.file, strength: Number(((loraStrengths[option.key] ?? option.strength) * (profile === 'raw' ? 0.6 : 1)).toFixed(3)) }))
   const renderSpec = specV2
-    ? { schema: IMAGE_SPEC_V2, profile, ...sampling, negative: profile === 'raw' ? sampling.negative : '', seed, width: sizeNow.width, height: sizeNow.height, batch_size: runSize.batch, batch_index: 0, loras: loraSpecNow, files: effectiveFiles }
+    ? { schema: IMAGE_SPEC_V2, profile, ...sampling, negative: imageTakesAvoid(specV2, profile) ? sampling.negative : '', seed, width: sizeNow.width, height: sizeNow.height, batch_size: runSize.batch, batch_index: 0, loras: loraSpecNow, files: effectiveFiles }
     : { schema: IMAGE_PRESENTATION.spec_schemas.v1, profile, ...sampling, seed, width: 1024, height: 1024, batch_size: 1, loras: loraSpecNow }
   // The other pictures of a run (v2, batch > 1): picture 0 is `job` and is
   // followed as before; the rest are polled here, one picture per job.

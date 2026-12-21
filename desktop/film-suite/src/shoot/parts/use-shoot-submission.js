@@ -1,5 +1,5 @@
 // Stage F3a: useShootSubmission; preserve call position and hook order.
-import { generationSubmissionContract, providerLabelFromCatalog, targetLabelFromCatalog } from "../../catalog/targets/derive-provider-target.js";
+import { catalogTakesAudioSwitch, generationSubmissionContract, providerLabelFromCatalog, targetLabelFromCatalog } from "../../catalog/targets/derive-provider-target.js";
 import { rememberOwnTakes } from "../panel/shot-history.js";
 import { imageOwnerScope } from "../../image/builder-model/status-poll-limit.js";
 import { buildGenerationPayload, projectRefForContext, versionedOutputDestination } from "../../project/context/project-state-keys.js";
@@ -124,7 +124,7 @@ export function useShootSubmission(ctx) {
       aspect_ratio: ctx.aspectRatio,
       duration: ctx.durationSeconds === null ? 'auto' : ctx.durationSeconds,
       resolution: '720p',
-      generate_audio: ctx.audio,
+      ...(catalogTakesAudioSwitch(ctx.selectedTarget) ? { generate_audio: ctx.audio } : {}),
       grounding: ctx.grounding
     }
     if (ctx.seed.trim()) args.seed = Number(ctx.seed)

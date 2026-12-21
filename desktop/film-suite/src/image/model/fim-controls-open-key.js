@@ -164,6 +164,14 @@ function imageEffectiveFiles(spec, profile, choice, live = null) {
   return out
 }
 
+export const imageTakesAvoid = (specV2, profile) => specV2?.profiles?.[profile]?.negative_allowed ?? (profile === 'raw')
+export const imageSpecOnWire = (specV2, spec) => {
+  // Older backends require the empty placeholder; stored specs keep it in both cases.
+  if (specV2?.omit_unsupported_negative !== true || imageTakesAvoid(specV2, spec.profile)) return spec
+  const { negative, ...wire } = spec
+  return wire
+}
+
 const imageV1Spec = spec => ({ schema: IMAGE_PRESENTATION.spec_schemas.v1, profile: spec.profile, steps: spec.steps, cfg: spec.cfg, sampler: spec.sampler, scheduler: spec.scheduler, negative: spec.negative, seed: spec.seed, width: 1024, height: 1024, batch_size: 1, loras: spec.loras })
 const imageIs422 = error => Boolean(error && (error.statusCode === 422 || /^422\b/.test(String(error.message || error))))
 const imageMegapixels = (w, h) => (w * h / 1_048_576).toFixed(2) + ' MP'

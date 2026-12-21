@@ -1,5 +1,5 @@
 // Stage F3a: renderClassicCreate; preserve call position and hook order.
-import { CatalogMediaSlots, CatalogSettings, providerLabelFromCatalog } from "../../../catalog/targets/derive-provider-target.js";
+import { CatalogMediaSlots, CatalogSettings, catalogTakesAudioSwitch, providerLabelFromCatalog } from "../../../catalog/targets/derive-provider-target.js";
 import { formatMusicTime } from "../../../music/transport/format-music-time.js";
 import { Field, GroupLabel, Slider, ToggleRow } from "../../../shared/ui/primitives/slider.js";
 import { dropHasMedia } from "../../../shared/ui/thumbnails/media-stream-url.js";
@@ -388,7 +388,7 @@ return jsxs('div', {
                               })
                             ]
                           }),
-                          ctx.selectedTarget?.capabilities?.generated_audio && jsx(ToggleRow, {
+                          catalogTakesAudioSwitch(ctx.selectedTarget) && jsx(ToggleRow, {
                             id: 'film-suite-audio',
                             label: 'Synchronized audio',
                             hint: 'Generate sound with the clip.',

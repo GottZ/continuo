@@ -5,6 +5,7 @@ import { IMAGE_BUILDER_AXES, IMAGE_SEGMENT_AXES, IMAGE_SEGMENT_TONE, joinWithAnd
 import { BuilderStrip, CompiledPromptView, IMAGE_WORKBENCH_CSS, savedAgo } from "../builder-ui/image-workbench-css.js";
 import { ImageRunSpecs, KeptPictureList, KeptPictureView, imageStateLabel } from "../kept/kept-thumb-limit.js";
 import { VaryOneSetting } from "../vary/vary-max-cells.js";
+import { imageTakesAvoid } from "../model/fim-controls-open-key.js";
 import { useImageWorkbench } from "./use-image-workbench.js";
 import { Button, EmptyState, GlyphSpinner, Input, KbdGroup, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, StatusDot, Textarea } from "@hermes/plugin-sdk";
 import { jsx, jsxs } from "react/jsx-runtime";
@@ -353,7 +354,7 @@ function ImageWorkbenchPane() {
             ...[['Steps', 'steps', 1, 100, 1], ['CFG', 'cfg', 0.1, 20, 0.1]].map(([label, key, min, max, step]) => jsxs('label', { children: [label, jsx('input', { type: 'number', 'aria-label': label, min, max, step, value: sampling[key], onChange: event => { const n = Number(event.target.value); if (Number.isFinite(n) && n >= min && n <= max) setSampling(key, n) } }, 'input')] }, key)),
             ...[['Sampler', 'sampler', catalog?.sampling?.samplers || ['euler']], ['Scheduler', 'scheduler', catalog?.sampling?.schedulers || ['simple']]].map(([label, key, choices]) => jsxs('label', { children: [label, jsx('select', { 'aria-label': label, value: sampling[key], onChange: event => setSampling(key, event.target.value), children: choices.map(value => jsx('option', { value, children: value }, value)) }, 'select')] }, key)),
             jsxs('label', { children: ['Batch', jsx('select', { 'aria-label': 'Batch', value: '1', disabled: true, children: jsx('option', { value: '1', children: '1 image' }) }, 'select')] }, 'batch'),
-            profile === 'raw' ? jsxs('label', { style: { gridColumn: '1/-1' }, children: ['Negative prompt · empty by default', jsx('input', { style: { width: '100%' }, 'aria-label': 'Negative prompt', value: sampling.negative, onChange: event => setSampling('negative', event.target.value) }, 'input')] }, 'negative') : null,
+            imageTakesAvoid(w.specV2, profile) ? jsxs('label', { style: { gridColumn: '1/-1' }, children: ['Negative prompt · empty by default', jsx('input', { style: { width: '100%' }, 'aria-label': 'Negative prompt', value: sampling.negative, onChange: event => setSampling('negative', event.target.value) }, 'input')] }, 'negative') : null,
             selectedLoraOptions.map(option => jsxs('label', { className: 'iwb-lora-control', children: [
               option.label,
               jsx('input', { type: 'range', style: { width: 150, height: 24 }, min: 0, max: 2, step: 0.05, 'aria-label': `${option.label} strength`, value: loraStrengths[option.key] ?? option.strength, onChange: event => setLoraStrengths(current => ({ ...current, [option.key]: Number(event.target.value) })) }, 'range'),

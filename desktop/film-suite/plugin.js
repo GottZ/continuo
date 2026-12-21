@@ -52106,6 +52106,7 @@ var isCatalogMediaKind = (kind) => Object.prototype.hasOwnProperty.call(CATALOG_
 function catalogControls(target) {
   return target && Array.isArray(target.controls) ? target.controls.filter((control) => control && typeof control.id === "string") : [];
 }
+var catalogTakesAudioSwitch = (target) => catalogControls(target).some((control) => control.id === "generate_audio" && control.kind === "boolean");
 function catalogControlLabel(target, control) {
   if (control && control.label && !(control.label === control.id && CATALOG_CONTROL_LABELS[control.id])) return control.label;
   return control && CATALOG_CONTROL_LABELS[control.id] || control && control.id || "";
@@ -62839,7 +62840,7 @@ function FshDirectedChips({ wb }) {
     fixedResolution ? fshRow("r", "Resolution", jsx26(FixedValue, { text: String(fixedResolution), title: `${target?.display_label || target?.label || "This model"} always renders at ${fixedResolution}` })) : null,
     jsx26(FshSeedRow, { input: seedInput, value: wb.seed, min: 0, max: FSH_SEED_MAX, onChange: (value) => wb.setSeed(value) }, "seed"),
     jsxs21("div", { className: "fsh-switches", children: [
-      target?.capabilities?.generated_audio && jsx26(FshSwitch, { label: "Audio", checked: wb.audio, onChange: wb.setAudio }, "a"),
+      catalogTakesAudioSwitch(target) && jsx26(FshSwitch, { label: "Audio", checked: wb.audio, onChange: wb.setAudio }, "a"),
       target?.capabilities?.grounding && jsx26(FshSwitch, { label: "Grounding", checked: wb.grounding, onChange: wb.setGrounding }, "g")
     ] }, "sw")
   ] });
@@ -66508,7 +66509,7 @@ function useShootSubmission(ctx) {
       aspect_ratio: ctx.aspectRatio,
       duration: ctx.durationSeconds === null ? "auto" : ctx.durationSeconds,
       resolution: "720p",
-      generate_audio: ctx.audio,
+      ...catalogTakesAudioSwitch(ctx.selectedTarget) ? { generate_audio: ctx.audio } : {},
       grounding: ctx.grounding
     };
     if (ctx.seed.trim()) args.seed = Number(ctx.seed);
@@ -73334,6 +73335,12 @@ function imageEffectiveFiles(spec, profile, choice, live2 = null) {
   }
   return out2;
 }
+var imageTakesAvoid = (specV2, profile) => specV2?.profiles?.[profile]?.negative_allowed ?? profile === "raw";
+var imageSpecOnWire = (specV2, spec) => {
+  if (specV2?.omit_unsupported_negative !== true || imageTakesAvoid(specV2, spec.profile)) return spec;
+  const { negative, ...wire } = spec;
+  return wire;
+};
 var imageV1Spec = (spec) => ({ schema: IMAGE_PRESENTATION.spec_schemas.v1, profile: spec.profile, steps: spec.steps, cfg: spec.cfg, sampler: spec.sampler, scheduler: spec.scheduler, negative: spec.negative, seed: spec.seed, width: 1024, height: 1024, batch_size: 1, loras: spec.loras });
 var imageIs422 = (error) => Boolean(error && (error.statusCode === 422 || /^422\b/.test(String(error.message || error))));
 var imageMegapixels = (w, h) => (w * h / 1048576).toFixed(2) + " MP";
@@ -82674,6 +82681,7 @@ var unb64 = (s) => {
 function useImageOutpaint({ doc: doc2, dev = null, crop = null, shown = null, original = null, mode, scope, pictureJob, publish: publish2 }) {
   const [margins, setMargins] = useState(ZERO);
   const [prompt, setPrompt] = useState("");
+  const [avoidByModel, setAvoidByModel] = useState({});
   const [variants, setVariants] = useState(1);
   const [seed, setSeed] = useState(0);
   const [models, setModels] = useState([]);
@@ -82713,6 +82721,7 @@ function useImageOutpaint({ doc: doc2, dev = null, crop = null, shown = null, or
     const n = Number.isInteger(req.variants) ? Math.max(1, Math.min(VARIANTS_MAX, req.variants)) : variants;
     const sd = Number.isInteger(req.seed) ? req.seed : seed;
     const fam = typeof req.model === "string" && req.model ? req.model : model;
+    const negative = editTakesAvoid(fam, "outpaint") ? (avoidByModel[fam] || "").trim() : "";
     if (!doc2 || !scope || !pictureJob) return { ok: false, reason: why || "Not ready" };
     if (busy2) return { ok: false, reason: "An edit is running" };
     const bad2 = outpaintCanvasWhy(m, W3, H3);
@@ -82735,6 +82744,7 @@ function useImageOutpaint({ doc: doc2, dev = null, crop = null, shown = null, or
         // w45-s9: the agent's Outpaint names its action
         operation: "outpaint",
         prompt: text2 || null,
+        ...negative ? { negative } : {},
         variants: n,
         seed: sd,
         ...fam ? { model: { family: fam } } : {},
@@ -82904,6 +82914,16 @@ function useImageOutpaint({ doc: doc2, dev = null, crop = null, shown = null, or
       }
       e.stopPropagation();
     } }, "t")] }, "p"),
+    editTakesAvoid(model, "outpaint") ? jsxs49("label", { className: "fw-gen-field", children: [jsx57("span", { className: "fw-lbl", children: "Avoid" }, "l"), jsx57("textarea", { className: "fw-gen-text", rows: 2, value: avoidByModel[model] || "", "data-testid": "fw-op-avoid", onChange: (e) => {
+      const value = e.target.value;
+      setAvoidByModel((old) => ({ ...old, [model]: value }));
+    }, onKeyDown: (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !why) {
+        e.preventDefault();
+        run();
+      }
+      e.stopPropagation();
+    } }, "t")] }, "avoid") : null,
     jsxs49("div", { className: "fw-prow", children: [jsx57("span", { className: "fw-lbl", children: "Variants" }, "l"), jsx57("div", { className: "fw-pctl", children: jsx57(FwNumber, { label: "Variants", testid: "fw-op-variants", value: variants, min: 1, max: VARIANTS_MAX, integer: true, onCommit: (v) => setVariants(Math.max(1, Math.min(VARIANTS_MAX, Math.round(v)))) }) }, "c")] }, "n"),
     jsxs49("div", { className: "fw-prow", children: [jsx57("span", { className: "fw-lbl", children: "Seed" }, "l"), jsx57("div", { className: "fw-pctl", children: jsx57(FwNumber, { label: "Seed", testid: "fw-op-seed", value: seed, min: 0, max: 2 ** 31 - 1, integer: true, onCommit: (v) => setSeed(Math.max(0, Math.round(v))) }) }, "c")] }, "sd"),
     jsxs49("div", { className: "fw-btnrow fw-btnrow2", children: [
@@ -88215,7 +88235,7 @@ function generationRows({ w, sampling, setSampling, catalog, seed, seedShown = s
       lbl2("Batch", { onDoubleClick: () => w.setRunSize({ batch: 1 }) }),
       jsx74(FwNumber, { label: "Batch", testid: "fw-batch", value: w.runSize.batch, min: spec.batch.min, max: spec.batch.max, integer: true, steppers: false, spin: true, onCommit: (n) => w.setRunSize({ batch: n }) }, "n")
     ] }, "batch"),
-    profile === "raw" ? jsxs63("label", { className: "fw-field", children: [label("Negative prompt"), jsx74("input", { type: "text", className: "fw-input", "aria-label": "Negative prompt", placeholder: "None", value: sampling.negative, onChange: (event) => setSampling("negative", event.target.value) }, "i")] }, "neg") : null
+    imageTakesAvoid(w.specV2, profile) ? jsxs63("label", { className: "fw-field", children: [label("Negative prompt"), jsx74("input", { type: "text", className: "fw-input", "aria-label": "Negative prompt", placeholder: "None", value: sampling.negative, onChange: (event) => setSampling("negative", event.target.value) }, "i")] }, "neg") : null
   ];
 }
 var GENERATION_CSS = `
@@ -89452,7 +89472,7 @@ function useImageState(ctx) {
   }), []);
   const sizeNow = specV2 ? imageRunDims(specV2, runSize) : { width: 1024, height: 1024 };
   const loraSpecNow = selectedLoraOptions.map((option) => ({ file: option.file, strength: Number(((loraStrengths[option.key] ?? option.strength) * (profile === "raw" ? 0.6 : 1)).toFixed(3)) }));
-  const renderSpec = specV2 ? { schema: IMAGE_SPEC_V2, profile, ...sampling, negative: profile === "raw" ? sampling.negative : "", seed, width: sizeNow.width, height: sizeNow.height, batch_size: runSize.batch, batch_index: 0, loras: loraSpecNow, files: effectiveFiles } : { schema: IMAGE_PRESENTATION.spec_schemas.v1, profile, ...sampling, seed, width: 1024, height: 1024, batch_size: 1, loras: loraSpecNow };
+  const renderSpec = specV2 ? { schema: IMAGE_SPEC_V2, profile, ...sampling, negative: imageTakesAvoid(specV2, profile) ? sampling.negative : "", seed, width: sizeNow.width, height: sizeNow.height, batch_size: runSize.batch, batch_index: 0, loras: loraSpecNow, files: effectiveFiles } : { schema: IMAGE_PRESENTATION.spec_schemas.v1, profile, ...sampling, seed, width: 1024, height: 1024, batch_size: 1, loras: loraSpecNow };
   const [runJobs, setRunJobsState] = useState([]);
   const runJobsRef = useRef([]);
   const setRunJobs = (next) => {
@@ -90397,7 +90417,7 @@ function useImageGeneration(ctx) {
       // lane w24-rest (IMG-046): the seed the picture is made with, never a second copy
       width: spec.width,
       height: spec.height,
-      render_spec: spec,
+      render_spec: imageSpecOnWire(ctx.specV2, spec),
       // Lane w6-link: a run for a Script shot names it; Keep assigns the picture from the job's recipe.
       ...frameShotBody(),
       // Naming comes after the work, not before it: an unnamed run builds
@@ -90502,10 +90522,9 @@ function useImageGeneration(ctx) {
     } else if (variableId && variableId.startsWith("axis:")) {
       text2 = compileKrea2Prompt(ctx.catalog, { ...ctx.selections, [variableId.slice(5)]: value }, ctx.intent).prompt.trim();
     }
-    return {
-      prompt: text2,
-      render_spec: ctx.specV2 ? { schema: IMAGE_SPEC_V2, profile: prof, ...samp, negative: prof === "raw" ? samp.negative : "", seed: seedValue, width: ctx.sizeNow.width, height: ctx.sizeNow.height, batch_size: 1, batch_index: 0, loras, files: imageEffectiveFiles(ctx.specV2, prof, ctx.fileChoices[prof]) } : { schema: IMAGE_PRESENTATION.spec_schemas.v1, profile: prof, ...samp, negative: prof === "raw" ? samp.negative : "", seed: seedValue, width: 1024, height: 1024, batch_size: 1, loras }
-    };
+    const negative = imageTakesAvoid(ctx.specV2, prof) ? samp.negative : "";
+    const spec = ctx.specV2 ? { schema: IMAGE_SPEC_V2, profile: prof, ...samp, negative, seed: seedValue, width: ctx.sizeNow.width, height: ctx.sizeNow.height, batch_size: 1, batch_index: 0, loras, files: imageEffectiveFiles(ctx.specV2, prof, ctx.fileChoices[prof]) } : { schema: IMAGE_PRESENTATION.spec_schemas.v1, profile: prof, ...samp, negative, seed: seedValue, width: 1024, height: 1024, batch_size: 1, loras };
+    return { prompt: text2, render_spec: imageSpecOnWire(ctx.specV2, spec) };
   };
   const varyCurrent = { seed: varySeed, profile: ctx.profile, ...ctx.sampling, selections: ctx.selections, loras: Object.fromEntries(ctx.renderSpec.loras.map((item) => [item.file, item.strength])) };
   const keepJob = useCallback(async (jobId, name2) => {
@@ -128502,7 +128521,7 @@ function renderClassicCreate(ctx) {
                       })
                     ]
                   }),
-                  ctx.selectedTarget?.capabilities?.generated_audio && jsx168(ToggleRow, {
+                  catalogTakesAudioSwitch(ctx.selectedTarget) && jsx168(ToggleRow, {
                     id: "film-suite-audio",
                     label: "Synchronized audio",
                     hint: "Generate sound with the clip.",
@@ -136924,7 +136943,7 @@ function ImageWorkbenchPane() {
             } }, "input")] }, key)),
             ...[["Sampler", "sampler", catalog?.sampling?.samplers || ["euler"]], ["Scheduler", "scheduler", catalog?.sampling?.schedulers || ["simple"]]].map(([label2, key, choices]) => jsxs169("label", { children: [label2, jsx192("select", { "aria-label": label2, value: sampling[key], onChange: (event) => setSampling(key, event.target.value), children: choices.map((value) => jsx192("option", { value, children: value }, value)) }, "select")] }, key)),
             jsxs169("label", { children: ["Batch", jsx192("select", { "aria-label": "Batch", value: "1", disabled: true, children: jsx192("option", { value: "1", children: "1 image" }) }, "select")] }, "batch"),
-            profile === "raw" ? jsxs169("label", { style: { gridColumn: "1/-1" }, children: ["Negative prompt · empty by default", jsx192("input", { style: { width: "100%" }, "aria-label": "Negative prompt", value: sampling.negative, onChange: (event) => setSampling("negative", event.target.value) }, "input")] }, "negative") : null,
+            imageTakesAvoid(w.specV2, profile) ? jsxs169("label", { style: { gridColumn: "1/-1" }, children: ["Negative prompt · empty by default", jsx192("input", { style: { width: "100%" }, "aria-label": "Negative prompt", value: sampling.negative, onChange: (event) => setSampling("negative", event.target.value) }, "input")] }, "negative") : null,
             selectedLoraOptions.map((option) => jsxs169("label", { className: "iwb-lora-control", children: [
               option.label,
               jsx192("input", { type: "range", style: { width: 150, height: 24 }, min: 0, max: 2, step: 0.05, "aria-label": `${option.label} strength`, value: loraStrengths[option.key] ?? option.strength, onChange: (event) => setLoraStrengths((current2) => ({ ...current2, [option.key]: Number(event.target.value) })) }, "range"),

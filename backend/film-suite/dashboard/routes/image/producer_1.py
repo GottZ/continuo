@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import copy
 
-
 @project_router.post("/projects/film-image/inspect")
 async def film_image_inspect(request: FilmImageInspectRequest) -> dict[str, Any]:
     """Inspect one Film binding through a trusted cached-project handoff.
@@ -101,12 +100,13 @@ def _render_spec_v2_catalog(spec_module: Any) -> dict[str, Any]:
         profiles[profile] = {
             "values": {key: default[key] for key in ("steps", "cfg", "sampler", "scheduler")},
             "files": dict(default["files"]),
-            "negative_allowed": profile != "turbo",
+            "negative_allowed": spec_module.negative_allowed(profile),
         }
     return {
         "schema": spec_module.SCHEMA_V2,
         "files": files,
         "profiles": profiles,
+        "omit_unsupported_negative": True,
         "batch": {"min": spec_module.V2_BATCH_MIN, "max": spec_module.V2_BATCH_MAX},
         "size": {"min_px": spec_module.V2_SIZE_MIN, "max_px": spec_module.V2_SIZE_MAX,
                  "step": spec_module.V2_SIZE_STEP, "max_pixels": spec_module.V2_MAX_PIXELS},

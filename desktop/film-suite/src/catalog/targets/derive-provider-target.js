@@ -72,6 +72,8 @@ const isCatalogMediaKind = kind => Object.prototype.hasOwnProperty.call(CATALOG_
 function catalogControls(target) {
   return target && Array.isArray(target.controls) ? target.controls.filter(control => control && typeof control.id === 'string') : []
 }
+// Sound in the output does not imply a user-settable generation switch.
+export const catalogTakesAudioSwitch = target => catalogControls(target).some(control => control.id === 'generate_audio' && control.kind === 'boolean')
 function catalogControlLabel(target, control) {
   // A label that only repeats the id (sampler_name) is no label: use the word.
   if (control && control.label && !(control.label === control.id && CATALOG_CONTROL_LABELS[control.id])) return control.label

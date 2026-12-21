@@ -21,7 +21,8 @@ module.exports = PL => async () => {
   // The fake edit routes (installed before Edit opens, so the capabilities read is this one).
   await PL.page.evaluate(() => {
     const S = window.__fake
-    S.p10 = { calls: [], refused: [], records: {} }
+    S.p10 = { calls: [], refused: [], records: {}, createBody: null }
+    S.v2cat.omit_unsupported_negative = true
     const hex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, '0')).join('')
     const disc = (rgb) => { const c = document.createElement('canvas'); c.width = 600; c.height = 400; const g = c.getContext('2d'); g.fillStyle = `rgb(${rgb})`; g.beginPath(); g.arc(300, 200, 60, 0, Math.PI * 2); g.fill(); return c.toDataURL('image/png').split(',')[1] }
     const op = (strength, negative_allowed = false) => ({ available: true, strength, negative_allowed })
@@ -32,6 +33,11 @@ module.exports = PL => async () => {
       variants: rec.jobs.map((id, i) => ({ variant_index: i, seed: rec.seed + i, image_producer_job_id: id, state: 'done', raw_state: 'published', result: 'available' })) })
     const prev = window.fakeRest
     window.fakeRest = async (url, opts = {}) => {
+      if (url === '/projects/image-producer/submit') {
+        const spec = opts.body.render_spec
+        S.p10.createBody = structuredClone(spec)
+        return prev(url, { ...opts, body: { ...opts.body, render_spec: { ...spec, negative: spec.negative ?? '' } } })
+      }
       if (!url.startsWith('/image/edit') || url.startsWith('/image/edits/')) return prev(url, opts)
       if (url.startsWith('/image/edit/capabilities')) return JSON.parse(JSON.stringify(caps))
       if (url === '/image/edit' && opts.method === 'POST') {
@@ -55,6 +61,9 @@ module.exports = PL => async () => {
   await PL.page.fill(q('textarea[aria-label="Prompt"]'), 'a red apple on grey')
   await PL.page.click(q('[data-testid="fim-generate"]'))
   await wait(s => { const i = document.querySelector(s + '[data-testid="image-result"] img'); return i && i.naturalWidth === 600 }, IM, 15000)
+  const wireSpec = await PL.page.evaluate(() => window.__fake.p10.createBody)
+  PL.step(wireSpec?.profile === 'turbo' && wireSpec.cfg === 1 && !Object.hasOwn(wireSpec, 'negative'),
+    'Turbo submits CFG but omits Avoid: ' + JSON.stringify({ profile: wireSpec?.profile, cfg: wireSpec?.cfg, negativeOnWire: Object.hasOwn(wireSpec || {}, 'negative') }))
   await PL.page.click(q('[data-ws="edit"]'))
   await wait(s => Boolean(document.querySelector(s + '[data-testid="fw-emode-generate"]')), IM)
   await PL.page.click(q('[data-testid="fw-dock-tab-controls"]')).catch(() => {})
@@ -170,5 +179,17 @@ module.exports = PL => async () => {
   PL.step(shown && firstAvoid?.model?.family === 'qwen-image-2.1' && firstAvoid.negative === 'lettering and logos',
     'Avoid on the capable Edit model is sent in the request: ' + JSON.stringify({ shown, negative: firstAvoid?.negative }))
 
+  await PL.page.click(q('[data-testid="fw-emode-crop"]'))
+  await PL.page.waitForSelector(q('[data-testid="fw-op-model"] select'))
+  await PL.page.selectOption(q('[data-testid="fw-op-model"] select'), 'qwen-image-2.1')
+  const outAvoid = PL.page.getByTestId('fw-op-avoid')
+  const outShown = await outAvoid.isVisible()
+  if (outShown) await outAvoid.fill('no lettering in the margin')
+  await PL.page.fill(q('[data-testid="fw-op-left"] input'), '32'); await PL.page.keyboard.press('Tab')
+  await PL.page.click(q('[data-testid="fw-op-run"]'))
+  await wait(n => window.__fake.p10.calls.length === n, n1 + 2)
+  const outBody = await PL.page.evaluate(() => window.__fake.p10.calls.at(-1))
+  PL.step(outShown && outBody?.operation === 'outpaint' && outBody.negative === 'no lettering in the margin',
+    'Avoid on the capable Outpaint model is sent in the request: ' + JSON.stringify({ outShown, negative: outBody?.negative }))
   PL.frame = null; PL.v2Mode = null
 }

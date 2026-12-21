@@ -11,7 +11,7 @@ import { FieldRow } from "../../shared/ui/components/workstation.js";
 import { FORMAT_CUSTOM, FormatField, SizeFields } from "../../shared/ui/components/format.js";
 import { FwIcon } from "../../shared/ui/icons.js";
 import { FwButton, FwNumber, FwSelect } from "../../shared/ui/primitives/slider.js";
-import { imageDimsAt, imageFormats, imageMegapixels, imageMpRange, imageMpReach, imageMpValue, imageRandomSeed, imageRunDims, imageSizePreset, IMAGE_MODEL_FALLBACK, imagePresetValues, IMAGE_RUN_SIZE_DEFAULT, IMAGE_SEED_DEFAULT } from "../model/fim-controls-open-key.js";
+import { imageTakesAvoid, imageDimsAt, imageFormats, imageMegapixels, imageMpRange, imageMpReach, imageMpValue, imageRandomSeed, imageRunDims, imageSizePreset, IMAGE_MODEL_FALLBACK, imagePresetValues, IMAGE_RUN_SIZE_DEFAULT, IMAGE_SEED_DEFAULT } from "../model/fim-controls-open-key.js";
 
 const SEED_MODES = [['fixed', 'lock', 'Fixed'], ['increment', 'seed-inc', 'Increment'], ['decrement', 'seed-dec', 'Decrement'], ['random', 'shuffle', 'Random']]
 const SEED_MODE_TITLE = { fixed: 'Fixed: every run uses this seed', increment: 'Increment: +1 per picture after each run', decrement: 'Decrement: −1 per picture after each run', random: 'Random each run' }
@@ -117,7 +117,7 @@ function generationRows({ w, sampling, setSampling, catalog, seed, seedShown = s
       lbl2('Batch', { onDoubleClick: () => w.setRunSize({ batch: 1 }) }),
       jsx(FwNumber, { label: 'Batch', testid: 'fw-batch', value: w.runSize.batch, min: spec.batch.min, max: spec.batch.max, integer: true, steppers: false, spin: true, onCommit: n => w.setRunSize({ batch: n }) }, 'n')
     ] }, 'batch'),
-    profile === 'raw' ? jsxs('label', { className: 'fw-field', children: [label('Negative prompt'), jsx('input', { type: 'text', className: 'fw-input', 'aria-label': 'Negative prompt', placeholder: 'None', value: sampling.negative, onChange: event => setSampling('negative', event.target.value) }, 'i')] }, 'neg') : null
+    imageTakesAvoid(w.specV2, profile) ? jsxs('label', { className: 'fw-field', children: [label('Negative prompt'), jsx('input', { type: 'text', className: 'fw-input', 'aria-label': 'Negative prompt', placeholder: 'None', value: sampling.negative, onChange: event => setSampling('negative', event.target.value) }, 'i')] }, 'neg') : null
   ]
 }
 

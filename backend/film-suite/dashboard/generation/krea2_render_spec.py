@@ -138,6 +138,18 @@ def default_spec(seed: int, width: int, height: int) -> dict[str, Any]:
             "width": width, "height": height, "batch_size": 1, "negative": "", "loras": []}
 
 
+def negative_allowed(profile: str) -> bool:
+    return profile == "raw"
+
+
+def validate_submit_spec(value: dict[str, Any]) -> dict[str, Any]:
+    """The submit may omit an unused input; saved render specs stay canonical."""
+    profile = value.get("profile")
+    if isinstance(profile, str) and profile in MODELS and not negative_allowed(profile) and "negative" not in value:
+        value = {**value, "negative": ""}
+    return validate_spec(value, check_files=False)
+
+
 def validate_spec(value: Any, *, model_root: Path | None = None, check_files: bool = True) -> dict[str, Any]:
     """Shape, bounds and (``check_files``) whether ComfyUI can load every named file.
 
@@ -389,7 +401,7 @@ def _validate_spec_v1(value: Any, *, model_root: Path | None = None, model_file:
         raise ValueError("render_spec cfg invalid")
     if type(spec["sampler"]) is not str or type(spec["scheduler"]) is not str or spec["sampler"] not in SAMPLERS or spec["scheduler"] not in SCHEDULERS:
         raise ValueError("render_spec sampler/scheduler invalid")
-    if type(spec["negative"]) is not str or len(spec["negative"]) > 8192 or (spec["profile"] == "turbo" and spec["negative"]):
+    if type(spec["negative"]) is not str or len(spec["negative"]) > 8192 or (not negative_allowed(spec["profile"]) and spec["negative"]):
         raise ValueError("render_spec negative invalid")
     if not isinstance(spec["loras"], list) or len(spec["loras"]) > LORA_MAX:
         raise ValueError("render_spec loras invalid")
