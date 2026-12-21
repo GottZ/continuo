@@ -348,27 +348,29 @@ def test_targets_list_only_real_controls_and_fail_closed_when_the_engine_is_off(
 
 def test_waiting_takes_are_listed_and_only_one_ledger_row_is_active_at_a_time(env):
     line, _fisher = _cast(env)
-    gate = __import__("threading").Event()
+    gate = threading.Event()
+    progress_sampled = threading.Event()
     real_history = env.engine.history
     seen = []
 
     def slow(prompt_id):
         seen.append(len([r for r in env.jobs.list_recent(project_id=env.ref["project_id"]) if r.state in ("queued", "running")]))
-        if seen.count(seen[-1]) == 1 and len(seen) % 2:
+        if len(seen) == 1:
             return None  # still running once: the runner reads its progress
+        # The runner has published the sample before its next history check.
+        progress_sampled.set()
         gate.wait(30)
         return real_history(prompt_id)
     env.engine.history = slow
-    env.call("continuo_voice_generate", project_ref=env.ref, line_id=line["id"], target_id="drama3-clone-v1", count=3, values={"seed": 5})
-    for _ in range(100):
+    try:
+        env.call("continuo_voice_generate", project_ref=env.ref, line_id=line["id"], target_id="drama3-clone-v1", count=3, values={"seed": 5})
+        assert progress_sampled.wait(5), "The runner did not reach the history check after sampling progress"
         listed = env.call("continuo_voice_takes", project_ref=env.ref, line_id=line["id"])["data"]["takes"]
-        if [t["state"] for t in listed] == ["running", "waiting", "waiting"]:
-            break
-        __import__("time").sleep(0.05)
-    assert [t["state"] for t in listed] == ["running", "waiting", "waiting"] and [t["seed"] for t in listed] == [5, 6, 7]
-    assert listed[0]["progress"] == 0.5 and listed[1]["studio_job_id"] is None
-    gate.set()
-    env.settle()
+        assert [t["state"] for t in listed] == ["running", "waiting", "waiting"] and [t["seed"] for t in listed] == [5, 6, 7]
+        assert listed[0]["progress"] == 0.5 and listed[1]["studio_job_id"] is None
+    finally:
+        gate.set()
+        env.settle()
     assert seen and max(seen) == 1
     assert [t["state"] for t in env.call("continuo_voice_takes", project_ref=env.ref)["data"]["takes"]] == ["ready"] * 3
 
