@@ -24,6 +24,7 @@
  */
 const fs = require('fs')
 const path = require('path')
+const { createHash } = require('node:crypto')
 const evidenceStart = performance.now()
 const ZONE = require('./lib/fixed-zone.cjs') // first: fixed TZ for Node-side date math; locale + timezoneId for the page
 const TYPE_SCALE = require('./lib/type-scale.cjs') // also sets globalThis.__typeFloor for Node-side asserts
@@ -324,21 +325,31 @@ const THEME = `
   let failed = false
   let steps = 0
   let section = 'Setup'
-  const occurrences = new Map(), ordinals = new Map()
+  const occurrences = new Map(), sources = new Map()
+  const callSite = frame => {
+    const loc = /^\s*at (?:.*? \()?(.*):(\d+):\d+\)?$/.exec(frame || '')
+    if (!loc || !path.isAbsolute(loc[1])) return 'unlocated'
+    const file = path.relative(__dirname, loc[1])
+    if (file.startsWith('..') || path.isAbsolute(file)) return 'unlocated'
+    if (!sources.has(file)) {
+      try { sources.set(file, fs.readFileSync(loc[1], 'utf8').split(/\r?\n/)) }
+      catch { return 'unlocated' }
+    }
+    // Use the source text, not its line number or the runtime measurement, as the legacy step anchor.
+    const anchor = (sources.get(file)[Number(loc[2]) - 1] || '').trim()
+    return `${file.split(path.sep).join('/')}:${createHash('sha256').update(anchor).digest('hex').slice(0, 16)}`
+  }
   const step = (ok, msg, evidence) => {
     steps += 1
     console.log(`${ok ? 'ok' : 'FAIL'}: ${msg}`)
     if (!ok) failed = true
     if (!report) return
-    const ordinal = (ordinals.get(section) || 0) + 1
-    ordinals.set(section, ordinal)
-    // Legacy steps keep section-relative ordinals; dynamic observation text is never an ID.
-    const key = `${section}/${evidence?.id ?? `check-${ordinal}`}`
+    const key = `${section}/${evidence?.id ?? callSite(new Error().stack?.split('\n')[2])}`
     const occurrence = (occurrences.get(key) || 0) + 1
     occurrences.set(key, occurrence)
     report({ event: 'step', section, id: occurrence === 1 ? key : `${key}#${occurrence}`,
       state: ok ? 'pass' : 'fail', reason: ok ? null : evidence?.reason ?? 'assertion failed',
-      observed: evidence?.observed ?? String(msg) })
+      observed: evidence && 'observed' in evidence ? evidence.observed : String(msg) })
   }
   const scoped = async (name, fn) => {
     const previous = section

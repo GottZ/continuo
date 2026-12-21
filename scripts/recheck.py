@@ -18,6 +18,11 @@ import uuid
 MASK = "page-live:MaskB"
 VIDEO = "page-live:P9Video"
 LAYOUT = tuple(f"page-live:{s}" for s in ("Layout", "R1", "R2A", "R2B", "core"))
+REQUIRED_STEPS = {
+    MASK: ("MaskB/depth-eyedropper",),
+    VIDEO: ("P9Video/generate-line-wrap",),
+    "page-live:core": ("Vocabulary/coverage", "C21/take-name"),
+}
 GEOMETRY = "backend:tests/backend/test_image_geometry_jobs.py"
 ZONE = "backend:tests/backend/test_gate_fixed_env.py"
 CACHE = "backend:tests/backend/test_gate_cache.py"
@@ -96,9 +101,12 @@ def verify_ui(job, rc, rows):
             raise ValueError(f"{job}: invalid step state at {name}")
     if rows[-1].get("steps") != len(ids):
         raise ValueError(f"{job}: step count disagrees with finish")
-    required = {section, "Errors"} | ({"Seed"} if section == "R2A" else set())
+    required = {section, "Errors"} | ({"Seed"} if section == "R2A" else {"Empty"} if section == "core" else set())
     for missing in sorted(required - seen):
         raise ValueError(f"{job}: no {missing} steps")
+    for step in ("Errors/page-errors", *REQUIRED_STEPS.get(job, ())):
+        if step not in ids:
+            raise ValueError(f"{job}: missing required step {step}")
     if rows[-1].get("exit") != rc or rc != int(bool(failed)):
         raise ValueError(f"{job}: exit disagrees with step results")
     return failed
@@ -134,19 +142,21 @@ def source(root, head, *, live=False):
 
 
 def inventory(root, bash):
-    call = subprocess.run([bash, GATE, "--list"], cwd=root, capture_output=True, text=True)
+    env = {k: v for k, v in os.environ.items() if k not in {"BASH_ENV", "ENV"}}
+    call = subprocess.run([bash, GATE, "--list"], cwd=root, env=env, capture_output=True, text=True)
     if call.returncode:
         raise ValueError(f"cannot read UI gate inventory: {call.stderr.strip()}")
     jobs = call.stdout.splitlines()
-    if ("page-live:core" not in jobs or len(jobs) != len(set(jobs)) or
+    if ("page-live:core" not in jobs or len(jobs) != len({job_name(job) for job in jobs}) or
             any(not re.fullmatch(r"page-live:[A-Za-z0-9]+|checks/[\w.-]+\.cjs", job, re.ASCII) for job in jobs)):
         raise ValueError("invalid or duplicate UI gate inventory")
     return jobs
 
 
 def read_events(file, prefix=""):
-    rows = [json.loads(line[len(prefix):]) for line in file.read_text(encoding="utf-8", errors="replace").split("\n")
-            if line.startswith(prefix) and (line or not prefix == "") and line.strip()]
+    marker = prefix.encode("ascii")
+    rows = [json.loads(line[len(marker):]) for line in file.read_bytes().splitlines()
+            if line.strip() and line.startswith(marker)]
     if any(not isinstance(row, dict) for row in rows):
         raise ValueError(f"invalid event in {file.name}")
     return rows
@@ -230,19 +240,58 @@ def ui_exit(job, rc, folder):
         raise ValueError(f"{job}: missing, extra or wrong UI exit receipt")
 
 
+def full_inventory(path, jobs, rc):
+    named = {job_name(job): job for job in jobs}
+    planned, exits = set(), {}
+    for line in (path / "plan.tsv").read_text(encoding="utf-8").splitlines():
+        state, job, name, _, origin = line.split("\t")
+        if state != "RUN" or origin != "-":
+            raise ValueError(f"{job}: cache entry in fresh UI gate")
+        if job in planned or named.get(name) != job:
+            raise ValueError(f"{job}: duplicate or unexpected UI gate plan row")
+        planned.add(job)
+    for line in (path / "results.txt").read_text(encoding="utf-8").splitlines():
+        code, seconds, name = line.split()
+        job = named.get(name)
+        if job not in planned or job in exits or not seconds.isdigit() or not code.isdigit():
+            raise ValueError(f"{name}: duplicate or unexpected UI gate exit")
+        exits[job] = int(code), line + "\n"
+    if planned != set(jobs) or set(exits) != planned:
+        raise ValueError("full UI gate has missing planned jobs or exits")
+    if rc != int(any(code != 0 for code, _ in exits.values())):
+        raise ValueError("full UI gate exit disagrees with job exits")
+    return exits
+
+
+FULL_FILES = ("plan.tsv", "results.txt", "build-check.log")
+
+
+def fingerprints(folder, files):
+    return {name: sha((folder / name).read_bytes()) for name in files}
+
+
 def failed_run(path, base):
     run = json.loads(path.read_text(encoding="utf-8"))
-    if run.get("schema") != SCHEMA or run.get("fresh") is not True or not run.get("run_id"):
+    if (not isinstance(run, dict) or run.get("schema") != SCHEMA or run.get("fresh") is not True or
+            run.get("diagnostic_only") is not True or not re.fullmatch(r"[a-f0-9]{32}", run.get("run_id", ""))):
         raise ValueError("not a fresh bound diagnostic receipt")
     if run.get("source") != base:
         raise ValueError("failed run HEAD, tree or bundle fingerprint does not match the base")
     jobs, results = run["selected"], run["results"]
-    if not jobs or len(set(jobs)) != len(jobs) or jobs != [r["job"] for r in results]:
+    if (not jobs or not isinstance(jobs, list) or not isinstance(results, list) or len(set(jobs)) != len(jobs) or
+            jobs != [r["job"] for r in results]):
         raise ValueError("failed run selection/results are missing, extra or duplicated")
+    gate = run.get("ui_gate")
+    if gate:
+        if fingerprints(path.parent, FULL_FILES) != gate["artifacts"]:
+            raise ValueError("full UI gate fingerprint mismatch")
+        exits = full_inventory(path.parent, jobs, gate["exit"])
+        if any(exits[r["job"]][0] != r["exit"] for r in results):
+            raise ValueError("full UI gate and individual job exits disagree")
     failed = {}
     for index, (job, result) in enumerate(zip(jobs, results), 1):
         folder = path.parent / f"job-{index:03d}"
-        if {name: sha((folder / name).read_bytes()) for name in artifacts(job)} != result["artifacts"]:
+        if fingerprints(folder, artifacts(job)) != result["artifacts"]:
             raise ValueError(f"{job}: raw artifact fingerprint mismatch")
         if not job.startswith("backend:"):
             ui_exit(job, result["exit"], folder)
@@ -253,14 +302,14 @@ def failed_run(path, base):
             failed[job] = red
     if not failed:
         raise ValueError("reference contains no confirmed failure")
-    return run["run_id"], failed
+    return run, failed
 
 
 def isolated_env(scratch):
     allowed = {"HERMES_AGENT_ROOT", "HERMES_NODE_MODULES"}
     env = {k: v for k, v in os.environ.items()
-           if k in allowed or not k.startswith(("HERMES_", "CONTINUO_", "FILM_SUITE_", "PYTEST_", "GIT_"))}
-    for name in ("NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "GATE_LOGS", "BASH_ENV", "ENV"):
+           if k in allowed or not k.startswith(("HERMES_", "CONTINUO_", "FILM_SUITE_", "PYTEST_", "GIT_", "COMFY", "XDG_"))}
+    for name in ("NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "GATE_LOGS", "BASH_ENV", "ENV", "HOMEDRIVE", "HOMEPATH"):
         env.pop(name, None)
     home, local, appdata = (scratch / name for name in ("home", "local", "appdata"))
     for folder in (home, local, appdata):
@@ -268,8 +317,21 @@ def isolated_env(scratch):
     env.update(HOME=str(home), USERPROFILE=str(home), HERMES_HOME=str(home), LOCALAPPDATA=str(local),
                APPDATA=str(appdata), XDG_CONFIG_HOME=str(home), XDG_CACHE_HOME=str(local),
                XDG_DATA_HOME=str(appdata), TMPDIR=scratch.as_posix(), TMP=str(scratch), TEMP=str(scratch),
-               HERMES_SCRATCH_DIR=scratch.as_posix(), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+               HERMES_SCRATCH_DIR=scratch.as_posix(), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", PYTHONDONTWRITEBYTECODE="1")
     return env
+
+
+def launch_gate(root, bash, args, folder, scratch, env):
+    raw_log = folder / "launcher.log"
+    with raw_log.open("wb") as raw:
+        rc = subprocess.run([bash, GATE, *args], cwd=root, env=env, stdout=raw, stderr=subprocess.STDOUT).returncode
+    lines = raw_log.read_text(encoding="utf-8", errors="replace").splitlines()
+    if not lines or not lines[-1].startswith("Logs: "):
+        raise ValueError(f"no UI gate launcher receipt; see {raw_log}")
+    logs = Path(lines[-1].removeprefix("Logs: ")).resolve()
+    if not logs.is_relative_to(scratch):
+        raise ValueError("launcher log escaped isolated scratch")
+    return rc, logs
 
 
 def execute(root, bash, job, folder, scratch):
@@ -280,19 +342,45 @@ def execute(root, bash, job, folder, scratch):
                    "-q", job.removeprefix("backend:")]
         with (folder / "check.log").open("wb") as raw:
             return subprocess.run(command, cwd=root, env=env, stdout=raw, stderr=subprocess.STDOUT).returncode
-    with (folder / "launcher.log").open("wb") as raw:
-        rc = subprocess.run([bash, GATE, "--fresh-job", job], cwd=root, env=env,
-                            stdout=raw, stderr=subprocess.STDOUT).returncode
-    lines = (folder / "launcher.log").read_text(encoding="utf-8", errors="replace").splitlines()
-    if not lines or not lines[-1].startswith("Logs: "):
-        raise ValueError(f"{job}: no launcher receipt; see {folder / 'launcher.log'}")
-    logs = Path(lines[-1].removeprefix("Logs: ")).resolve()
-    if not logs.is_relative_to(scratch):
-        raise ValueError(f"{job}: launcher log escaped isolated scratch")
+    rc, logs = launch_gate(root, bash, ["--fresh-job", job], folder, scratch, env)
     shutil.copyfile(logs / (job_name(job) + ".log"), folder / "check.log")
     shutil.copyfile(logs / "results.txt", folder / "exit.txt")
     ui_exit(job, rc, folder)
     return rc
+
+
+def tool_environment(bash):
+    def stamp(value):
+        if not value:
+            return None
+        path = Path(value)
+        try:
+            stat = path.stat()
+            return str(path.resolve()), stat.st_size, stat.st_mtime_ns
+        except OSError:
+            return value, None, None
+
+    tools = {name: stamp(os.environ.get(name)) for name in (
+        "CHROME_EXE", "HERMES_AGENT_ROOT", "HERMES_NODE_MODULES", "FCPXML_DTD", "PLAYWRIGHT_BROWSERS_PATH",
+        "FFMPEG_PATH", "FFPROBE_PATH",
+    )}
+    tools.update(node=stamp(shutil.which(os.environ.get("NODE_EXE", "node"))), bash=stamp(shutil.which(bash)),
+                 python=stamp(sys.executable))
+    return {"platform": sys.platform, "python_version": sys.version.split()[0],
+            "tool_fingerprint": sha(json.dumps(tools, sort_keys=True).encode("utf-8"))}
+
+
+def bash_executable():
+    if os.environ.get("RECHECK_BASH"):
+        return os.environ["RECHECK_BASH"]
+    git_path = shutil.which("git")
+    if os.name == "nt" and git_path:
+        # A Windows PATH may advertise the WSL stub instead of Git Bash.
+        for folder in Path(git_path).resolve().parents[:3]:
+            candidate = folder / "usr" / "bin" / "bash.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return shutil.which("bash")
 
 
 def main(argv=None):
@@ -304,7 +392,9 @@ def main(argv=None):
         cmd.add_argument("--id", action="append", default=[], help="exact gate job or mapped backend ID (repeatable)")
         cmd.add_argument("--out", type=Path, help="new evidence directory outside the checkout")
         cmd.add_argument("--scratch", type=Path, help="existing isolated scratch root outside the checkout")
-        if mode == "run":
+        if mode == "record":
+            cmd.add_argument("--ui-gate", action="store_true", help="record the entire uncached UI gate (long)")
+        else:
             cmd.add_argument("--base", required=True, help="full commit ID of the recorded failure")
             cmd.add_argument("--failed-run", type=Path, required=True, help="run.json from a fresh diagnostic record")
             cmd.add_argument("--path", action="append", default=[], help="additional impacted repository path")
@@ -312,18 +402,27 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").decode("utf-8").strip()).resolve()
-        bash = os.environ.get("RECHECK_BASH") or shutil.which("bash")
+        bash = bash_executable()
         if not bash:
             raise ValueError("Bash not found; set RECHECK_BASH to an absolute Bash executable")
         target = source(root, args.target, live=True)
         ui = inventory(root, bash)
+        environment = tool_environment(bash)
         previous, red, paths = None, {}, []
         if args.mode == "run":
             base = source(root, args.base)
-            previous, red = failed_run(args.failed_run, base)
+            prior, red = failed_run(args.failed_run, base)
+            if prior.get("environment") != environment:
+                raise ValueError("diagnostic tool environment fingerprint changed")
+            previous = prior["run_id"]
             diff = git(root, "diff", "--name-only", "--no-renames", "-z", args.base, args.target, "--")
-            paths = list(dict.fromkeys([*filter(None, diff.decode("utf-8").split("\0")), *args.path]))
-        jobs = select(ui, red, paths, args.id)
+            changed = list(filter(None, diff.decode("utf-8").split("\0")))
+            select(ui, red, changed)  # supplemental paths must not justify a generated-only change
+            paths = list(dict.fromkeys([*changed, *args.path]))
+        full = getattr(args, "ui_gate", False)
+        if full and args.id:
+            raise ValueError("--ui-gate cannot be narrowed with --id")
+        jobs = ui if full else select(ui, red, paths, args.id)
         if not jobs:
             raise ValueError("choose at least one --id to record")
         if getattr(args, "plan", False):
@@ -335,28 +434,53 @@ def main(argv=None):
         if out.is_relative_to(root) or scratch.is_relative_to(root):
             raise ValueError("output and scratch must be outside the checkout")
         out.mkdir()
+        run_id = uuid.uuid4().hex
+        print(f"DIAGNOSTIC RUN {run_id}", flush=True)
         started = time.monotonic_ns()
         results, unresolved = [], []
-        for index, job in enumerate(jobs, 1):
-            print(f"DIAGNOSTIC {job}", flush=True)
-            folder = out / f"job-{index:03d}"
-            folder.mkdir()
-            opened = time.monotonic_ns() - started
+        gate = None
+        if full:
+            print("DIAGNOSTIC full UI gate (--no-cache --jobs 4)", flush=True)
             with tempfile.TemporaryDirectory(prefix="recheck-", dir=scratch) as work:
-                rc = execute(root, bash, job, folder, Path(work))
-            closed = time.monotonic_ns() - started
+                work = Path(work)
+                rc, logs = launch_gate(root, bash, ["--no-cache", "--jobs", "4"], out, work, isolated_env(work))
+                gate_end = time.monotonic_ns() - started
+                for name in FULL_FILES:
+                    shutil.copyfile(logs / name, out / name)
+                exits = full_inventory(out, jobs, rc)
+                for index, job in enumerate(jobs, 1):
+                    folder = out / f"job-{index:03d}"
+                    folder.mkdir()
+                    shutil.copyfile(logs / (job_name(job) + ".log"), folder / "check.log")
+                    (folder / "exit.txt").write_text(exits[job][1], encoding="utf-8")
+                gate = {"exit": rc, "finished_ns": gate_end,
+                        "artifacts": fingerprints(out, FULL_FILES)}
+        for index, job in enumerate(jobs, 1):
+            folder = out / f"job-{index:03d}"
+            if full:
+                rc, _ = exits[job]
+                opened = closed = None  # job-relative evidence, not an absolute dispatch timestamp
+            else:
+                print(f"DIAGNOSTIC {job}", flush=True)
+                folder.mkdir()
+                opened = time.monotonic_ns() - started
+                with tempfile.TemporaryDirectory(prefix="recheck-", dir=scratch) as work:
+                    rc = execute(root, bash, job, folder, Path(work))
+                closed = time.monotonic_ns() - started
             states = outcomes(job, rc, folder)
             for key in red.get(job, []):
                 if states.get(key) != "passed":
                     unresolved.append({"job": job, "id": key, "state": states.get(key, "missing")})
             results.append({"job": job, "exit": rc, "failed": [key for key, state in states.items() if state == "failed"],
                             "started_ns": opened, "finished_ns": closed,
-                            "artifacts": {name: sha((folder / name).read_bytes()) for name in artifacts(job)}})
+                            "artifacts": fingerprints(folder, artifacts(job))})
         if source(root, args.target, live=True) != target:
             raise ValueError("checkout changed during diagnosis")
-        receipt = {"schema": SCHEMA, "fresh": True, "diagnostic_only": True, "run_id": uuid.uuid4().hex,
+        if tool_environment(bash) != environment:
+            raise ValueError("diagnostic tool environment changed during execution")
+        receipt = {"schema": SCHEMA, "fresh": True, "diagnostic_only": True, "run_id": run_id,
                    "source": target, "previous_run": previous, "paths": paths, "selected": jobs,
-                   "results": results, "unresolved": unresolved}
+                   "results": results, "unresolved": unresolved, "ui_gate": gate, "environment": environment}
         (out / "run.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
         print(f"DIAGNOSTIC ONLY: {out / 'run.json'}")
         return int(bool(unresolved) or any(row["exit"] for row in results))

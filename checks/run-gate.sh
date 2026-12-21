@@ -92,6 +92,7 @@ if [ "$mode" = fresh ]; then
   exit "$rc"
 fi
 start=$(date +%s)
+printf 'Gate logs (live): %s\n' "$logs"
 "$node_exe" tools/build.cjs --check >"$logs/build-check.log" 2>&1 || { printf 'FAIL build --check: plugin.js is not what src/ builds (%s)\n' "$logs/build-check.log"; exit 1; }
 # page-live runs as shards, one browser each: `core` (walk-through + whole-run gates) plus every
 # `want('<Section>')` in the file, read from the source so a new section can never be skipped.

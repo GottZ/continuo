@@ -24,6 +24,22 @@ def test_failed_section_first_with_shared_timezone_consumers():
     ]
 
 
+def test_geometry_and_shared_layout_have_different_dependencies():
+    from scripts import recheck
+
+    inventory = ["page-live:core", "page-live:MaskB", "page-live:P9Video", "page-live:Layout",
+                 "page-live:R1", "page-live:R2A", "page-live:R2B"]
+    assert recheck.select(inventory, [], ["checks/page-live/maskb.cjs"]) == ["page-live:MaskB"]
+    assert recheck.select(inventory, ["page-live:MaskB"], ["desktop/film-suite/src/image/api/geometry-job.js"]) == [
+        "page-live:MaskB", "backend:tests/backend/test_image_geometry_jobs.py",
+    ]
+    assert recheck.select(inventory, ["page-live:P9Video"], ["checks/page-live/layout.cjs"]) == [
+        "page-live:P9Video", "page-live:Layout", "page-live:R1", "page-live:R2A", "page-live:R2B", "page-live:core",
+    ]
+    with pytest.raises(ValueError, match="run the full uncached checks"):
+        recheck.select(inventory, ["page-live:MaskB"], ["checks/lib/gate-inputs.json"])
+
+
 def test_serial_report_names_deselected_items(tmp_path):
     ini = tmp_path / "pytest.ini"
     ini.write_text("[pytest]\n", encoding="utf-8")
@@ -71,6 +87,7 @@ def ui_rows():
 @pytest.mark.parametrize("fault, message", [
     ("missing", "step count"), ("duplicate", "duplicate step"), ("extra", "unexpected section"),
     ("aborted", "missing finish"), ("wrong-job", "wrong job"), ("exit-only", "no MaskB steps"),
+    ("lost-probe", "missing required step MaskB/depth-eyedropper"),
 ])
 def test_ui_exit_zero_is_not_execution_evidence(fault, message):
     from scripts import recheck
@@ -87,6 +104,8 @@ def test_ui_exit_zero_is_not_execution_evidence(fault, message):
         rows.pop()
     elif fault == "wrong-job":
         rows[0]["job"] = "P9Video"
+    elif fault == "lost-probe":
+        rows[1]["id"] = "MaskB/some-other-passing-step"
     else:
         del rows[1]
         rows[-1]["steps"] = 1
@@ -100,17 +119,35 @@ def test_cli_binds_red_log_and_replays_affected_job_fresh(tmp_path):
     repo.mkdir()
     for folder in ("checks/lib", "checks/page-live", "desktop/film-suite", "tools"):
         (repo / folder).mkdir(parents=True, exist_ok=True)
-    for file in ("run-gate.sh", "lib/fixed-zone.cjs", "lib/net-guard.cjs"):
-        shutil.copyfile(REPO / "checks" / file, repo / "checks" / file)
+    for file in ("run-gate.sh", "lib/fixed-zone.cjs", "lib/net-guard.cjs", "lib/gate-cache.cjs"):
+        (repo / "checks" / file).write_bytes((REPO / "checks" / file).read_bytes().replace(b"\r\n", b"\n"))
+    (repo / "checks/lib/gate-inputs.json").write_bytes(b'{"repo":["checks"]}\n')
+    (repo / "checks/standalone.cjs").write_bytes(b"console.log('neutral standalone')\n")
+    (repo / "tests/backend").mkdir(parents=True)
+    (repo / "scripts").mkdir()
+    (repo / "tests/backend/test_image_geometry_jobs.py").write_bytes(b"def test_neutral(): pass\n")
+    shutil.copyfile(REPO / "scripts/parallel_test_report.py", repo / "scripts/parallel_test_report.py")
     (repo / "tools/node-packages.cjs").write_text("console.log('.')\n", encoding="utf-8")
+    (repo / "tools/build.cjs").write_bytes(b"console.log('neutral build check')\n")
     (repo / "desktop/film-suite/plugin.js").write_bytes(b"/* neutral bundle */\n")
     (repo / ".gitattributes").write_bytes(b"* text eol=lf\n")
     rows = json.dumps(ui_rows())
     harness = f"""// want('MaskB')
 const rows = {rows}
-if (process.argv.slice(2).join(' ') !== 'desktop/film-suite/plugin.js --only MaskB') process.exit(2)
+const job = process.argv[4]
+if (process.argv.slice(2).join(' ') !== `desktop/film-suite/plugin.js --only ${{job}}`) process.exit(2)
 if (process.env.TZ !== 'Europe/Berlin' || process.env.CONTINUO_GATE_EVENTS !== '1') process.exit(2)
-const ok = require('./page-live/maskb.cjs')
+const ok = job === 'core' || require('./page-live/maskb.cjs')
+for (const row of rows) {{
+  if (row.job) row.job = job
+  if (row.section === 'MaskB') {{ row.section = job; row.id = `${{job}}/depth-eyedropper` }}
+}}
+if (job === 'core') {{
+  const extra = ['Vocabulary/coverage', 'C21/take-name', 'Empty/example']
+  rows.splice(2, 0, ...extra.map(id => ({{event: 'step', section: id.split('/')[0], id,
+    state: 'pass', reason: null, observed: null, elapsed_ms: 5}})))
+  rows.at(-1).steps += extra.length
+}}
 if (!ok) {{
   Object.assign(rows[1], {{state: 'fail', reason: 'wrong range'}})
   rows.at(-1).exit = 1
@@ -127,7 +164,7 @@ process.exitCode = Number(!ok)
                                         *args], cwd=repo, text=True, timeout=20).strip()
 
     git("init", "-q")
-    git("add", "--", ".gitattributes", "checks", "desktop", "tools")
+    git("add", "--", ".gitattributes", "checks", "desktop", "tools", "scripts", "tests")
     git("commit", "-qm", "neutral fixture")
     base = git("rev-parse", "HEAD")
     evidence = tmp_path / "red"
@@ -137,12 +174,12 @@ process.exitCode = Number(!ok)
                               cwd=repo, capture_output=True, text=True, timeout=30,
                               env={**os.environ, "RECHECK_BASH": BASH, "NODE_EXE": shutil.which("node")})
 
-    result = cli("record", "--target", base, "--out", evidence, "--scratch", tmp_path,
-                 "--id", "page-live:MaskB")
+    result = cli("record", "--target", base, "--out", evidence, "--scratch", tmp_path, "--ui-gate")
     assert result.returncode == 1, result.stdout + result.stderr
     failed = evidence / "run.json"
     prior = json.loads(failed.read_text(encoding="utf-8"))
-    assert prior["results"][0]["failed"] == ["MaskB/depth-eyedropper"]
+    assert prior["selected"] == ["page-live:core", "page-live:MaskB", "checks/standalone.cjs"]
+    assert prior["results"][1]["failed"] == ["MaskB/depth-eyedropper"]
 
     fix.write_bytes(b"module.exports = true\n")
     git("add", "--", "checks/page-live/maskb.cjs")
@@ -158,7 +195,16 @@ process.exitCode = Number(!ok)
     assert fresh["run_id"] != prior["run_id"]
     assert fresh["results"][0]["failed"] == []
 
-    log = evidence / "job-001" / "check.log"
+    backend = tmp_path / "backend"
+    result = cli("record", "--target", target, "--out", backend, "--scratch", tmp_path,
+                 "--id", "backend:tests/backend/test_image_geometry_jobs.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+    raw = (backend / "job-001" / "pytest.jsonl").read_text(encoding="utf-8")
+    assert [row["when"] for row in map(json.loads, raw.splitlines()) if row["event"] == "report"] == [
+        "setup", "call", "teardown",
+    ]
+
+    log = evidence / "job-002" / "check.log"
     with log.open("ab") as fp:
         fp.write(b"tampered\n")
     result = cli(*args, "--out", tmp_path / "refused")
