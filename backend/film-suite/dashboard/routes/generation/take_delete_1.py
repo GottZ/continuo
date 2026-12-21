@@ -716,9 +716,10 @@ def _video_media_for_scope(project_id: str | None, limit: int, window: dict[str,
 _take_delete_base_shoot_take = _shoot_take
 
 
-def _shoot_take(studio_job_id: str, project_id: str | None = None) -> Any:
+def _shoot_take(studio_job_id: str, project_id: str | None = None, *, clip_digest=None) -> Any:
     """The take resolver behind Cut, posters, recipes and control layers: a removed take is not found."""
-    record = _take_delete_base_shoot_take(studio_job_id, project_id)
+    record = (_take_delete_base_shoot_take(studio_job_id, project_id) if clip_digest is None else
+              _take_delete_base_shoot_take(studio_job_id, project_id, clip_digest=clip_digest))
     owner = project_id if project_id is not None else _take_delete_owner(record)
     if _take_removed(studio_job_id, _take_scope_of(owner)):
         error = _comfy_job_store_module.JobNotFoundError()

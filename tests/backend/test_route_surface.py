@@ -198,6 +198,8 @@ def test_route_surface_matches_c599f7f():
         # Model downloads from the Image picker: what a family lacks and the downloads (read), start (a click on the page
         # only, never an agent call) and stop; ComfyUI on this computer gets the files from Continuo itself.
         ['GET', '/models/download'], ['POST', '/models/download/start'], ['POST', '/models/download/stop'],
+        # Thumbnail cache: a take's small preview, kept on disk once made (Media, Video take list, Image kept list).
+        ['POST', '/media/feed/thumb'],
     ]
     assert all(pair not in expected for pair in additions)
     assert actual == sorted(expected + additions)
@@ -261,13 +263,15 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Its route bodies bind video polls, fetches and cancellation, and image edit facts, to the job engine.
     # PR #61 adds 25 declarations for the Contract-4 take watcher and wrappers in video_line_engine_1.py.
     # It starts in _vq_on_startup; _v4_poll_route and _v4_recover_lost_submit preserve undecided watched takes.
-    assert len(declarations) == 2414
+    # PR #63 adds media/thumbs_1.py, including POST /media/feed/thumb and the folder preview cache overrides.
+    # The clip preview resolves current take authority through the media and delete helpers before cache use.
+    assert len(declarations) == 2453
     # The sha256 of the same declarations in canonical form: every AST node with its field names and values, so a
     # changed body, signature, default, constant, decorator or docstring changes it, a comment does not. The value pins
     # the route code itself, not only its size. After an intended change take the new value from this test's failure
     # and name the declarations whose bodies changed in the commit message; the history of earlier values is in git.
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '69cd4e9d75569dd9dafec689e4711716cb6cd1c7d5f52242674312966d095fa0'
+        '05aa54693f05480656e8408174f52837467207aee0b61b041391fc3e49622919'
     )
 
 
