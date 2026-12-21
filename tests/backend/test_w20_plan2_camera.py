@@ -1,7 +1,7 @@
 """Lane w20-plan2 contract 2 (owner steer, architecture review): the shot record is the ONLY camera authority, in one
 shape {lens_mm, sensor_w_mm, aspect, roll_deg, start {pos, at}, end? {pos, at}}, metres, y up; the height is derived
 from start.pos[1] (a contradicting height_m is refused); details.lens and camera.lens_mm are one field; stored w20-plan
-cameras migrate on read (never reset)."""
+cameras migrate on read (never reset; changed by SCR-095: in the read's answer only, stored by the next explicit save)."""
 from __future__ import annotations
 
 import json
@@ -50,11 +50,28 @@ def test_a_lens_detail_moves_the_camera_lens(env):  # noqa: F811
 
 
 def test_stored_w20_plan_camera_migrates(env):  # noqa: F811
+    # Changed by SCR-095 (opening and reading write nothing, no forced migration): the read shows
+    # the camera in the one shape IN MEMORY and keeps the stored revision; the first explicit save stores the migrated
+    # camera with exactly one new revision. Before, the read itself stored it (revision 2 -> 3).
     state = env.directory / "state"
     state.mkdir(parents=True, exist_ok=True)
-    (state / "shot-plan.json").write_text(json.dumps({"schema": "studio.shot-plan/1", "revision": 2, "shots": {S1: {
+    path = state / "shot-plan.json"
+    path.write_text(json.dumps({"schema": "studio.shot-plan/1", "revision": 2, "shots": {S1: {
         "details": {"size": "WS"}, "camera": {"lens_mm": 35, "height_m": 1.6}, "pictures": [], "elements": [], "joined": []}}, "board_order": {}}), encoding="utf-8")
-    read = _read(env)
-    cam = read["shots"][S1]["camera"]
-    assert cam["lens_mm"] == 35 and cam["height_m"] == 1.6 and "start" in cam and read["shots"][S1]["details"] == {"size": "WS"}
-    assert read["revision"] == 3, "the migration is stored once"
+    on_disk = path.read_bytes()
+    for _ in range(2):
+        read = _read(env)
+        cam = read["shots"][S1]["camera"]
+        assert cam["lens_mm"] == 35 and cam["height_m"] == 1.6 and "start" in cam and read["shots"][S1]["details"] == {"size": "WS"}
+        assert read["revision"] == 2 and read["migrated"] == 1, read
+        assert path.read_bytes() == on_disk, "the read stores nothing"
+    stale = _write(env, expected_revision=3, changes=[{"shot": S1, "details": {"dur": 3}}])
+    assert stale["reason_code"] == "plan_conflict" and path.read_bytes() == on_disk, stale
+    saved = _write(env, expected_revision=2, changes=[{"shot": S1, "details": {"dur": 3}}])
+    assert saved["ok"] and saved["revision"] == 3, saved
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert stored["revision"] == 3 and stored["shots"][S1]["camera"]["start"]["pos"][1] == 1.6 and "height_m" not in stored["shots"][S1]["camera"]
+    # the save carries the migration, then the change (a touched shot's detail lens mirrors its camera: one lens field)
+    assert stored["shots"][S1]["details"] == {"size": "WS", "dur": 3, "lens": 35}, stored["shots"][S1]
+    again = _read(env)
+    assert again["migrated"] == 0 and again["revision"] == 3 and again["shots"][S1]["camera"] == saved["shots"][S1]["camera"]

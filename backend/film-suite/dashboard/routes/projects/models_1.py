@@ -14,16 +14,19 @@ class ProjectReference(_ProjectRequest):
 
 
 class ProjectCreateRequest(_ProjectRequest):
+    bind_subtitles: bool = False
     directory: str = Field(min_length=1, max_length=32767)
     name: str = Field(min_length=1, max_length=120)
     copy_state: dict[str, Any] | None = None
 
 
 class ProjectOpenRequest(_ProjectRequest):
+    bind_subtitles: bool = False
     directory: str = Field(min_length=1, max_length=32767)
 
 
 class ProjectOpenRecentRequest(_ProjectRequest):
+    bind_subtitles: bool = False
     project_id: str = Field(pattern=r"^prj_[0-9a-f]{32}$", min_length=36, max_length=36)
 
 

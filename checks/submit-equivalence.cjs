@@ -57,7 +57,7 @@ CASE_DRAFTS['H3 references sound'] = { 'comfyui-local|minimax-h3-references-v1':
 // The sound check the page asks (the agent's continuo_h3_sound_check route) answers "fine" in
 // record() (the rest fake runs inside the page, so its answer is written out there); the request it
 // got is kept and compared with the take's args below.
-async function record(candidate, seed, name) {
+async function record(candidate, seed, name, choices = {}) {
   // Lane w10-video item 3 (board E12): the sections start collapsed; Generation is opened so its controls are compared (the historical renderer ignores the key).
   const extra = { 'filmSuite.shoot.sections': { generation: true }, ...(CASE_DRAFTS[name] ? { 'filmSuite.shoot.targetDrafts': CASE_DRAFTS[name] } : {}) }
   const fixtures = catalogs()
@@ -65,6 +65,9 @@ async function record(candidate, seed, name) {
   try {
     await enterShoot(m)
     await m.page.locator('[data-testid="fsh-more"] button').first().click()
+    for (const [key, value] of Object.entries(choices)) {
+      await m.page.locator(`[data-testid="fsh-ctl-${key}"]`).selectOption({ value })
+    }
     const features = await m.page.evaluate(() => {
       const root = document.querySelector('.fsh') || document
       const ids = ['fsh-work', 'fsh-kf-line', 'fsh-cont-src', 'fsh-more-version', 'fsh-more-recipe', 'fsh-flux-settings', 'fsh-cancel', 'fsh-no-cancel']
@@ -249,6 +252,65 @@ for (const [name, extra] of Object.entries(SOUND_ARGS)) {
   const base = H3_COND[name.replace(' sound', '')]
   H3_COND[name] = { option: base.option, args: { ...base.args, ...extra } }
 }
+// Conditioning only. Independent captures: tests/backend/fixtures/h3/object_info_{sampling,slots}_0.45.0.json
+// (KSamplerSelect, BasicScheduler, ResolutionSelector). Keep the manifest live_schema.includes prefix,
+// then engine order. Append Photo presets to manifest.capabilities.aspect_ratios before F-A/C1 grouping.
+// Freeze literals so a catalog/validator/renderer change cannot rewrite the oracle. Never touch history.
+const H3_LISTS = {
+  aspect_ratio: [
+    '21:9 (Ultrawide)', '16:9 (Widescreen)', '4:3 (Standard)', '3:2 (Photo)', '1:1 (Square)', '3:4 (Portrait Standard)', '9:16 (Portrait Widescreen)', '2:3 (Portrait Photo)'
+  ],
+  sampler_name: [
+    'er_sde', 'res_multistep', 'euler', 'euler_cfg_pp', 'euler_ancestral', 'euler_ancestral_cfg_pp', 'heun',
+    'heunpp2', 'exp_heun_2_x0', 'exp_heun_2_x0_sde', 'dpm_2', 'dpm_2_ancestral', 'lms', 'dpm_fast',
+    'dpm_adaptive', 'dpmpp_2s_ancestral', 'dpmpp_2s_ancestral_cfg_pp', 'dpmpp_sde', 'dpmpp_sde_gpu',
+    'dpmpp_2m', 'dpmpp_2m_cfg_pp', 'dpmpp_2m_sde', 'dpmpp_2m_sde_gpu', 'dpmpp_2m_sde_heun',
+    'dpmpp_2m_sde_heun_gpu', 'dpmpp_3m_sde', 'dpmpp_3m_sde_gpu', 'ddpm', 'lcm', 'ipndm', 'ipndm_v', 'deis',
+    'cfgpp_ud10_ab', 'res_multistep_cfg_pp', 'res_multistep_ancestral', 'res_multistep_ancestral_cfg_pp',
+    'gradient_estimation', 'gradient_estimation_cfg_pp', 'seeds_2', 'seeds_3', 'sa_solver', 'sa_solver_pece',
+    'ddim', 'uni_pc', 'uni_pc_bh2', 'legacy_rk', 'rk', 'rk_beta', 'deis_3m_ode', 'deis_2m_ode', 'deis_3m',
+    'deis_2m', 'res_6s_ode', 'res_5s_ode', 'res_3s_ode', 'res_2s_ode', 'res_3m_ode', 'res_2m_ode', 'res_6s',
+    'res_5s', 'res_3s', 'res_2s', 'res_3m', 'res_2m'
+  ],
+  scheduler: [
+    'beta', 'simple', 'sgm_uniform', 'karras', 'exponential', 'ddim_uniform', 'normal', 'linear_quadratic',
+    'kl_optimal', 'beta57', 'bong_tangent'
+  ]
+}
+function conditioningOptions(row) {
+  const key = row.id.replace(/^fsh-ctl-/, '')
+  if (!row.id.startsWith('fsh-ctl-') || !Object.hasOwn(H3_LISTS, key)) return row
+  const names = H3_LISTS[key]
+  const old = key === 'aspect_ratio' ? names.filter(x => !x.includes('Photo')) : names.slice(0, key === 'scheduler' ? 2 : 3)
+  assert.deepStrictEqual(row.options, old.map(x => [x, x]), 'exact historical prefix or presets: ' + key)
+  return { ...row, options: names.map(x => [x, x]) }
+}
+function checkLists(features, args) {
+  for (const [key, names] of Object.entries({ ...H3_LISTS, megapixels: ['0.5', '1'] })) {
+    const rows = features.controls.filter(row => row.id === 'fsh-ctl-' + key)
+    assert.strictEqual(rows.length, 1, key)
+    const [row] = rows
+    assert.strictEqual(row.type, 'select-one')
+    assert.deepStrictEqual(row.options, key === 'megapixels' ? [['0.5', 'Draft · 0.4 MP'], ['1', 'Native · 0.98 MP']] : names.map(x => [x, x]), key)
+    assert.ok(names.includes(row.value), key)
+    assert.strictEqual(row.value, String(args[key]), key)
+  }
+}
+function checkGraph(result, args, size) {
+  assert.deepStrictEqual(result.effective, [...size, args.sampler_name, args.scheduler, args.steps, ['11', 0], ['12', 0], ['8', 1]])
+}
+function rejectListMutants(features, args) {
+  checkLists(features, args)
+  for (const key of [...Object.keys(H3_LISTS), 'megapixels']) {
+    for (const mutate of [r => r.options.pop(), r => r.options.push(['extra', 'extra']),
+      r => r.options.reverse(), r => { r.options[0][1] += '!' }, r => { r.options[0][0] += '!' },
+      r => { r.options[0] = r.options[1] }, r => { r.value = r.options.find(([v]) => v !== r.value)[0] }]) {
+      const copy = structuredClone(features)
+      mutate(copy.controls.find(r => r.id === 'fsh-ctl-' + key))
+      assert.throws(() => checkLists(copy, args), assert.AssertionError, key)
+    }
+  }
+}
 const H3_COND_FEATURES = require('./fixtures/submit-equivalence-h3-conditioning.json')
 // The "Voice & sound" rows (fs-h3aud) that follow the Seed row, written out per case: the path field
 // and one "Use this clip's sound" switch per reference clip (References only), each file's role
@@ -274,7 +336,15 @@ plan = c.validate_args(target, args)
 key = b"k" * 32
 resolved = [{**item, "path_hmac": r.path_identity(item["source"], key), "source_sha256": hashlib.sha256(item["source"].encode()).hexdigest()} for item in c.media_items(plan)]
 identity = r.build_comfy_request_identity({"schema": "studio.generation-request/1", "client_request_id": "12345678-1234-4234-8234-123456789abc", "provider_id": "comfyui-local", "target_id": target, "args": m.identity_args(args, resolved), "approved_roots": [r.path_identity("D:/takes", key)]}, key=key)
-print(json.dumps({"frames": plan["effective_frames"], "keyframes": [[k["frame"], k["source"]] for k in plan["keyframes"]], "media": sorted(i["key"] for i in c.media_items(plan)), "hash": identity.request_hash, "prompt": c.prompt_with_audio(args["prompt"], plan)}))
+from pathlib import Path
+profile = c.load_h3_profile(target, Path(sys.argv[1]).parents[1] / 'workflows')
+media = {item['key']: {'name': f'fixture{i} [temp]', 'sha256': item['source_sha256']} for i, item in enumerate(resolved)}
+compiled = c.compile_h3_conditioning_request(graph=profile.graph, manifest=profile.manifest, args=args, media=media)
+g = compiled['graph']
+effective = [g['8']['inputs']['width'], g['8']['inputs']['height'], g['11']['inputs']['sampler_name'],
+             g['12']['inputs']['scheduler'], g['12']['inputs']['steps'], g['14']['inputs']['sampler'],
+             g['14']['inputs']['sigmas'], g['14']['inputs']['latent_image']]
+print(json.dumps({"effective": effective, "frames": plan["effective_frames"], "keyframes": [[k["frame"], k["source"]] for k in plan["keyframes"]], "media": sorted(i["key"] for i in c.media_items(plan)), "hash": identity.request_hash, "prompt": c.prompt_with_audio(args["prompt"], plan)}))
 `
   return JSON.parse(execFileSync(process.env.HERMES_PYTHON || 'python', ['-c', script, path.join(ROOT, 'backend/film-suite'), targetId, JSON.stringify(args)], { encoding: 'utf8' }))
 }
@@ -293,6 +363,7 @@ void runSuite('submit-equivalence', async check => {
       else await check(name + ': entire /submit body byte-identical to ' + revision.slice(0, 7), () => assert.equal(current.body, previous.body))
       if (cond) await check(name + ': the backend validates these args and builds their durable identity (h3_conditioning.validate_args, request_identity.build_comfy_request_identity)', () => {
         const accepted = backendAccepts(cond.option[0], JSON.parse(current.body).args)
+        checkGraph(accepted, cond.args, cond.option[0] === H3_FRAMES_OPTION[0] ? [864, 480] : [768, 1344])
         assert.deepEqual(accepted.keyframes, cond.args.keyframes.map(k => [k.frame, k.source]))
         assert.equal(accepted.frames, { 5: 124, 6: 158 }[cond.args.duration_seconds], 'align17k5(d*24): 5 s -> 124, 6 s -> 158 frames')
         assert.match(accepted.hash, /^[0-9a-f]{64}$/)
@@ -331,12 +402,31 @@ void runSuite('submit-equivalence', async check => {
           if (control.id === P5C_COUNT_ANCHOR) controls.push({ id: P5C_OUT_SLOT }, ...(pinned.after['fsh-output-name'] || []))
           if (control.id === 'fsh-ctl-seed') controls.push(...SOUND_ROWS[name])
         }
+        for (let i = 0; i < controls.length; i++) controls[i] = conditioningOptions(controls[i])
         // A model-fixed value of v1 (one option, shown as text) that is a choice here leaves `fixed`.
         const plain = value => JSON.parse(JSON.stringify(value))
         // p12-vid VID-005: the same named rule also renames the pinned conditioning rows (the fixture keeps the historical texts).
         assert.deepStrictEqual(plain(current.features), plain(P12_SIZE_NAMES(E12_IDLE_TRANSPORT(E12_COUNT(E12_AUDIO_HEAD(R12_KEYFRAME_TRACK({ ...base, presence: { ...base.presence, ...pinned.presence }, controls, roles: pinned.roles, fixed: base.fixed.filter(([id]) => !pinned.unfix.includes(id)) })))))))
       })
       else await check(name + ': visible controls, media roles and feature availability identical except the approved F3b rules (' + DESIGN_RULES.map(([id]) => id).join(', ') + ')', () => assert.deepStrictEqual(current.features, dropMode(designExpected(withMode(previous.features, seed.mode)))))
+      if (cond) await check(name + ': selected options reach the connected workflow; reject list and graph mutants', async () => {
+        const frames = cond.option[0] === H3_FRAMES_OPTION[0]
+        rejectListMutants(current.features, JSON.parse(current.body).args)
+        const change = { aspect_ratio: frames ? '3:2 (Photo)' : '2:3 (Portrait Photo)', sampler_name: 'res_2m', scheduler: 'beta57' }
+        const edited = await record(process.argv[2], seed, name, change)
+        const expected = { ...cond.args, ...change }
+        assert.strictEqual(edited.body, JSON.stringify({ ...JSON.parse(previous.body), target_id: cond.option[0], args: expected }))
+        const args = JSON.parse(edited.body).args
+        checkLists(edited.features, args)
+        const result = backendAccepts(cond.option[0], args)
+        const size = frames ? [736, 480] : [768, 1152]
+        checkGraph(result, expected, size)
+        for (const [index, wrong] of [[0, 32], [1, 32], [2, 'er_sde'], [3, 'beta'], [4, 1], [5, ['12', 0]], [6, ['11', 0]], [7, ['8', 0]]]) {
+          const copy = structuredClone(result)
+          copy.effective[index] = wrong
+          assert.throws(() => checkGraph(copy, expected, size), assert.AssertionError)
+        }
+      })
       fs.writeFileSync(path.join(scratch, name.replaceAll(' ', '-') + '.json'), current.body)
       fs.writeFileSync(path.join(scratch, name.replaceAll(' ', '-') + '.features.json'), JSON.stringify(current.features, null, 2))
     }

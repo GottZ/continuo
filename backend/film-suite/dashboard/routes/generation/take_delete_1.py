@@ -398,11 +398,26 @@ def _take_delete_cut_use(state: Any, refs: set[str]) -> tuple[list[dict[str, Any
     return cuts, selected, alternatives
 
 
+def _take_delete_place_jobs(store: Any, directory: Any, project_id: str, take_id: str, state: Any, unchecked: list[str]) -> list[dict[str, str]]:
+    """1.3.0 takes per place: a place job whose result is this take and not yet among its place's takes (pending, or
+    finished and not attached: once deleted it is not added), and an open place job asked for while this take played."""
+    try:
+        entries = store.read_place_jobs(directory, project_id=project_id)["jobs"]
+    except Exception:  # noqa: BLE001 - said, not guessed
+        unchecked.append("The place jobs of this project could not be read.")
+        return []
+    names = {slot.get("id"): slot.get("name") or "Shot" for slot in state.get("slots") or ()}
+    open_jobs = [(entry, entry.get("binding") or {}, take_id in (entry.get("job_id"), entry.get("result"))) for entry in entries
+                 if entry.get("status") in ("pending", "finished")]
+    return [{"place": names.get(binding.get("place"), "Shot"), "role": "result" if result else "source", "status": entry["status"]}
+            for entry, binding, result in open_jobs if result or binding.get("source_ref") == take_id]
+
+
 def _take_delete_usage(take_id: str, project_id: str | None, sha256: str | None, path: Path | None = None) -> tuple[dict[str, Any], dict[str, str] | None]:
     # A cut names a take by its id, or its very bytes as footage from a folder (file:<sha256 of the content>).
     refs = {take_id, "file:" + sha256} if isinstance(sha256, str) and sha256 else {take_id}
     used: dict[str, Any] = {"cuts": [], "slots": [], "alternatives": [], "comparisons": 0, "decided": 0, "references": [], "chains": [],
-                            "made_from_it": [], "running_from_it": 0, "unchecked": []}
+                            "made_from_it": [], "running_from_it": 0, "unchecked": [], "place_jobs": []}
     blocked: dict[str, str] | None = None
     # Work in flight that reads this take, in every scope: a take of the ledger that is still submitting, waiting or
     # running (an upscale or finish names its source by id, a continuation by its file's path) and a take still waiting
@@ -454,6 +469,7 @@ def _take_delete_usage(take_id: str, project_id: str | None, sha256: str | None,
             used["alternatives"] += alternatives
         except Exception:  # noqa: BLE001 - a cut that cannot be read may use the take: never delete blind
             return used, {"reason_code": "cuts_unreadable", "message": "The project's cuts cannot be read."}
+        used["place_jobs"] = _take_delete_place_jobs(store, directory, project_id, take_id, state, used["unchecked"])
     # The same bytes as footage in the cuts of the other known projects (a loose take in Downloads, a folder approved in
     # two projects). Only the recent projects are known here; what could not be read is said, not guessed.
     if isinstance(sha256, str) and sha256:
@@ -700,12 +716,15 @@ def _video_media_for_scope(project_id: str | None, limit: int, window: dict[str,
 _take_delete_base_shoot_take = _shoot_take
 
 
-def _shoot_take(studio_job_id: str, project_id: str | None = None) -> Any:
+def _shoot_take(studio_job_id: str, project_id: str | None = None, *, clip_digest=None) -> Any:
     """The take resolver behind Cut, posters, recipes and control layers: a removed take is not found."""
-    record = _take_delete_base_shoot_take(studio_job_id, project_id)
+    record = (_take_delete_base_shoot_take(studio_job_id, project_id) if clip_digest is None else
+              _take_delete_base_shoot_take(studio_job_id, project_id, clip_digest=clip_digest))
     owner = project_id if project_id is not None else _take_delete_owner(record)
     if _take_removed(studio_job_id, _take_scope_of(owner)):
-        raise _comfy_job_store_module.JobNotFoundError()
+        error = _comfy_job_store_module.JobNotFoundError()
+        error.take_removed = True  # timeline/resolver.py: offline with the reason "deleted" (Undo across a delete)
+        raise error
     return record
 
 
@@ -749,26 +768,22 @@ def _scene_file(project_ref: Any, take_id: str | None, media_id: str | None, pat
     return _take_delete_base_scene_file(project_ref, take_id, media_id, path)
 
 
-def _take_removed_job(job_id: Any) -> bool:
-    """/recipe/stamp: whether a studio job is a removed take, in the scope of its ledger row. A job without a row was
-    never deleted here (a delete refuses it): False, and the stamp goes on as for any job it finds no row for. A ledger
-    that cannot be read answers False as well; the stamp's own reads of it then refuse."""
-    if not isinstance(job_id, str) or not job_id.startswith("studio:"):
-        return False
-    try:
-        row = _read_ledger_row(job_id)
-    except Exception:  # noqa: BLE001 - no row, or an unreadable ledger: the stamp decides
-        return False
-    return _take_removed(job_id, _take_scope_of(_take_delete_owner(row)))
-
-
 _take_delete_base_timeline_enrich = _timeline_enrich
 
 
+def _take_delete_clip_ref(state: Any, op: dict[str, Any]) -> Any:
+    """The ref the named clip plays in the cut the op names (bind_place); None when there is no such clip."""
+    wanted = op.get("timeline", state.get("active")) if isinstance(state, dict) else None
+    return None if wanted is None else next((((item.get("source") or {}).get("ref")) for timeline in state.get("timelines") or () if timeline.get("id") == wanted
+                 for track in timeline.get("tracks") or () for item in track.get("items") or ()
+                 if item.get("type") == "clip" and item.get("id") == op.get("clip")), None)
+
+
 def _timeline_enrich(ops: list[dict[str, Any]], project_id: str, state: dict[str, Any] | None = None, *rest: Any, **named: Any) -> list[dict[str, Any]]:
-    """A deleted take is no longer selected at a place (Swap take) nor put into a cut, by hand or by Hermes (the same
-    route): it stays listed among a place's other takes as deleted. The one question asked is _take_removed. Any further
-    argument of the wrapped function (1.3.0 adds ``reserved``) is passed through as it came."""
+    """A deleted take is no longer selected at a place (Swap take), added to one (add_alternative), bound as a clip's
+    place (bind_place: the take the clip plays) nor put into a cut, by hand or by Hermes (the same route): it stays
+    listed among a place's other takes as deleted. The one question asked is _take_removed. Any further argument of the
+    wrapped function (1.3.0 adds ``reserved``) is passed through as it came."""
     scope = _take_scope_of(project_id)
     for index, op in enumerate(ops or ()):
         if not isinstance(op, dict):
@@ -776,6 +791,7 @@ def _timeline_enrich(ops: list[dict[str, Any]], project_id: str, state: dict[str
         name = op.get("op")
         target = op if name == "swap_take" else op.get("clip") if name in {"append", "insert", "overwrite"} else op.get("take") if name == "place_with_parent" else None
         ref = target.get("ref") if name == "swap_take" and isinstance(target, dict) else ((target or {}).get("source") or {}).get("ref") if isinstance(target, dict) else None
+        ref = op.get("ref") if name == "add_alternative" else _take_delete_clip_ref(state, op) if name == "bind_place" else ref
         if isinstance(ref, str) and _take_removed(ref, scope):
             error = studio_core.ProjectError("source_offline", f"ops[{index}]: {ref} is offline (deleted)")
             error.op_index = index

@@ -54,14 +54,14 @@ jobs:
         run: bash ci/run-tier.sh "core or media"
 
   hermes:
-    name: linux (hermes ${{ matrix.shard }}/3)
+    name: linux (hermes ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-24.04
-    # As one job the tier takes close to an hour; three shards (tests/conftest.py, --shard) keep each far below the limit.
+    # Keep whole files together; ci/hermes-shards.json balances the heavier files.
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       # The Hermes checkout next to the repository holds the Node packages (ci/node-packages.sh); the committed bundle
       # names them by name@version only (tools/bundle-paths.cjs), so the folder does not change its bytes.
@@ -103,7 +103,10 @@ jobs:
           CI_SCRATCH: ${{ runner.temp }}/continuo
           HERMES_AGENT_ROOT: ${{ github.workspace }}/hermes-agent
           FILM_SUITE_PLAN: ${{ github.workspace }}/src/x/continuo/ci/roadmap-plan.json
-        run: bash src/x/continuo/ci/run-tier.sh "hermes" --shard=${{ matrix.shard }}/3
+        run: >-
+          bash src/x/continuo/ci/run-tier.sh "hermes"
+          --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          --durations=0 --durations-min=0
 
   windows:
     name: windows (core)

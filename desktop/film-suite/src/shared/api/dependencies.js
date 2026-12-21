@@ -5,7 +5,7 @@
 const WAITING = /^(Preparing the Audio engine, or restart Hermes|Preparing picture import, or restart Hermes|Preparing the Audio engine|Preparing picture import|Audio engine installed \u00b7 active after a Hermes restart|Picture import installed \u00b7 active after a Hermes restart)$/
 
 function dependencyWaiting(text) {
-  return WAITING.test(String(text || ''))
+  return WAITING.test(String(text || '')) || text === 'Picture import needs Python packages that this Hermes has not set up. Hermes Desktop sets up plugin packages when it starts.'
 }
 
 export { dependencyWaiting };

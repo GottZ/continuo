@@ -1,0 +1,162 @@
+{
+ "1": {
+  "class_type": "CheckpointLoaderSimple",
+  "inputs": {
+   "ckpt_name": "ace_music_v1_flash_int8_convrot.safetensors"
+  }
+ },
+ "2": {
+  "class_type": "PrimitiveStringMultiline",
+  "inputs": {
+   "value": ""
+  }
+ },
+ "3": {
+  "class_type": "PrimitiveStringMultiline",
+  "inputs": {
+   "value": ""
+  }
+ },
+ "4": {
+  "class_type": "PrimitiveFloat",
+  "inputs": {
+   "value": 60.0
+  }
+ },
+ "5": {
+  "class_type": "SeedNode",
+  "inputs": {
+   "seed": 42
+  }
+ },
+ "7": {
+  "class_type": "TextEncodeAceMusicFlash",
+  "inputs": {
+   "use_abc": false,
+   "plan_mode": "use supplied plan",
+   "plan_mode.plan": "",
+   "loop_depth": 2,
+   "music_temperature": 1.0,
+   "music_top_k": 100,
+   "music_top_p": 0.95,
+   "music_repetition_penalty": 1.2,
+   "music_penalty_window": 50,
+   "abc_temperature": 0.7,
+   "abc_top_k": 30,
+   "abc_top_p": 0.9,
+   "abc_repetition_penalty": 1.005,
+   "abc_penalty_window": 100,
+   "clip": [
+    "1",
+    1
+   ],
+   "caption": [
+    "2",
+    0
+   ],
+   "lyrics": [
+    "3",
+    0
+   ],
+   "duration": [
+    "4",
+    0
+   ],
+   "seed": [
+    "5",
+    0
+   ],
+   "abc": ""
+  }
+ },
+ "8": {
+  "class_type": "EmptyAceMusicFlashLatentAudio",
+  "inputs": {
+   "batch_size": 1,
+   "seconds": [
+    "7",
+    1
+   ]
+  }
+ },
+ "9": {
+  "class_type": "ConditioningZeroOut",
+  "inputs": {
+   "conditioning": [
+    "7",
+    0
+   ]
+  }
+ },
+ "10": {
+  "class_type": "KSampler",
+  "inputs": {
+   "steps": 15,
+   "cfg": 1,
+   "sampler_name": "ab3",
+   "scheduler": "simple",
+   "denoise": 1,
+   "model": [
+    "1",
+    0
+   ],
+   "seed": [
+    "5",
+    0
+   ],
+   "positive": [
+    "7",
+    0
+   ],
+   "negative": [
+    "9",
+    0
+   ],
+   "latent_image": [
+    "8",
+    0
+   ]
+  }
+ },
+ "11": {
+  "class_type": "VAEDecodeAudio",
+  "inputs": {
+   "samples": [
+    "10",
+    0
+   ],
+   "vae": [
+    "1",
+    2
+   ]
+  }
+ },
+ "12": {
+  "class_type": "AudioAdjustVolume",
+  "inputs": {
+   "audio": [
+    "11",
+    0
+   ],
+   "volume": -6
+  }
+ },
+ "13": {
+  "class_type": "PreviewAudio",
+  "inputs": {
+   "audio": [
+    "12",
+    0
+   ]
+  }
+ },
+ "16": {
+  "class_type": "PreviewAny",
+  "inputs": {
+   "source": [
+    "7",
+    1
+   ]
+  }
+ }
+}

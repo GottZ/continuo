@@ -226,6 +226,7 @@ export function opPutSlot(state, args) {
   checkArgs(args, ['slot'])
   const slot = args.slot
   if (!isObj(slot)) bad('slot must be an object')
+  if (typeof slot.id === 'string' && slot.id.startsWith('place_')) fail('place_reserved', `${slot.id.slice(0, 80)} is a place; places change only through their clip's alternatives`)
   state.slots = [...state.slots.filter(s => s.id !== slot.id), slot]
   return { op: 'put_slot' }
 }

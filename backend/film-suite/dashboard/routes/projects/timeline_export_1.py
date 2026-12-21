@@ -161,6 +161,8 @@ def _timeline_export_bound_resolver(document: dict[str, Any], project_id: str, f
             online[ref] = str(source)
     resolver = package.ResolvedResolver(clips, music, ffprobe=ffprobe, links=links)
     resolver.songs_changed = changed
+    # Delete a take: the export check names a deleted take as deleted (timeline/resolver.py reason "deleted").
+    resolver.deleted = frozenset(ref for ref, fact in facts.items() if fact["status"] == "offline" and fact.get("reason") == "deleted")
     return resolver, {**online, **{"link:" + k: str(v) for k, v in links.items()}}
 
 

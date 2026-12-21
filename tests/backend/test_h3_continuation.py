@@ -22,10 +22,10 @@ ROOT = repository_root()
 EXT, PRE, BRI = "minimax-h3-extend-mctx-v1", "minimax-h3-prepend-mctx-v1", "minimax-h3-bridge-mctx-v1"
 
 
-def _sidecar(self_id: str, *, delivered=141, raw=141, head=0, tail=0, pins="[]", relation="", parent="", width=960, height=544) -> bytes:
+def _sidecar(self_id: str, *, delivered=141, raw=141, head=0, tail=0, pins="[]", relation="", parent="", join=0, width=960, height=544) -> bytes:
     meta = {"format": "mctx_v1", "self_id": self_id, "parent_id": parent, "relation": relation, "pins": pins,
             "delivered_frames": str(delivered), "raw_frames": str(raw), "pinned_head_frames": str(head),
-            "pinned_tail_frames": str(tail), "parent_join_frame": "0", "width": str(width), "height": str(height), "fps": "24"}
+            "pinned_tail_frames": str(tail), "parent_join_frame": str(join), "width": str(width), "height": str(height), "fps": "24"}
     body = json.dumps({"__metadata__": meta, "video": {"dtype": "F32", "shape": [1], "data_offsets": [0, 4]}}).encode()
     return struct.pack("<Q", len(body)) + body + b"\x00" * 4
 
@@ -233,6 +233,36 @@ class ContinuationRouteTests(unittest.TestCase):
         self.assertNotIn(str(self.root), row.request_json)
         self.assertEqual(row.request["args"]["source"]["sha256"], hashlib.sha256(self.takes["a"].read_bytes()).hexdigest())
         self.assertNotIn(str(self.root), json.dumps(result))
+        private = self.api._h3m_module.read_take_facts(self.api._h3_facts_root(), details["id"])
+        self.assertEqual(private["expected_raw_starts"], [102])
+        self.assertNotIn("expected_raw_starts", json.dumps(result))
+
+    def _submit_trimmed_parent(self, target_id, expected, **args):
+        path = self.takes["b"]
+        parent = hashlib.sha256(self.takes["a"].read_bytes()).hexdigest()
+        pins = json.dumps([dict(source_id=parent, place="before", source_kind="clip", source_start=68, source_frames=39)])
+        path.with_name("b.mctx.safetensors").write_bytes(_sidecar(
+            hashlib.sha256(path.read_bytes()).hexdigest(), delivered=55, raw=90, head=35,
+            relation="extends", pins=pins, parent=parent, join=103))
+        result = self.submit(target_id, _args(**args), "cr-trimmed")
+        self.assertIn("details", result, result)
+        details = result["details"]
+        facts = self.api._h3m_module.read_take_facts(self.api._h3_facts_root(), details["id"])
+        self.assertEqual(facts["expected_raw_starts"], expected)
+        self.assertNotIn("expected_raw_starts", json.dumps(result))
+        self.assertNotIn("expected_raw_starts", json.dumps(self.client.submit_bodies))
+        return details["continuation"]
+
+    def test_extend_records_raw_start_but_exposes_delivered_frame(self):
+        plan = self._submit_trimmed_parent(EXT, [51], source=str(self.takes["b"]))
+        self.assertEqual(plan["source_frame"], 54)
+
+    def test_prepend_records_raw_start_but_exposes_delivered_frame(self):
+        plan = self._submit_trimmed_parent(PRE, [51], source=str(self.takes["b"]), source_frame=0)
+        self.assertEqual(plan["source_frame"], 16)
+
+    def test_bridge_records_source_then_trimmed_target(self):
+        self._submit_trimmed_parent(BRI, [102, 51], source=str(self.takes["a"]), target=str(self.takes["b"]))
 
     def test_bridge_stages_both_takes(self) -> None:
         result = self.submit(BRI, _args(duration_seconds=3, source=str(self.takes["a"]), target=str(self.takes["b"])), "cr-bri")

@@ -1013,7 +1013,7 @@ class ModelDownloadTests(unittest.TestCase):
 
     # --- a folder the engine names is compared by its text, never handed to the system ------------------------------
     def test_a_folder_the_engine_names_is_never_handed_to_the_system(self) -> None:
-        # The review's reproducers. Whatever answers on 127.0.0.1:8188 (a container's port, another person's program)
+        # Whatever answers on 127.0.0.1:8188 (a container's port, another person's program)
         # names network paths, among them our own folder through \\127.0.0.1\C$, and a path relative to the backend's
         # folder that leads to ours. On Windows a \\ path handed to stat, isdir or samefile opens a session to its host
         # with the person's logon, on the event loop, as soon as the picker reads the plan.
@@ -1289,7 +1289,7 @@ class ModelFetchTests(unittest.TestCase):
         self.assertEqual(self.fetch.part_path(dest).stat().st_size, 150_000)
 
     def test_a_second_download_of_one_file_is_refused_while_the_first_holds_it(self) -> None:
-        # The review's reproduction: two downloads on one destination 0.3 s apart (two Continuo backends at once).
+        # Two downloads on one destination 0.3 s apart (two Continuo backends at once).
         dest = self.dir / "f.safetensors"
         self.hub.hold_after = 131072
         first: dict = {}
@@ -1359,7 +1359,11 @@ class ModelFetchTests(unittest.TestCase):
                  ("a checked part another program holds open, no hard links", "locked", self.data,
                   [mock.patch.object(self.fetch.os, "link", side_effect=OSError(1, "no hard links here")),
                    mock.patch.object(self.fetch, "_move_without_replacing",
-                                     side_effect=PermissionError(13, "held open by another program"))])]
+                                     side_effect=PermissionError(13, "held open by another program"))]),
+                 ("the disk fills during placement", "disk_full", self.data,
+                  [mock.patch.object(self.fetch.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "no hard links here")),
+                   mock.patch.object(self.fetch, "_move_without_replacing",
+                                     side_effect=OSError(errno.ENOSPC, "No space left on device"))])]
         for name, code, served, patches in cases:
             with self.subTest(name):
                 for path in (part, dest):
@@ -1371,8 +1375,29 @@ class ModelFetchTests(unittest.TestCase):
                     with self.assertRaises(self.fetch.FetchError) as caught:
                         self.run_fetch(dest)
                 self.assertEqual((caught.exception.code, caught.exception.part_kept), (code, True), caught.exception.text)
-                self.assertEqual(part.stat().st_size, len(self.data))
+                self.assertEqual(part.read_bytes(), served)
                 self.assertFalse(dest.exists())
+
+    def test_an_oversized_part_that_cannot_be_removed_is_reported_as_kept(self) -> None:
+        dest = self.dir / "f.safetensors"
+        part, lock = self.fetch.part_path(dest), self.fetch.lock_path(dest)
+        oversized = self.data + b"extra"
+        part.write_bytes(oversized)
+        real_unlink = os.unlink
+
+        def refused(path, *args, **kwargs):
+            if os.path.basename(path) == part.name:
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return real_unlink(path, *args, **kwargs)
+
+        with mock.patch.object(self.fetch, "LOCKED_PAUSE_S", 0), mock.patch.object(self.fetch.os, "unlink", refused):
+            with self.assertRaises(self.fetch.FetchError) as caught:
+                self.run_fetch(dest)
+        self.assertEqual((caught.exception.code, caught.exception.part_kept), ("no_write", True))
+        self.assertEqual(part.read_bytes(), oversized)
+        self.assertEqual(self.hub.requests, [])
+        self.assertFalse(dest.exists())
+        self.assertFalse(lock.exists())
 
     def test_a_part_from_before_stays_on_record_when_the_lock_cannot_be_written(self) -> None:
         dest = self.dir / "f.safetensors"
@@ -2549,7 +2574,7 @@ class ModelFetchNetworkTests(unittest.TestCase):
         self.assertFalse(self.dest.exists())
 
     def test_stop_ends_a_download_while_the_server_still_sends_its_headers(self) -> None:
-        # The review's probe: headers sent a byte at a time held the line for 36 s after Stop.
+        # Headers sent a byte at a time held the line for 36 s after Stop.
         self.net.answers[("huggingface.co", self.path)] = self.net.trickle(self.data, 0.1)
         self.stopped_while_on_its_way(lambda: bool(self.net.requests))
 

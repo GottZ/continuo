@@ -260,14 +260,23 @@ def suites():
         invalid("gaps are explicit on the storyline only", v2gap, "invalid_timeline"),
     ]
     out["swap"] = [
-        run("swap take clamps source_in to the shorter take (121 - 120 = 1)", b,
-            [{"op": "swap_take", "clip": "c2", "ref": "t6", "media_info": info(121)}],
-            [["c2", "source_in_frame", 1], ["c2", "duration_frames", 120], ["@start:c3", None, 216], ["@total", None, 486]]),
+        # A swap keeps the source time of the first shown frame; one that would need another in point
+        # (40 + 120 > 121) is refused instead of clamped, and a take at another rate is moved to the same time.
+        refuse("a take that would need its in point moved (40 + 120 > 121) is refused, never clamped", b,
+               [{"op": "swap_take", "clip": "c2", "ref": "t6", "media_info": info(121)}], "needs_entry", 0),
+        run("a take at 48 fps shows the same first time: in 40 at 24 fps is 80", b,
+            [{"op": "swap_take", "clip": "c2", "ref": "t6", "media_info": info(400), "source_rate": {"num": 48, "den": 1}}],
+            [["c2", "source_in_frame", 80], ["c2", "duration_frames", 120], ["@start:c3", None, 216], ["@total", None, 486]]),
         run("swap take keeps source_in when it fits and selects the take in its slot", b,
             [{"op": "swap_take", "clip": "c3", "ref": "t5", "media_info": info(200)}],
             [["c3", "source_in_frame", 1], ["@slot:s1:selected", None, "t5"], ["@slot:s1:takes", None, ["t3", "t5"]]]),
-        run("swap to a kept picture makes a still", b,
-            [{"op": "swap_take", "clip": "c2", "ref": "imgjob_" + "3" * 32, "kind": "picture", "media_info": info(None)}],
+        # A still keeps no source time until the way back can be stored, so a clip at 40/24 s is refused;
+        # from source time 0 the swap makes a still as before.
+        refuse("a clip at 40/24 s to a kept picture is refused until its time can be kept", b,
+               [{"op": "swap_take", "clip": "c2", "ref": "imgjob_" + "3" * 32, "kind": "picture", "media_info": info(None)}], "needs_storage", 0),
+        run("swap to a kept picture makes a still (from source time 0)", b,
+            [{"op": "slip", "clip": "c2", "delta": -40},
+             {"op": "swap_take", "clip": "c2", "ref": "imgjob_" + "3" * 32, "kind": "picture", "media_info": info(None)}],
             [["c2", "source_in_frame", 0], ["c2", "duration_frames", 120]]),
         refuse("a take shorter than the clip is refused", b, [{"op": "swap_take", "clip": "c3", "ref": "t7", "media_info": info(60)}], "take_too_short", 0),
     ]
@@ -616,8 +625,11 @@ def audio_cases(b):
             [["a4", "duration_frames", 54], ["a5", "duration_frames", 66], ["a5", "source_in_frame", 94], ["@start:a5", None, 150],
              ["a5", "link", {"clip": "c6", "offset_frames": 0}]]),
         run("deleting the picture removes its linked sound", linked, [{"op": "delete", "clips": ["c2"]}], [["@total", None, 366]]),
-        run("a picture swapped to a still releases its sound in place", linked,
-            [{"op": "swap_take", "clip": "c2", "ref": "imgjob_" + "3" * 32, "kind": "picture", "media_info": info(None)}], [["a4", "link", None], ["@start:a4", None, 96]]),
+        run("a picture swapped to a still releases its sound in place (from source time 0, R4/08)", linked,
+            [{"op": "slip", "clip": "c2", "delta": -40},
+             {"op": "swap_take", "clip": "c2", "ref": "imgjob_" + "3" * 32, "kind": "picture", "media_info": info(None)}], [["a4", "link", None], ["@start:a4", None, 96]]),
+        refuse("a linked picture at 40/24 s is not swapped to a still until its time can be kept (R4/08)", linked,
+               [{"op": "swap_take", "clip": "c2", "ref": "imgjob_" + "3" * 32, "kind": "picture", "media_info": info(None)}], "needs_storage", 0),
         refuse("a linked sound's own edges are not edited", linked, [{"op": "trim", "clip": "a4", "edge": "out", "delta": -5}], "linked", 0),
         run("unlink, then trim the sound on its own", linked, [{"op": "unlink_sound", "clip": "a4"}, {"op": "trim", "clip": "a4", "edge": "out", "delta": -5}],
             [["a4", "link", None], ["a4", "duration_frames", 115], ["c2", "duration_frames", 120]]),

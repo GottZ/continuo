@@ -104,6 +104,10 @@ function usedLines(used, labels) {
     used.comparisons ? { key: 'cmp', text: `In ${plural(used.comparisons, 'comparison', 'comparisons')}${used.decided ? ` · ${used.decided} decided` : ''} (kept as history)` } : null,
     ...(used.references || []).map((ref, i) => ({ key: 'ref:' + i, text: `Named ${ref}` })),
     ...(used.chains || []).map((chain, i) => ({ key: 'chain:' + i, text: `In the shot chain “${chain}”` })),
+    // 1.3.0 takes per place: a place job's result that is not among its place's takes yet, a place job asked for while it played.
+    ...(used.place_jobs || []).map((job, i) => ({ key: 'place-job:' + i, text: job.role === 'result'
+      ? `A new take for “${job.place}” in Cut, still to join its takes (once deleted it is not added)`
+      : `A new take for “${job.place}” in Cut was asked for while this take played there (that take still arrives)` })),
     // What could not be looked at is said as it is (a project whose cuts could not be read).
     ...(used.unchecked || []).map((fact, i) => ({ key: 'unchecked:' + i, text: `Not checked: ${fact}`, unchecked: true }))
   ].filter(Boolean)

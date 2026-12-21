@@ -178,6 +178,34 @@ module.exports = PL => async () => {
       const ack = await agent('script_previz_keep', { shot: s1[0].id })
       const d5 = await H.doc()
       PL.step(Boolean(ack && ack.ok) && d5.shots[s1[0].id].pictures.some(p => p.role === 'previz'), `${at} B5: Hermes' script_previz_keep {shot} keeps shot 1.1's frame as its Previz picture ${JSON.stringify(ack && { ok: ack.ok, applied: ack.applied })}`)
+      // ---- A link never points at an element that is stored nowhere. Hermes places a figure naming
+      // MARA, which the Elements read only projects: the stand-in stores Elements with the set (one save). Hermes then
+      // takes that figure out (an open proposal) and the artist removes MARA from Elements (no figure, no shot names it
+      // now). Undo on the page would bring back a figure pointing at an element stored nowhere: refused, the page says
+      // so in the Hermes line, the set is as it was.
+      if (size.tag === '1600') {
+        const proj = (await H.plan('/projects/elements/read', {})).elements.find(e => e.key === 'mara')
+        await request(H, '/caller', { caller: 'hermes' })
+        const placed = await H.plan('/projects/previz/figure', { scene, figure: { name: 'MARA 2', element: proj.id, pos: [1.5, 0.5] } })
+        const els1 = await H.doc('/elements')
+        const fig = placed.scenes && placed.scenes[scene].figures.find(f => f.name === 'MARA 2')
+        const out = await H.plan('/projects/previz/write', { scene, expected_revision: placed.revision, set: { figures: placed.scenes[scene].figures.filter(f => f.name !== 'MARA 2') } })
+        await request(H, '/caller', { caller: 'artist' })
+        const gone = await H.plan('/projects/elements/write', { expected_revision: els1.revision, remove: [proj.id] })
+        const pvBefore = await request(H, '/previz-doc')
+        await page.evaluate(() => window.__emit && window.__emit('media.changed', {}))
+        const open = (pvBefore.proposals || []).filter(p => p.state === 'open').slice(-1)[0] || {}
+        const line = await until(([s, id]) => { const h = document.querySelector(s + '[data-testid="previz-hermes"]'); return Boolean(h && h.dataset.proposal === id) }, [SS, open.id], 10000)
+        await page.click(SS + '[data-testid="previz-hermes-undo"]')
+        const said = await until(s => { const e = document.querySelector(s + '[data-testid="previz-hermes-error"]'); return Boolean(e && /No element .* stored/.test(e.textContent)) }, SS, 10000)
+        const pvAfter = await request(H, '/previz-doc')
+        const text = await page.evaluate(s => (document.querySelector(s + '[data-testid="previz-hermes-error"]') || {}).textContent || null, SS)
+        PL.step(placed.ok && fig && fig.element === proj.id && els1.elements.some(e => e.id === proj.id) && out.ok && open.label === 'changed the set' && gone.ok && line && said &&
+          JSON.stringify(pvAfter) === JSON.stringify(pvBefore) && !pvAfter.scenes[scene].figures.some(f => f.element === proj.id),
+          `${at} F3: a figure naming a projected element stores it with the set; an Undo that would bring back a link to an element stored nowhere is refused, the page says why and the set stays ${JSON.stringify({ stored: els1.elements.some(e => e.id === proj.id), text, placed: placed.ok, fig: Boolean(fig), out: out.ok, gone: gone.ok, line, said, same: JSON.stringify(pvAfter) === JSON.stringify(pvBefore) })}`)
+        await PL.shot('w20-plan2-F3-undo-refused-1600-dark')
+        await page.click(SS + '[data-testid="previz-hermes-dismiss"]').catch(() => {})
+      }
       // ---- B6: the hidden normal-clip export: frames = request, sizes exact, pixels are normals (a wall facing the camera ~ (128,128,255)).
       const clip = await page.evaluate(async id => {
         const sent = []

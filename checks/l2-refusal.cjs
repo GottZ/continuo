@@ -11,8 +11,8 @@ const samples = [
   ['passes[1].s_noise_end must be finite', 'Pass 2: end noise must be finite'],
   ['sigmas[3] must be nonnegative', 'Step 4: noise level must be nonnegative'],
   ['the first pass adds the noise: passes[0].noise must be true', 'The first pass must add noise.'],
-  ['passes[0] must be {steps, sampler, noise, s_noise?, s_noise_end?}', 'Check the generation settings and try again.'],
-  ['sigmas must end at 0', 'Check the generation settings and try again.'],
+  ['passes[0] must be {steps, sampler, noise, s_noise?, s_noise_end?}', 'The generation settings are invalid.'],
+  ['sigmas must end at 0', 'The generation settings are invalid.'],
   // w47-q4 item 4 (cold review w47 L2): the pass total in the same words Hermes is answered.
   // Changed by w47-r2 item 4 (cold review M2): "steps is 6" named the parameter; now the shot's own words.
   ['the passes add up to 7 steps; steps is 6', 'The passes add up to 7 steps; the shot has 6'],

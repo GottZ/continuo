@@ -15,7 +15,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from . import ops as _ops
+from . import ops_core as _ops  # the kernel; never ``ops`` at load time (ops.py imports this module)
 from .schema import AUDIO_ROLES, GAIN_MAX_DB, GAIN_MIN_DB, MAX_AUDIO_TRACKS, fail, gain_tenths, gain_value, new_audio_track
 
 _SOUND_FIELDS = ("id", "source", "source_in_frame", "duration_frames", "source_rate", "media_info", "gain_db",

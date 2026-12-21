@@ -47,8 +47,9 @@ MODEL = "rife_v4.26.safetensors"  # models/frame_interpolation (local)
 TIMEOUT_S = 3600
 
 
-def _get(path: str, timeout: float = 30) -> Any:
-    with _endpoint._opener.open(_endpoint.comfy_origin() + path, timeout=timeout) as response:  # noqa: S310 (local ComfyUI only; no redirect)
+def _get(path: str, timeout: float = 30, origin: str | None = None) -> Any:
+    url = _endpoint.comfy_origin() + path if origin is None else origin + path  # origin: the export's one engine
+    with _endpoint._opener.open(url, timeout=timeout) as response:  # noqa: S310 (local ComfyUI only; no redirect)
         body = response.read()
     return json.loads(body) if body[:1] in (b"{", b"[") else body
 
@@ -61,14 +62,16 @@ def _post(path: str, payload: dict[str, Any], timeout: float = 30, origin: str |
     return json.loads(body) if body[:1] in (b"{", b"[") else None
 
 
-def available() -> tuple[bool, str]:
-    """(True, "") when the local ComfyUI answers and has the RIFE and loader nodes; else the reason."""
+def available(origin: str | None = None) -> tuple[bool, str]:
+    """(True, "") when the ComfyUI at ``origin`` (default: the address in use) answers and has the RIFE and loader
+    nodes; else the reason."""
+    origin = origin or _endpoint.comfy_origin()
     try:
-        info = _get("/object_info/" + NODE, timeout=10)
-        loader = _get("/object_info/" + LOADER, timeout=10)
-        models = _get("/object_info/" + MODEL_LOADER, timeout=10)
+        info = _get("/object_info/" + NODE, timeout=10, origin=origin)
+        loader = _get("/object_info/" + LOADER, timeout=10, origin=origin)
+        models = _get("/object_info/" + MODEL_LOADER, timeout=10, origin=origin)
     except OSError as exc:
-        return False, f"ComfyUI does not answer at {_endpoint.comfy_origin()} ({exc.__class__.__name__})"
+        return False, f"ComfyUI does not answer at {origin} ({exc.__class__.__name__})"
     if NODE not in (info or {}) or MODEL_LOADER not in (models or {}):
         return False, f"ComfyUI has no {NODE} / {MODEL_LOADER} node"
     if LOADER not in (loader or {}):
@@ -96,8 +99,11 @@ def queue_size() -> int:
 
 def interpolate(ffmpeg: Path, src: Path, size: tuple[int, int], frames: int, mult: int, out: Path, work: Path, *,
                 should_cancel: Callable[[], bool] | None = None, sleep: Callable[[float], None] = time.sleep) -> int:
-    """Write ``(frames - 1) * mult + 1`` raw yuv420p frames to ``out`` (source frame i at i * mult)."""
-    ok, why = available()
+    """Write ``(frames - 1) * mult + 1`` raw yuv420p frames to ``out`` (source frame i at i * mult). One engine for the
+    whole job: the address in use at its start is checked, gets the prompt, is polled and gives the frames, also when
+    the address setting changes meanwhile."""
+    origin = _endpoint.comfy_origin()
+    ok, why = available(origin)
     if not ok:
         raise ExportError("ai_frames_unavailable", f"AI frames need the local ComfyUI: {why}. Optical flow needs no ComfyUI.")
     width, height = size
@@ -106,8 +112,7 @@ def interpolate(ffmpeg: Path, src: Path, size: tuple[int, int], frames: int, mul
     subprocess.run([str(ffmpeg), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{width}x{height}",
                     "-i", str(src), "-start_number", "0", str(pngs / "f%06d.png")], check=True, timeout=1800,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=child_env())
-    _get("/queue", timeout=10)  # read the queue first; the prompt waits behind the artist's
-    origin = _endpoint.comfy_origin()  # one address: the separator is the one of the engine the prompt goes to
+    _get("/queue", timeout=10, origin=origin)  # read the queue first; the prompt waits behind the artist's
     prompt = _endpoint.engine_graph(workflow(pngs, frames, mult, "film-suite-rife"), origin)  # model files: the engine's separator
     try:
         answer = _post("/prompt", {"prompt": prompt, "client_id": "film-suite-" + uuid.uuid4().hex[:12]}, origin=origin)
@@ -119,7 +124,7 @@ def interpolate(ffmpeg: Path, src: Path, size: tuple[int, int], frames: int, mul
     deadline = time.monotonic() + TIMEOUT_S
     entry = None
     while time.monotonic() < deadline:
-        history = _get(f"/history/{prompt_id}", timeout=30)
+        history = _get(f"/history/{prompt_id}", timeout=30, origin=origin)
         entry = (history or {}).get(prompt_id)
         if entry and (entry.get("status") or {}).get("completed") is not None and (entry.get("outputs") or entry["status"].get("status_str") == "error"):
             break
@@ -136,7 +141,7 @@ def interpolate(ffmpeg: Path, src: Path, size: tuple[int, int], frames: int, mul
     rife_out.mkdir(exist_ok=True)
     for index, image in enumerate(images[:want]):
         query = urllib.parse.urlencode({"filename": image["filename"], "subfolder": image.get("subfolder", ""), "type": image.get("type", "temp")})
-        (rife_out / f"r{index:06d}.png").write_bytes(_get("/view?" + query, timeout=120))
+        (rife_out / f"r{index:06d}.png").write_bytes(_get("/view?" + query, timeout=120, origin=origin))
     got = min(len(images), want)
     subprocess.run([str(ffmpeg), "-v", "error", "-y", "-start_number", "0", "-i", str(rife_out / "r%06d.png"),
                     "-frames:v", str(got), "-vf", f"scale={width}:{height},format=yuv420p", "-f", "rawvideo", str(out)],

@@ -183,7 +183,8 @@ module.exports = PL => async () => {
       await theme(page, 'dark')
       // ---- 6 small: "1 box" (singular), Keep frame states exactly as board 6a: Keep frame (primary) -> "✓ Frame kept"
       // (secondary, aria-disabled, result line "Previz frame of <n> · HH:MM") -> after a change "Update frame" (primary,
-      // result line "… · camera changed"); More holds Keep frame (K), Keep depth / Keep pose disabled "No control model";
+      // result line "… · camera changed"); More holds Keep frame (K), Use as blockout (Video: the shot's camera move to
+      // Video, VID-214), Keep depth / Keep pose disabled "No control model", each with its exact tooltip;
       // K keeps the frame; every scene name cut by the layout carries the full name as its tooltip.
       const setV = await page.evaluate(s => { const v = document.querySelector(s + '[data-testid="previz-sec-set"] .fw-sec-val'); return v ? v.textContent : '' }, SS)
       const foot = () => page.evaluate(s => { const b = document.querySelector(s + '[data-testid="previz-keep"]'), r = document.querySelector(s + '[data-testid="previz-keep-result"]')
@@ -191,7 +192,7 @@ module.exports = PL => async () => {
       const f0 = await foot()
       await page.click(SS + '[data-testid="previz-more"]')
       await until(s => Boolean(document.querySelector(s + '[data-testid="previz-more-menu"]')), SS)
-      const menu = await page.evaluate(s => [...document.querySelectorAll(s + '[data-testid="previz-more-menu"] [role="menuitem"]')].map(i => { const k = i.querySelector('.fw-menu-k'), r = i.getBoundingClientRect(), kr = k.getBoundingClientRect(); return { t: i.textContent, dis: i.getAttribute('aria-disabled'), rowH: Math.round(r.height), hintRight: Math.round(r.right - kr.right) <= 12, gap: Math.round(kr.left - r.left) > 70 } }), SS)
+      const menu = await page.evaluate(s => [...document.querySelectorAll(s + '[data-testid="previz-more-menu"] [role="menuitem"]')].map(i => { const k = i.querySelector('.fw-menu-k'), r = i.getBoundingClientRect(), kr = k.getBoundingClientRect(); return { t: i.textContent, dis: i.getAttribute('aria-disabled'), id: i.dataset.testid || null, title: i.getAttribute('title'), rowH: Math.round(r.height), hintRight: Math.round(r.right - kr.right) <= 12, gap: Math.round(kr.left - r.left) > 70 } }), SS)
       const menuGeo = menu.every(m => m.rowH >= 24 && m.hintRight && m.gap)
       await page.keyboard.press('Escape')
       await until(s => !document.querySelector(s + '[data-testid="previz-more-menu"]'), SS)
@@ -205,7 +206,11 @@ module.exports = PL => async () => {
       const num1 = s1[0].number
       const hm = t => String(t || '').split(' · ')[1] || ''
       PL.step(setV === '1 box' && f0.t === 'Keep frame' && f0.primary && f0.state === 'none' && f0.result === null &&
-        JSON.stringify(menu.map(m => ({ t: m.t, dis: m.dis }))) === JSON.stringify([{ t: 'Keep frameK', dis: null }, { t: 'Keep depthNo control model', dis: 'true' }, { t: 'Keep poseNo control model', dis: 'true' }]) && menuGeo /* rows >= 24 px, hint right-aligned apart from the label */ &&
+        JSON.stringify(menu.map(m => ({ t: m.t, dis: m.dis, id: m.id, title: m.title }))) === JSON.stringify([
+          { t: 'Keep frameK', dis: null, id: null, title: null },
+          { t: 'Use as blockoutVideo', dis: null, id: 'previz-blockout', title: `Send the camera move of ${num1} to Video as Reference clip 1, its kept frame as keyframe 1` },
+          { t: 'Keep depthNo control model', dis: 'true', id: null, title: 'Keep depth · No control model' },
+          { t: 'Keep poseNo control model', dis: 'true', id: null, title: 'Keep pose · No control model' }]) && menuGeo /* rows >= 24 px, hint right-aligned apart from the label */ &&
         keptK && f1.t === 'Frame kept' && f1.check && f1.secondary && f1.ad === 'true' && f1.result === `Previz frame of ${num1} · ${hm(f1.result)}` && /^\d{2}:\d{2}$/.test(hm(f1.result)) &&
         f2.t === 'Update frame' && f2.primary && f2.result === `Previz frame of ${num1} · ${hm(f1.result)} · camera changed`,
         `${at} 6: Set "${setV}"; Keep frame ${JSON.stringify(f0)} -> K -> ${JSON.stringify(f1)} -> a camera change -> ${JSON.stringify(f2)}; More ${JSON.stringify(menu)}`)

@@ -31,6 +31,23 @@ class SubmitRequest(BaseModel):
         return self
 
 
+class PlaceTarget(BaseModel):
+    """CUT-129: the clip occurrence a take is made for: its own place gets the result (never selected)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    clip: str = Field(min_length=1, max_length=64)
+    timeline: str | None = Field(default=None, min_length=1, max_length=64)
+    expected_revision: int = Field(ge=0)
+
+
+class SubmitRequestForPlace(SubmitRequest):
+    """The /submit body: a SubmitRequest plus the optional for_place. The route strips for_place before anything below
+    it sees the request, so a submit without it reaches the ledger and the line byte for byte as before."""
+
+    for_place: PlaceTarget | None = None
+
+
 class PollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 

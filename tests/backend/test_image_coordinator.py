@@ -3,11 +3,13 @@ from __future__ import annotations
 import copy
 import importlib
 import importlib.util
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import ModuleType
+from unittest import mock
 
 from tests.backend.helpers import repository_root
 
@@ -414,6 +416,39 @@ class ImageProducerCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         cancelled_bound = await self.coordinator.cancel(bound["image_producer_job_id"])
         self.assertEqual(cancelled_bound["state"], "cancelled")
         self.assertEqual(self.client.cancel_calls, [bound["provider"]["prompt_id"]])
+
+    async def _retry_without_recording_an_engine(self) -> dict:
+        first = await self.coordinator.submit("downgrade-retry", self.snapshot(), client_request_id="downgrade-retry")
+        job_id = first["image_producer_job_id"]
+        self.store.transition(job_id, "failed", reason="provider-failed")
+        # The older writer drives the same ledger transitions but never writes an engine binding.
+        self.store.retry(job_id, "older-writer-retry")
+        self.store.mark_submitting(job_id)
+        self.store.record_submission_attempt(job_id)
+        return self.store.bind_provider_prompt(job_id, "second-engine-prompt")
+
+    async def test_poll_after_downgrade_retry_does_not_ask_the_first_attempts_engine(self) -> None:
+        endpoint = self.coordinator_module.comfy_endpoint
+        first_engine, second_engine = "http://127.0.0.1:18081", "http://127.0.0.1:18082"
+        with mock.patch.dict(os.environ, {endpoint.URL_ENV: first_engine}):
+            job = await self._retry_without_recording_an_engine()
+        prompt = job["provider"]["prompt_id"]
+        calls = []
+
+        async def history(prompt_id):
+            calls.append((endpoint.job_origin(), prompt_id))
+            return {}
+
+        async def queue():
+            running = [_queue_item(prompt, self.metadata(job))] if endpoint.job_origin() == second_engine else []
+            return {"queue_running": running, "queue_pending": []}
+
+        self.client.history = history
+        self.client.queue = queue
+        with mock.patch.dict(os.environ, {endpoint.URL_ENV: second_engine}):
+            result = await self.coordinator.status(job["image_producer_job_id"])
+        self.assertEqual((result["attempt"], result["state"], result.get("quarantine_reason")), (2, "running", None), calls)
+        self.assertEqual(calls, [(second_engine, prompt)])
 
     async def test_retry_has_new_attempt_specific_client_identity_and_old_prompt_is_not_reused(self) -> None:
         first = await self.coordinator.submit("retry-coordinator", self.snapshot(), client_request_id="retry-coordinator")

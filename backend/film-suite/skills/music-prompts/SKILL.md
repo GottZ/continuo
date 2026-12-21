@@ -3,9 +3,9 @@ name: music-prompts
 description: "Use when writing a prompt, lyrics or loop tags for a Continuo music take."
 ---
 
-# Music prompts (SA3, YuE2, Foundation-1 in Continuo)
+# Music prompts (SA3, YuE2, Foundation-1, ACE Music Flash in Continuo)
 
-Three local music targets, each with its own prompt form. The server writes part of every prompt itself: write only
+Four local music targets, each with its own prompt form. The server writes part of every prompt itself: write only
 your part, never the part it adds. Generate only when the artist asked: every take uses the local GPU.
 
 Load before the first take: `skill_view('film-suite:music-prompts', 'references/ref-music.md')` (what the server
@@ -17,7 +17,7 @@ failures: `skill_view('film-suite:music-prompts', 'references/ref-music-film-tas
 | Film task | Target | Why |
 |---|---|---|
 | M1 score cue to picture (mood, tempo, length) | `sa3-small-music-v1` | instrumental cues and beds, 1-120 s, exact length in whole seconds |
-| M2 song with lyrics (source music, end credits) | `yue2-song-v1` | sung lyrics; an editable ABC score sets tempo, key and form |
+| M2 song with lyrics (source music, end credits) | `yue2-song-v1` or `ace-music-flash-v1` | sung lyrics; an editable ABC score sets tempo, key and form. ACE Music Flash: 48 kHz stereo, up to 600 s, 30 languages, also instrumental |
 | M3 loop / stem for the cut | `foundation1-loop-v1` (pitched, 4 or 8 bars) or SA3 (beds, non-pitched textures) | Foundation-1 loops have exact bar length |
 | M4 match an existing track's feel | SA3 with genre, era, instruments and recording style of that track; measure the track first with `continuo_music_analyse_start` | no audio reference input exists on any target |
 | M5 beat grid / exact length | Foundation-1 (bars x 4 x 60 / BPM) or SA3 `length` | both trims are sample-exact; YuE2 only trims with a hard cut |
@@ -46,6 +46,20 @@ failures: `skill_view('film-suite:music-prompts', 'references/ref-music-film-tas
   with `stages: "song"` and the edited `notes` (or `notes_from` the take). Tempo written only in the style is a hint.
 - Empty `lyrics` ask for an instrumental (a style is still required; the take carries a warning). Voices can still
   appear: move the Vocal notes to `Ins` in the notes stage and check the take.
+
+**ACE Music Flash (`ace-music-flash-v1`).** Caption + lyrics; the plan and the score decide tempo, key and form.
+- `caption`: the sound, not the words (genre, instruments, vocal, mood, production); name the language when the
+  lyrics are not English. Caption plus lyrics stay under 4096 characters.
+- `lyrics`: `[Verse]`, `[Chorus]` tags on their own lines; empty, or tags only, is an instrumental (the take says so).
+- `max_length` is a ceiling (0.08-600 s in 0.04 s steps); the model ends the song itself and the take reports
+  `model_seconds`.
+- To pin a tempo or the language, write `plan` (YAML: `bpm: 96`, `language: de`, `keyscale`, `timesignature`). To
+  edit the music: `stages: "notes"`, read `notes` (score) and `plan` on the take, edit, then `stages: "song"` with
+  the edited `notes` and `plan` (or `notes_from` the take). `stages: "song"` with no score is the fastest take.
+- Sampling (`plan_*`, `abc_*`, `music_*`, `loop_depth`) starts at the engine's defaults; change one value per retake.
+- A refusal `engine_flag_incompatible` means the engine runs with `--use-ck-attention`, on every ComfyUI version
+  (before 0.49.0 the model stops at the sampler; from 0.49.0 the song loses its sung words): tell the artist; only a
+  restart without it helps.
 
 **Foundation-1 (`foundation1-loop-v1`).** The server joins
 `<instrument>, <timbre>, <Wet|Dry>, <fx>, <key>, <bars> Bars, <bpm> BPM`.

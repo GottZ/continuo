@@ -182,6 +182,8 @@ def _gmi_remember_reason(studio_job_id: str, text: Any) -> None:
 V4_ROUTE_REASON_MESSAGES = MappingProxyType(
     {
         "project_scope_mismatch": "Generation job belongs to a different project context",
+        # A project take polled or cancelled without the field (was answered as a different project)
+        "expected_project_id_missing": "expected_project_id is missing; this take belongs to a project",
         "cancel_unsupported": "Cancellation is not supported for this provider",
         "private_state_unavailable": "Generation private state is unavailable",
         # lane fs-obvb: a continuation offers nothing for a take without its sidecar

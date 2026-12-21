@@ -91,9 +91,10 @@ def test_a_slow_fetch_cut_by_the_list_timeout_is_shown_and_finished_on_the_next_
                 await asyncio.sleep(0.3)  # ComfyUI still busy with the other members: /view answers late
             return await real(self, job_id, descriptor)
         with mock.patch.object(scene.api, "_ready_collect_clock", lambda: clock[0]), \
-                mock.patch.object(type(collector), "collect", maybe_slow), \
-                mock.patch.object(scene.api, "_READY_COLLECT_TIMEOUT_SECONDS", 0.05):
-            first = (await scene.http.post("/jobs/list", json=LIST)).json()
+                mock.patch.object(type(collector), "collect", maybe_slow):
+            # Force only the first call to time out. Recovery uses the real list deadline.
+            with mock.patch.object(scene.api, "_READY_COLLECT_TIMEOUT_SECONDS", 0.05):
+                first = (await scene.http.post("/jobs/list", json=LIST)).json()
             assert sorted(f["job_id"] for f in (first.get("collect") or {}).get("failed", []) if f["error"] == "TimeoutError") == sorted(ids), first.get("collect")
             assert _states(scene, ids) == ["ready"] * 3, _states(scene, ids)
             row = next(job for job in first["jobs"] if job["job_id"] in ids)

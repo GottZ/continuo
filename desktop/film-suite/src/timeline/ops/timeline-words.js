@@ -2,6 +2,7 @@
 // backend/film-suite/dashboard/timeline/words.py: the same table, checked by tests/backend/test_w39_words.py.
 // One phrase per timeline op, the word the artist's own edits use for the same action (Blade, Swap take, ...).
 export const OP_WORDS = Object.freeze({
+  "add_alternative": "Add alternative",
   "add_audio_track": "Add sound track",
   "add_hold": "Add hold",
   "add_marker": "Add marker",
@@ -10,6 +11,7 @@ export const OP_WORDS = Object.freeze({
   "add_transition": "Add transition",
   "append": "Add to end",
   "auto_duck": "Duck music",
+  "bind_place": "Own alternatives",
   "clear_volume_keys": "Clear volume keys",
   "delete": "Delete",
   "delete_timeline": "Delete cut",

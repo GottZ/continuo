@@ -55,7 +55,10 @@ function useElements(projectRef, visible = true) {
       const out = await rest('/projects/elements/write', { method: 'POST', body: { project_ref: projectRef, expected_revision: ref.current.revision || 0, changes: list, remove }, timeoutMs: 20_000 }).catch(() => null)
       if (!order.live(t)) return { ok: false, reason_code: 'project_changed', message: 'Another project is open now; nothing was saved.' }
       if (out && out.ok) { if (order.show(t)) { ref.current = out; setDoc(out) } $planNotice.set(''); return out }
-      if (!out || out.reason_code !== 'elements_conflict') return out
+      // A refusal (version_in_use, versions_invalid, ...) saved nothing: its own words go where a conflict shows, since
+      // the callers (picture drop, New version, + Element) do not read the answer.
+      if (out && out.reason_code !== 'elements_conflict') { if (out.message) $planNotice.set(out.message); return out }
+      if (!out) return out
       const before = ref.current
       const fresh = await read()
       if (!fresh || !fresh.ok) return out

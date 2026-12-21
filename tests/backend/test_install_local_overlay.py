@@ -76,6 +76,27 @@ class InstallOverlayTests(unittest.TestCase):
         self.assertFalse((self.plugin / THUMB).exists(), "an overlay file the next install drops is removed")
         self.assertFalse([k for k in self.manifest()["files"] if k.startswith("overlay:")])
 
+    def test_rollback_restores_overlay_and_extra_workflow_manifest(self) -> None:
+        workflow = self.repo / "workflows" / "private-workflow"
+        workflow.mkdir()
+        (workflow / "manifest.json").write_text('{"private": true}', encoding="utf-8")
+        baseline = json.loads(self.baseline_path.read_text(encoding="utf-8"))
+        baseline["workflows"]["private"] = {
+            "repository_path": "workflows/private-workflow/manifest.json",
+            "sha256": self.installer._sha256(workflow / "manifest.json"),
+        }
+        self.baseline_path.write_text(json.dumps(baseline), encoding="utf-8")
+        self.install(overlay=self.overlay)
+        before = self.manifest()
+        del baseline["workflows"]["private"]
+        self.baseline_path.write_text(json.dumps(baseline), encoding="utf-8")
+        self.install()
+        self.installer.rollback_local(repository_root=self.repo, hermes_home=self.hermes)
+        restored = self.manifest()
+        self.assertEqual(restored["files"], before["files"])
+        self.assertEqual(restored["packages"], before["packages"])
+        self.install()
+
     def test_rollback_restores_the_install_before_the_overlay(self) -> None:
         self.install()
         self.install(overlay=self.overlay)

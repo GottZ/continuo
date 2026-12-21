@@ -60,12 +60,12 @@ export function useShootMediaSlots(ctx) {
             const fresh = projectRef.directory
               ? await rest('/projects/open', {
                   method: 'POST',
-                  body: { directory: projectRef.directory },
+                  body: { directory: projectRef.directory, bind_subtitles: true },
                   timeoutMs: 30_000
                 })
               : await rest('/projects/open-recent', {
                   method: 'POST',
-                  body: { project_id: projectRef.project_id },
+                  body: { project_id: projectRef.project_id, bind_subtitles: true },
                   timeoutMs: 30_000
                 })
             const freshRevision = Number(fresh?.project?.revision)

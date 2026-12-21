@@ -20,6 +20,7 @@ const ctx = { IMAGE_PRESENTATION: {family: {id: 'minimax_h3_image'}}, storageGet
 vm.createContext(ctx); vm.runInContext(source + '\nthis.hook=useImageTarget', ctx);
 const d = {target_id: 'minimax-h3-image-create-v1', request_schema: 's', media_roles: [], controls: [{id: 'steps', label: 'Steps', default: 6},
   {id: 'switch_at', label: 'Switch at', default: 3}, {id: 'second_pass_start', label: 'Second pass from step', default: 4}]};
+d.run = {before_last_step: ['switch_at', 'second_pass_start']};
 const c = {families: [{id: 'minimax_h3_image', variants: [{id: 'create', workflow: d}]}]};
 const render = () => { cursor = 0; return ctx.hook(c, 'create', 'scope') };
 let t = render();
@@ -28,6 +29,18 @@ assert.deepStrictEqual([t.values.switch_at, t.values.second_pass_start], [1, 1],
 t.setControl('steps', 6); t = render();
 assert.deepStrictEqual([t.values.switch_at, t.values.second_pass_start], [3, 4], 'shown = the defaults the backend applies');
 assert.deepStrictEqual(JSON.parse(JSON.stringify(t.requestControls)), {steps: 6});
+// Same controls without the constraint, then a different target and a renamed dependent control.
+delete d.run;
+t.setControl('steps', 2); t = render();
+assert.deepStrictEqual([t.values.switch_at, t.values.second_pass_start], [3, 4]);
+d.target_id = 'other'; d.controls.push({id: 'fade', label: 'Fade', default: 5});
+d.run = {before_last_step: ['fade']};
+t = render(); t.setControl('steps', 2); t = render();
+assert.deepStrictEqual([t.values.fade, t.values.switch_at], [1, 3]);
+assert.deepStrictEqual(JSON.parse(JSON.stringify(calls.at(-1).controls)), {steps: 2});
+t.setControl('fade', 2); t = render();
+assert.strictEqual(t.controlError, 'Fade must be before the last step');
+assert.strictEqual(t.requestControls.fade, 2);
 """
 
 

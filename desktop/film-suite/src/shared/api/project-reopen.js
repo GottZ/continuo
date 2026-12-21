@@ -154,7 +154,7 @@ function withProjectReopen(raw, shown, now = Date.now) {
     // Sent after the last opening and refused all the same: the backend may have started again. A call that goes
     // again proves itself (the stop rule below); any other one opens at most once in REOPEN_SETTLE_MS.
     if (!again && now() - state.openedAt < REOPEN_SETTLE_MS) return Promise.resolve(NOT_OPENED)
-    state.opening = settled(Promise.resolve().then(() => raw('/projects/open-recent', { method: 'POST', body: { project_id: projectId }, timeoutMs: 30_000 })))
+    state.opening = settled(Promise.resolve().then(() => raw('/projects/open-recent', { method: 'POST', body: { project_id: projectId, bind_subtitles: true }, timeoutMs: 30_000 })))
       .then(outcome => {
         const payload = 'value' in outcome ? outcome.value : null
         if (payload && payload.project && payload.project.project_id === projectId) {
@@ -182,7 +182,9 @@ function withProjectReopen(raw, shown, now = Date.now) {
     return Boolean(current && current.projectId === projectId && current.epoch === before.epoch)
   }
 
-  return async function rest(path, options) {
+  // An explicit opening can change the folder behind an ID before its new epoch is visible.
+  // The caller's local guard never travels to the host.
+  return async function rest(path, options, canRecover = null) {
     const projectId = OPENING_PATH.test(String(path || '')) ? null : requestedProject(path, options)
     const before = projectId ? shown() : null
     if (!before || before.projectId !== projectId || before.imageDown) return raw(path, options)
@@ -190,12 +192,12 @@ function withProjectReopen(raw, shown, now = Date.now) {
     const sentAfter = state.opened
     const first = await settled(raw(path, options))
     const code = answerCode(first)
-    if (!NOT_OPEN.has(code) || !sameProject(before, projectId)) return deliver(first)
+    if (!NOT_OPEN.has(code) || !sameProject(before, projectId) || (canRecover && !canRecover())) return deliver(first)
     const stop = `${routeOf(path)}|${code}`
     if (state.gone || state.imageDown || state.stops.has(stop)) return deliver(first)
     const again = sentAgain(path, options)
     const opening = await reopen(state, projectId, before.epoch, sentAfter, again)
-    if (!opening.opened || !again || !sameProject(before, projectId)) return deliver(first)
+    if (!opening.opened || !again || !sameProject(before, projectId) || (canRecover && !canRecover())) return deliver(first)
     const second = await settled(raw(path, options))
     // The project opened for this very call and the call still does not get through: opening does not fix this route,
     // or nothing shows that it does. Its not-open codes open nothing more, else every poll would open the project again.

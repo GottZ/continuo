@@ -611,6 +611,11 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
       const f = fitOps(model, ids, musicQuery.data || null, musicLane)
       return { refuse: f.refuse || (edit.busy ? 'An edit is saving' : ''), title: `Fit ${picked.length ? 'the selected clips' : 'every V1 clip'} to the song's beats`, run: () => { if (f.ops) void edit.commit(f.ops, f.label, { onDone: fitSaid }) } }
     }
+    const notices = [
+      hermes.entry ? jsx(HermesDidLine, { entry: hermes.entry, busy: hermes.busy, error: hermes.error, onUndo: hermes.undo, onDismiss: hermes.dismiss, onShow: hermes.entry.ids.size ? showHermes : null }, 'hermes') : null,
+      edit.note ? jsx(EditNote, { note: edit.note, onShow: edit.showChange, onDismiss: edit.dismissNote }, 'note') : null,
+      !edit.note && subs.note ? jsx(EditNote, { note: subs.note, onShow: subs.refetch, onDismiss: subs.dismiss }, 'subnote') : null,
+    ]
     const col = [
       // w33-design GEM-201 point 1: the page bar is the top row of the work column (Deliver brings its own).
       deliver ? null : jsx(TimelineReadouts, { edit, model, transport, selection, music: musicQuery.data || null, view: viewRef, viewVersion: posters.version, dragText, snapOn, onCut: () => { setDeliver(false); setCutSheet(c => !c) }, cutOpen: cutSheet, onShowInspector: wide && !deliver && !inspShown ? () => setInspShown(true) : null, onAdd: onOpenMedia ? pickForCut : null, /* lane w14-cut item 4: also on the empty cut (pick mode stays reachable when V1's primary shows the column) */ addTitle: cutPlace(model, transport.frame).title.replace('Add to cut: ', 'Add from Media: ') }, 'bar'),
@@ -648,11 +653,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
       deliver ? null : jsx(TransportBar, { transport, model, tcTestid: 'tl-tc' }, 'transport'),
       menu ? jsx(ClipMenu, { menu: { ...menu, title: 'Clip' }, model, items: menuItems(menu), onRun: it => runMenu(it, menu), onClose: () => setMenu(null) }, 'menu') : null,
       deliver ? null : jsx(ToolRow, { tool, onTool: id => setPrefs({ tool: id }), toggles: { snap: snapOn, linked: linkedOn, beats: beatsOn }, onToggle: key => setPrefs({ [key]: !({ snap: snapOn, linked: linkedOn, beats: beatsOn })[key] }), onReset: () => setPrefs({ tool: undefined, snap: undefined, linked: undefined, beats: undefined }), edit, view: viewRef, fit: fitTool() }, 'tools'),
-      // The Hermes line sits between the tool row and the tracks (board E5-A): "Hermes … · Show change · Undo".
-      hermes.entry ? jsx(HermesDidLine, { entry: hermes.entry, busy: hermes.busy, error: hermes.error, onUndo: hermes.undo, onDismiss: hermes.dismiss, onShow: hermes.entry.ids.size ? showHermes : null }, 'hermes') : null,
-      edit.note ? jsx(EditNote, { note: edit.note, onShow: edit.showChange, onDismiss: edit.dismissNote }, 'note') : null,
-      !edit.note && subs.note ? jsx(EditNote, { note: subs.note, onShow: subs.refetch, onDismiss: subs.dismiss }, 'subnote') : null,
-      deliver ? jsx(DeliverSheet, { project, doc, model, marks: transport.marks, edit, ownerScope, visible, onClose: () => setDeliver(false) }, 'deliver') : null,
+      ...(deliver ? [jsx(DeliverSheet, { project, doc, model, notices, marks: transport.marks, edit, ownerScope, visible, onClose: () => setDeliver(false) }, 'deliver')] : notices),
       cutSheet ? jsx(CutSheet, { project, doc, model, state: edit.state || (doc && doc.state) || defaultState(), edit, playhead: transport.frame, onSeek: transport.seek, onClose: () => setCutSheet(false) }, 'cut') : null,
       jsx(TimelineTracks, {
         model, music: musicQuery.data || null, posters, playhead: transport.frame, onSeek: transport.seek, selection, onSelect: setSelection,

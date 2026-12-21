@@ -1,10 +1,17 @@
 from __future__ import annotations
 
 
+# Issue #44: Hermes keeps one app per dashboard API path string, so plugin_api.py reached through
+# two spellings of one folder (differing only in letter case) runs twice in one process, and the second run replaces the
+# studio_core tree in sys.modules. The routes of each run catch the ImageFilmCompositionError class that run bound
+# (bootstrap_1.py); so each run builds and checks its root with the composition module IT loaded, never with whatever
+# sys.modules holds at call time: the class a root raises is then always the class its routes catch.
+def _image_film_composition() -> Any:
+    return _image_film_composition_module
+
+
 def _image_film_profile_key(home: Path | None) -> Any | None:
-    composition_root = importlib.import_module(
-        f"{_STUDIO_CORE_PACKAGE_NAME}.image_core.composition_root"
-    )
+    composition_root = _image_film_composition()
     try:
         return composition_root._profile_anchor_for_home(home)
     except Exception:
@@ -24,13 +31,16 @@ def _drop_image_film_root(root: Any, composition_root: Any) -> None:
         raise composition_root.ImageFilmCompositionError("image_film_unavailable") from None
 
 
+# Issue #44: whether the last attempt to open the root failed in this process (its code), None after a success or
+# before any attempt. _image_root_refusal reads it: "no project is open" only when nothing tried and failed.
+_IMAGE_FILM_ROOT_FAILED: str | None = None
+
+
 def _image_film_root() -> Any:
     """Lazily return the one trusted Image/Film root for the active profile."""
-    global _IMAGE_FILM_ROOT, _IMAGE_FILM_ROOT_PROFILE
+    global _IMAGE_FILM_ROOT, _IMAGE_FILM_ROOT_PROFILE, _IMAGE_FILM_ROOT_FAILED
     with _IMAGE_FILM_ROOT_LOCK:
-        composition_root = importlib.import_module(
-            f"{_STUDIO_CORE_PACKAGE_NAME}.image_core.composition_root"
-        )
+        composition_root = _image_film_composition()
         composition_root._bind_composition_lock(_IMAGE_FILM_ROOT_LOCK)
         cached = _IMAGE_FILM_ROOT
         candidate: Any | None = None
@@ -91,6 +101,7 @@ def _image_film_root() -> Any:
                         discard(cached, preserve_control=False)
                         raise composition_root.ImageFilmCompositionError("image_film_unavailable")
                     _IMAGE_FILM_ROOT_PROFILE = final.anchor
+                    _IMAGE_FILM_ROOT_FAILED = None
                     return cached
 
             candidate = composition_root.ImageFilmCompositionRoot.open()
@@ -116,12 +127,15 @@ def _image_film_root() -> Any:
                 raise composition_root.ImageFilmCompositionError("image_film_unavailable")
             _IMAGE_FILM_ROOT = candidate
             _IMAGE_FILM_ROOT_PROFILE = final.anchor
+            _IMAGE_FILM_ROOT_FAILED = None
             return candidate
-        except composition_root.ImageFilmCompositionError:
+        except composition_root.ImageFilmCompositionError as exc:
+            _IMAGE_FILM_ROOT_FAILED = str(exc.code)[:80]
             discard(candidate, preserve_control=False)
             discard(cached, preserve_control=False)
             raise
         except Exception as exc:
+            _IMAGE_FILM_ROOT_FAILED = "image_film_unavailable"
             discard(candidate, preserve_control=False)
             discard(cached, preserve_control=False)
             raise composition_root._map_exception(
@@ -136,9 +150,7 @@ def _image_film_root() -> Any:
 
 def _initialized_image_film_root() -> Any:
     """Return the already initialized profile root without bootstrapping it."""
-    composition_root = importlib.import_module(
-        f"{_STUDIO_CORE_PACKAGE_NAME}.image_core.composition_root"
-    )
+    composition_root = _image_film_composition()
     with _IMAGE_FILM_ROOT_LOCK:
         composition_root._bind_composition_lock(_IMAGE_FILM_ROOT_LOCK)
         root = _IMAGE_FILM_ROOT

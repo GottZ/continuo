@@ -230,6 +230,7 @@ EDIT_ADAPTERS = {
 }
 _FILE_INPUTS = ("unet_name", "clip_name", "vae_name", "lora_name", "ckpt_name", "model_name")
 _SCALAR_KINDS = {"COMBO", "STRING", "INT", "FLOAT", "BOOLEAN"}
+DYNAMIC_COMBO = "COMFY_DYNAMICCOMBO_V3"
 
 
 def edit_adapter(target_id: str) -> tuple[Any, Any]:
@@ -255,6 +256,75 @@ def _pinned_kind(value: Any, live_kind: str | None) -> str:
     return type(value).__name__.upper()
 
 
+def _value_problem(graph: Mapping[str, Any], node_id: str, class_type: str, name: str, group: str, value: Any, live: Any,
+                   skip: Any, controls: Mapping[str, Mapping[str, Any]] | None, missing_files: set[str]) -> dict | None:
+    """One value the graph sends to the declared live input ``live`` (``name`` may be a dynamic combo member
+    ``<combo>.<input>``): a skipped pointer or a link needs nothing more, a file must be listed (added to
+    ``missing_files``), any other value goes through the slot rule (type read from the value, range, choice)."""
+    rule = _shared_rule()
+    pointer = f"/{node_id}/inputs/{name}"
+    if pointer in skip or isinstance(value, list):  # the job's own value, or a link: the input exists
+        return None
+    if name in _FILE_INPUTS:
+        options = rule._spec_options(live)
+        if not comfy_endpoint.model_listed(value, options):  # by path: the engine's own separator
+            missing_files.add(str(value))
+        return None
+    kind = rule._spec_kind(live)
+    pinned = _pinned_kind(value, kind)
+    slot = {"class_type": class_type, "input_name": name, "schema_group": group, "pointer": pointer,
+            "schema": [[value], {}] if pinned == "COMBO" else [pinned, {}]}
+    return rule.slot_problem(graph, slot, live, (controls or {}).get(pointer))
+
+
+def _dynamic_combo_problems(graph: Mapping[str, Any], node_id: str, node: Mapping[str, Any], name: str, value: Any,
+                            live: Any, skip: Any, controls: Mapping[str, Mapping[str, Any]] | None,
+                            missing_files: set[str]) -> list[dict]:
+    """A live dynamic combo (``COMFY_DYNAMICCOMBO_V3``) read the way ComfyUI reads it (comfy_api/latest/_io.py
+    ``DynamicCombo._expand_schema_for_dynamic`` and ``build_nested_inputs``, the same in 0.41.0 and 0.48.0): the
+    graph sends the chosen option's key under ``name`` (a string) and each input of that option under
+    ``<name>.<input>``. ComfyUI builds and validates only the chosen option's inputs; a key it does not offer leaves the
+    node without the input, a member of another option is dropped. So, fail closed:
+    - a value that is not a string is a changed type (``type_changed``);
+    - a key no readable live option carries is ``option_removed`` (an unreadable option list counts as not offering it);
+    - every required input of the chosen option must be sent (``input_required``, named ``<name>.<input>``);
+    - every ``<name>.<input>`` sent must be an input of the chosen option (``missing_input``), with a value the slot
+      rule accepts (a member whose live form is itself dynamic is a changed type there).
+    """
+    where = {"class_type": node["class_type"]}
+    if type(value) is not str:
+        return [{"problem": "type_changed", **where, "input": name, "pinned": _pinned_kind(value, None), "live": DYNAMIC_COMBO}]
+    options = _shared_rule()._spec_meta(live).get("options")
+    chosen = None
+    for option in options if isinstance(options, list) else ():
+        if (isinstance(option, Mapping) and option.get("key") == value and isinstance(option.get("inputs"), Mapping)
+                and all(isinstance(group, Mapping) for group in option["inputs"].values())):
+            chosen = option["inputs"]
+            break
+    if chosen is None:
+        return [{"problem": "option_removed", **where, "input": name, "pinned": value, "live": None}]
+    problems: list[dict] = []
+    sent = node.get("inputs") or {}
+    prefix = f"{name}."
+    for key in sent:
+        if not key.startswith(prefix):
+            continue
+        member = key[len(prefix):]
+        group = "required" if member in (chosen.get("required") or {}) else "optional"
+        member_live = (chosen.get(group) or {}).get(member)
+        if member_live is None:
+            problems.append({"problem": "missing_input", **where, "input": key, "pinned": None, "live": None})
+            continue
+        problem = _value_problem(graph, node_id, node["class_type"], key, group, sent[key], member_live, skip, controls, missing_files)
+        if problem is not None:
+            problems.append(problem)
+    for member, spec in (chosen.get("required") or {}).items():
+        if f"{prefix}{member}" not in sent:
+            problems.append({"problem": "input_required", **where, "input": f"{prefix}{member}", "pinned": None,
+                             "live": _shared_rule()._spec_kind(spec)})
+    return problems
+
+
 def graph_problems(graph: Mapping[str, Any], info: Mapping[str, Any], *, required: Any = (),
                    skip: Any = (), controls: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, list]:
     """Classes, files and slot problems of a pinned graph without manifest slots against the live ``object_info``.
@@ -267,7 +337,8 @@ def graph_problems(graph: Mapping[str, Any], info: Mapping[str, Any], *, require
     the graph's value), and every REQUIRED live input must be sent (``input_required``). The one narrow exception is
     ComfyUI's dynamic inputs: a dotted name (``images.image1``) is not compared, and a required live input ``images``
     counts as sent when the graph sends ``images.<n>``. A skipped pointer's value is the job's own, its input still
-    has to exist."""
+    has to exist. A live dynamic combo (``sampling_mode``, ``resolution``) is read with its
+    chosen option and that option's members (``_dynamic_combo_problems``), never as a STRING."""
     rule = _shared_rule()
     missing_classes = sorted(({n["class_type"] for n in graph.values()} | set(required)) - set(info))
     missing_files: set[str] = set()
@@ -282,24 +353,16 @@ def graph_problems(graph: Mapping[str, Any], info: Mapping[str, Any], *, require
         for name, value in sent.items():
             pointer = f"/{node_id}/inputs/{name}"
             if "." in name:  # a dynamic input (images.image1): the live node declares its group, not each member
-                continue
+                continue  # (members of a live dynamic combo are read with the combo, below)
             group = "required" if name in (inputs.get("required") or {}) else "optional"
             live = (inputs.get(group) or {}).get(name)
             if live is None:  # the graph sends an input the engine no longer declares: the engine refuses the job
                 problems.append({"problem": "missing_input", **where, "input": name, "pinned": None, "live": None})
                 continue
-            if pointer in skip or isinstance(value, list):  # the job's own value, or a link: the input exists
+            if rule._spec_kind(live) == DYNAMIC_COMBO and pointer not in skip:
+                problems += _dynamic_combo_problems(graph, node_id, node, name, value, live, skip, controls, missing_files)
                 continue
-            if name in _FILE_INPUTS:
-                options = rule._spec_options(live)
-                if not comfy_endpoint.model_listed(value, options):  # by path: the engine's own separator
-                    missing_files.add(str(value))
-                continue
-            kind = rule._spec_kind(live)
-            pinned = _pinned_kind(value, kind)
-            slot = {"class_type": node["class_type"], "input_name": name, "schema_group": group, "pointer": pointer,
-                    "schema": [[value], {}] if pinned == "COMBO" else [pinned, {}]}
-            problem = rule.slot_problem(graph, slot, live, (controls or {}).get(pointer))
+            problem = _value_problem(graph, node_id, node["class_type"], name, group, value, live, skip, controls, missing_files)
             if problem is not None:
                 problems.append(problem)
         for name in (inputs.get("required") or {}):
@@ -324,6 +387,9 @@ async def _edit_readiness(target_id: str, *, client: Any = None, cache: dict[str
     skip = {pointers.get(k) for k in ("image", "instruction", "negative")} - {None}
     seed = pointers.get("seed")
     controls = {seed: {"kind": "integer", "min": 0, "max": image_edit_contract.SEED_MAX}} if seed else {}
+    enhancer_seed = getattr(module, "ENHANCER_SEED_POINTER", None)  # the job's seed goes there too
+    if enhancer_seed:
+        controls[enhancer_seed] = {"kind": "integer", "min": 0, "max": image_edit_contract.SEED_MAX}
     required = set(getattr(module, "REQUIRED_CLASSES", ()))
     client = client if client is not None else comfyui_client.ComfyUIClient()
     try:

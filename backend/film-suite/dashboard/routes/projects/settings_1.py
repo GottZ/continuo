@@ -296,18 +296,15 @@ def _timeline_footage_roots(project_id: str, directory: str | None = None) -> li
 
 # Lane p13-prj item 3 (PRJ-019, BCK-002, PRJ-004; Resolve: the project opens, media on a missing volume are Offline):
 # /projects/open and /projects/open-recent answer each approved folder with its state now (online | offline), so Media
-# can show an unplugged drive's folder offline. Wrapped here (append-only), the route bodies stay as they were; the
-# manifest is only read, never written, for this answer.
+# can show an unplugged drive's folder offline. Recent calls this directly with its locked selection;
+# the manifest is only read, never written, for this answer.
 _projects_open_before_folders = projects_open
-_projects_open_recent_before_folders = projects_open_recent
 
 
 def _project_folders_answer(answer: Any, project_id: Any, directory: Any) -> Any:
     if not isinstance(answer, dict) or "project" not in answer:
         return answer
     try:
-        if directory is None:
-            directory = _recent_directory(_recent_project_store_factory(), project_id)
         manifest = _project_store_factory().read_project(directory, expected_project_id=project_id)
         gone = set(studio_core.project_store.offline_roots(manifest["approved_roots"]))
         folders = [{"path": root, "state": "offline" if root in gone else "online"} for root in manifest["approved_roots"]]
@@ -323,21 +320,12 @@ async def _projects_open_with_folders(request: ProjectOpenRequest) -> dict[str, 
                                    request.directory)  # BCK-227
 
 
-async def _projects_open_recent_with_folders(request: ProjectOpenRecentRequest) -> dict[str, Any]:
-    return await asyncio.to_thread(_project_folders_answer, await _projects_open_recent_before_folders(request), request.project_id, None)
-
-
 _projects_open_with_folders.__name__ = "projects_open"  # the route keeps its name (route surface, p5e-frm)
-_projects_open_recent_with_folders.__name__ = "projects_open_recent"
 projects_open = _projects_open_with_folders  # noqa: F811 - the facade name answers the same as the route
-projects_open_recent = _projects_open_recent_with_folders  # noqa: F811
 for _route in project_router.routes:
     if getattr(_route, "path", None) == "/projects/open" and "POST" in getattr(_route, "methods", ()):
         _route.endpoint = _projects_open_with_folders
         _route.dependant.call = _projects_open_with_folders
-    if getattr(_route, "path", None) == "/projects/open-recent" and "POST" in getattr(_route, "methods", ()):
-        _route.endpoint = _projects_open_recent_with_folders
-        _route.dependant.call = _projects_open_recent_with_folders
 
 
 # Lane p13-prjc finding 1: the project's output folder is a write destination too (default submit, voice takes, stems,

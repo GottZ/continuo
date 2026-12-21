@@ -137,7 +137,8 @@ def test_targets_list_three_with_controls_and_unchecked_health(env):
     out = env.call("continuo_music_gen_targets", check=False)
     assert out["ok"], out
     targets = out["data"]["targets"]
-    assert [t["id"] for t in targets] == ["sa3-small-music-v1", "yue2-song-v1", "foundation1-loop-v1"]
+    # ACE Music V1 Flash is listed fourth (its own tests: test_ace129_routes.py).
+    assert [t["id"] for t in targets] == ["sa3-small-music-v1", "yue2-song-v1", "foundation1-loop-v1", "ace-music-flash-v1"]
     assert all(t["headroom_db"] == -6 and t["health"] == {"ready": None, "reasons": ["Not checked"]} for t in targets)
     assert [s["id"] for s in targets[1]["stages"]] == ["notes", "song"]
     assert "pointer" not in json.dumps(targets)

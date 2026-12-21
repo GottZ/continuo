@@ -73,7 +73,7 @@ function FshSigmaCurve({ control, value, extension, steps, scheduler, shift, set
   return jsxs('div', { className: 'fsh-curve', 'data-testid': 'fsh-curve', children: [
     jsxs('div', { className: 'fsh-curve-top', children: [
       jsx(FshSwitch, { label: 'Drawn', testid: 'fsh-curve-on', checked: Boolean(drawn), onChange: on => set(on ? (ghost ? ghost.slice() : undefined) : undefined) }, 'sw'),
-      jsx(FwButton, { 'data-testid': 'fsh-curve-match', disabled: !drawn || !ghost, disabledReason: !ghost ? 'Match · The scheduler curve is not read yet' : !drawn ? 'Match · The schedule is not drawn' : undefined,
+      jsx(FwButton, { 'data-testid': 'fsh-curve-match', disabled: !drawn || !ghost, disabledReason: !ghost ? 'Match · scheduler curve not read' : !drawn ? 'Match · The schedule is not drawn' : undefined,
         title: `Match: the ${scheduler || 'scheduler'} curve for ${steps} steps`, onClick: () => set(ghost.slice()), children: 'Match' }, 'm')
     ] }, 't'),
     jsxs('svg', { ref: svgRef, className: 'fsh-curve-svg', 'data-testid': 'fsh-curve-svg', viewBox: `0 0 ${W} ${H}`, role: 'img', tabIndex: 0, 'aria-label': `Noise schedule${read ? ': ' + read : ''}`,

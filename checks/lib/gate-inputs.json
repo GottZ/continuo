@@ -25,6 +25,16 @@
   "tests/backend/fixtures/script",
   "tests/backend/fixtures/timeline",
   "tests/backend/fixtures/timeline_export",
+  "tests/backend/fixtures/timeline_frame_part",
+  "tests/backend/fixtures/place",
+  "tests/backend/fixtures/retarget",
+  "tests/fixtures/saved-video-1.1.x.json",
+  "tests/backend/test_contract.py",
+  "tests/backend/test_privacy_guard.py",
+  "tests/backend/test_w14_fix_review.py",
+  "tests/backend/test_w23_first_publish.py",
+  "tests/backend/test_w39_env_child_env.py",
+  "tests/backend/test_w39_env_real_child.py",
   "checks/fixtures/h3-window-rule.json"
  ],
  "files": [

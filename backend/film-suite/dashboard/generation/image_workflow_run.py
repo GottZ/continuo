@@ -109,10 +109,16 @@ def lora_support(target_id: str, family_id: str) -> dict[str, Any]:
             "reason": f"Rendered with {'an' if label[:1].upper() in 'AEIOU' else 'a'} {label} LoRA on {proof['date']}"}
 
 
+# Zero-based step offsets: defaults follow the step count, explicit choices must fit.
+BEFORE_LAST_STEP = {"minimax-h3-image-create-v1": ("switch_at", "second_pass_start")}
+
+
 def run_descriptor(target_id: str, family_id: str) -> dict[str, Any]:
     """The ``run`` block a catalog descriptor gains: batch bounds and LoRA support (and ``size`` on a capped target)."""
     size = size_limit(target_id)
-    extra = {"size": size} if size else {}
+    extra: dict[str, Any] = {"size": size} if size else {}
+    if target_id in BEFORE_LAST_STEP:
+        extra["before_last_step"] = list(BEFORE_LAST_STEP[target_id])
     if target_id in SINGLE_PICTURE:
         return {"batch": {"min": 1, "max": 1, "seed": "none"}, "loras": lora_support(target_id, family_id), **extra}
     return {"batch": {"min": BATCH_MIN, "max": BATCH_MAX, "seed": "seed + index"}, "loras": lora_support(target_id, family_id), **extra}

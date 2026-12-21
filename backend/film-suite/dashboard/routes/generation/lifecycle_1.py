@@ -8,6 +8,19 @@ def _gmi_download_client(**kwargs: Any) -> Any:
     return _gmi_http_factory(**kwargs)
 
 
+def _comfy_job_engine(studio_job_id: str) -> Any:
+    """Inside, the take's ComfyUI requests go to the engine its prompt was posted to (comfy_endpoint.job_engine); a
+    take from before addresses were kept uses the address in use, as before."""
+    return _comfy_endpoint_module.job_engine(_comfy_store().engine_of(studio_job_id))
+
+
+def _engine_gone_cause(engine: Any) -> str:
+    """Why a cancel ended a take here: the engine it was sent to is not the address in use and does not answer
+    (comfy_endpoint.engine_gone), so the take is cancelled on the ledger only and the video line goes on."""
+    return (f"The engine this take was sent to (ComfyUI at {_comfy_endpoint_module.label_of(engine)}) does not answer and"
+            " is not the address in use; the take was cancelled here, not on that engine.")
+
+
 async def _v4_deliver_ready(row: Any, operation: Any, output_identity: Any, provider: str) -> Any:
     if provider == GMI_PROVIDER_ID and not _gmi_module.is_allowed_download_url(output_identity):
         raise ValueError("generation output host is not allowed")
@@ -18,11 +31,12 @@ async def _v4_deliver_ready(row: Any, operation: Any, output_identity: Any, prov
         delivery = ops.open_delivery(operation)
         sink = ops.open_sink(delivery)
         if provider == "comfyui-local":
-            digest = await _comfy_provider_module.comfy_stream_output_v4(
-                client=_comfy_client_module.ComfyUIClient(),
-                output_identity=output_identity,
-                sink=sink,
-            )
+            with _comfy_job_engine(row.studio_job_id):  # the take is on the engine that made it
+                digest = await _comfy_provider_module.comfy_stream_output_v4(
+                    client=_comfy_client_module.ComfyUIClient(),
+                    output_identity=output_identity,
+                    sink=sink,
+                )
         elif provider == GMI_PROVIDER_ID:
             if not _gmi_module.is_allowed_download_url(output_identity):
                 raise ValueError("generation output host is not allowed")
@@ -69,6 +83,8 @@ async def _v4_deliver_ready(row: Any, operation: Any, output_identity: Any, prov
 
 async def _v4_poll_route(request: PollRequest, looked_up: Any) -> dict[str, Any]:
     expected_project_id, field_present = _v4_expected_scope(request, looked_up)
+    if not field_present:
+        return _v4_error("expected_project_id_missing", prefix="Generation poll failed")
     try:
         row = _comfy_store().get_scoped(
             studio_job_id=request.id.strip(),
@@ -114,11 +130,12 @@ async def _v4_poll_route(request: PollRequest, looked_up: Any) -> dict[str, Any]
         if row.provider_id == "comfyui-local":
             profile, _graph = _comfy_assets(row.target_id)
             manifest = profile.manifest if hasattr(profile, "manifest") else profile
-            outcome = await _comfy_provider_module.comfy_poll_v4(
-                client=_comfy_client_module.ComfyUIClient(),
-                provider_job_id=row.provider_job_id,
-                manifest=manifest,
-            )
+            with _comfy_job_engine(row.studio_job_id):
+                outcome = await _comfy_provider_module.comfy_poll_v4(
+                    client=_comfy_client_module.ComfyUIClient(),
+                    provider_job_id=row.provider_job_id,
+                    manifest=manifest,
+                )
         elif row.provider_id == "flux3-managed":
             outcome = await flux3_provider.poll_managed(provider_job_id=row.provider_job_id)
         elif row.provider_id == GMI_PROVIDER_ID:
@@ -177,6 +194,8 @@ async def _v4_poll_route(request: PollRequest, looked_up: Any) -> dict[str, Any]
             updated_at = getattr(row, "updated_at", None)
             if isinstance(updated_at, (int, float)) and time.time() - float(updated_at) < 60.0:
                 return _receipt_from_job(row)
+            if _vt_undecided(row):  # the take watcher's poll, an engine not known to be the take's: not lost here
+                return _receipt_from_job(row)
         if kind in {"cancelled", "failed", "missing", "refused", "malformed"}:
             reason = _v4_status_reason(
                 outcome,
@@ -222,8 +241,99 @@ def _submit_normalised(request: SubmitRequest) -> SubmitRequest:
     return request.model_copy(update=changes) if changes else request
 
 
+# The Video page sends steps, sampler_name and scheduler of a target that declares
+# them, filled with the catalog default when its field is empty (sampling-controls.js samplingArgs, read from the target's
+# catalog controls). A submit that omits them (Hermes) gets the same defaults here, from the same catalog record
+# (_generation_registry.catalog(), which continuo_controls and the page read); a value the caller sent is never changed,
+# a key the target does not declare is never added. The answer names what was filled (defaults, defaults_note).
+_SUBMIT_SAMPLING_KEYS = ("steps", "sampler_name", "scheduler")
+
+
+def _submit_sampling_defaults(request: SubmitRequest, stored_args: Mapping[str, Any] | None = None) -> tuple[SubmitRequest, dict[str, Any]]:
+    """(request with the omitted sampling values filled, what was filled). When this request id already has
+    a stored request (``stored_args``, _submit_stored_args), the omitted values are the stored ones, whatever the catalog
+    says today: a replay is answered from what was stored for its id. Otherwise the target's catalog default."""
+    if not isinstance(request.args, dict) or all(key in request.args for key in _SUBMIT_SAMPLING_KEYS):
+        return request, {}
+    if stored_args is not None:
+        filled = {key: stored_args[key] for key in _SUBMIT_SAMPLING_KEYS if key not in request.args and key in stored_args}
+        return (request.model_copy(update={"args": {**request.args, **filled}}), filled) if filled else (request, {})
+    try:
+        controls = next((target.get("controls") or [] for provider in _generation_registry.catalog().get("providers", [])
+                         if provider.get("id") == request.provider_id for target in provider.get("targets", [])
+                         if target.get("id") == request.target_id), [])
+    except Exception:  # noqa: BLE001 - without the catalog the request goes on as sent (and is refused as before)
+        return request, {}
+    filled = {control["id"]: control["default"] for control in controls
+              if control.get("id") in _SUBMIT_SAMPLING_KEYS and control["id"] not in request.args and control.get("default") is not None}
+    if not filled:
+        return request, {}
+    return request.model_copy(update={"args": {**request.args, **filled}}), filled
+
+
+def _submit_stored_request(request: SubmitRequest) -> dict[str, Any] | None:
+    """The request stored for this request id (the video line's row, else the ledger's), as {target_id,
+    project_id, args}; None when the id is new or nothing readable is stored."""
+    crid = request.client_request_id
+    if type(crid) is not str or not crid:
+        return None
+    try:
+        if not _vq_path().is_file():  # read only: the line's store is never created here
+            raise FileNotFoundError("no video line yet")
+        connection = _vq_connect()
+        try:
+            row = connection.execute("SELECT request_json, target_id, project_id FROM video_line WHERE client_request_id = ?",
+                                     (crid,)).fetchone()
+        finally:
+            connection.close()
+        if row is not None:
+            body = json.loads(row["request_json"])
+            return {"target_id": row["target_id"], "project_id": row["project_id"], "args": dict(body.get("args") or {})}
+    except Exception:  # noqa: BLE001 - the ledger below, or nothing
+        pass
+    try:
+        record = _read_client_row(crid)
+        if record is not None:
+            return {"target_id": record.target_id, "project_id": getattr(record, "project_id", None),
+                    "args": dict((record.request or {}).get("args") or {})}
+    except Exception:  # noqa: BLE001 - nothing readable is stored: the request is judged as sent
+        pass
+    return None
+
+
+def _submit_differs(stored: Mapping[str, Any], request: SubmitRequest) -> list[str]:
+    """What a request differs in from the one stored under its id (target_id, project_id, args.<key>)."""
+    differs = [name for name in ("target_id", "project_id") if stored.get(name) != getattr(request, name, None)]
+    args, kept = request.args if isinstance(request.args, dict) else {}, stored.get("args") or {}
+    differs += [f"args.{key}" for key in sorted(set(args) | set(kept)) if args.get(key, _SUBMIT_ABSENT) != kept.get(key, _SUBMIT_ABSENT)]
+    return differs[:32]
+
+
+_SUBMIT_ABSENT = object()
+
+
+def _submit_defaults_note(filled: dict[str, Any], stored: bool = False) -> str:
+    source = "the value stored for this request id was used" if stored else "the catalog default was used"
+    return f"Not set by the caller; {source}: " + ", ".join(f"{key} {value}" for key, value in filled.items()) + "."
+
+
 @router.post("/submit")
-async def submit(request: SubmitRequest) -> dict[str, Any]:
+async def submit(request: SubmitRequestForPlace) -> dict[str, Any]:
+    # for_place is taken off here; below this line every path sees the plain SubmitRequest it always saw.
+    for_place = getattr(request, "for_place", None)
+    if type(request) is not SubmitRequest:
+        request = SubmitRequest(**{name: getattr(request, name) for name in request.model_fields_set if name != "for_place"})
+    if for_place is not None:
+        if _generation_registry.is_paid_video_provider(request.provider_id) or (
+            request.provider_id is None and request.schema != "studio.generation-request/1"
+        ):
+            return {"error": "Generation submission failed: a take for a place is made on a catalog target",
+                    "reason_code": "invalid_request"}
+        return await _place_submit_video(request, for_place)
+    return await _submit_plain(request)
+
+
+async def _submit_plain(request: SubmitRequest) -> dict[str, Any]:
     # Lane p5-vid (VID-020): a paid video target (FLUX 3 / Nous Portal, Wan 3.0 / GMI Cloud, and the legacy
     # FLUX shape without a provider id) is refused before any ledger, credential or network access.
     if _generation_registry.is_paid_video_provider(request.provider_id) or (
@@ -239,10 +349,34 @@ async def submit(request: SubmitRequest) -> dict[str, Any]:
         return _folder_refusal(exc)
     if request.provider_id is not None or request.schema == "studio.generation-request/1":
         request = _submit_normalised(request)
-        result = await _v4_submit_route(request)
+        stored, filled = None, {}
+
+        async def apply_defaults(take: SubmitRequest | None = None) -> SubmitRequest:
+            nonlocal request, stored, filled
+            if take is not None:
+                request = take  # compare conflicts against the actual first take, not its batch envelope
+            stored = await asyncio.to_thread(_submit_stored_request, request)
+            request, filled = _submit_sampling_defaults(request, None if stored is None else stored["args"])
+            return request
+
+        # Keep the one-request route boundary. Only this submit may fill defaults after its line check.
+        if _VQ_RESERVED.get() is None and (_vq_applies(request) or _h3k_fans_out(request)):
+            token = _VQ_PLAIN_DEFAULTS.set((request, apply_defaults))
+            try:
+                result = await _v4_submit_route(request)
+            finally:
+                _VQ_PLAIN_DEFAULTS.reset(token)
+        else:
+            await apply_defaults()
+            result = await _v4_submit_route(request)
         reason_text = _submit_reason_text(result)  # lane w11-fixb: the reason alone, beside error
         if reason_text and not result.get("reason_text"):
             result = {**result, "reason_text": reason_text}
+        # Each value filled, named, when the answer is a take (a refusal names only itself).
+        if filled and isinstance(result.get("details"), dict) and result["details"].get("id"):
+            result = {**result, "defaults": filled, "defaults_note": _submit_defaults_note(filled, stored is not None)}
+        if result.get("reason_code") == "request_id_conflict" and stored is not None:
+            result = {**result, "differs": _submit_differs(stored, request)}  # the conflict names what differs
         if result.get("reason_code") not in V4_REFUSALS_BEFORE_A_JOB:  # lane p10-vid: a refused OUT is no job
             _job_refusal_note(request, result)  # lane w11-backend M-35: a refusal is a failed job with its cause
         _announce_shoot_job(result, submitted=True)
@@ -288,7 +422,26 @@ async def poll(request: PollRequest) -> dict[str, Any]:
     await _h3x_release_after(result)
     await _h3k_advance_after(result)  # lane w2-h3ctl: Generate x N submits its next take when this one ended
     _announce_shoot_job(result)
+    place_job = await asyncio.to_thread(_timeline_place_jobs_after_shoot, result)  # CUT-129: a take made for a place joins it
+    if place_job is not None:  # the take's place job as place_jobs lists it (attached, or refused with its code)
+        result["place_job"] = place_job
     return result
+
+
+def _audio_video_refusal(request: PollRequest | CancelRequest, row: Any) -> dict[str, Any] | None:
+    # These Contract-3 workers own the lifecycle, including publication. No provider_job_id is expected.
+    tool = {_VOICE_CONNECTION: "continuo_voice_takes", _MUSIC_GEN_CONNECTION: "continuo_music_gen_takes"}.get(
+        getattr(row, "connection_id", None)
+    )
+    if tool is None:
+        return None
+    # Contract 3 keeps the project in the frozen request, not the ledger's project_id column.
+    project_id = row.request.get("project_id")
+    if project_id is not None and "expected_project_id" not in request.model_fields_set:
+        return _v4_error("expected_project_id_missing")
+    if request.expected_project_id != project_id:
+        return _v4_error("project_scope_mismatch")
+    return _error(f"The video tools cannot poll or cancel an audio job. {tool} reports its status.")
 
 
 async def _poll_route(request: PollRequest) -> dict[str, Any]:
@@ -316,8 +469,9 @@ async def _poll_route(request: PollRequest) -> dict[str, Any]:
     if getattr(looked_up, "row_contract", None) == 4:
         return await _v4_poll_route(request, looked_up)
     if getattr(looked_up, "row_contract", None) == 3:
-        # Contract-3 Studio rows are the original Comfy lifecycle contract;
-        # keep its poll/publication path byte-for-byte isolated from V4.
+        refusal = _audio_video_refusal(request, looked_up)
+        if refusal is not None:
+            return refusal
         if getattr(looked_up, "provider_id", None) == "comfyui-local":
             return await _comfy_poll_route(request)
         args: dict[str, Any] = {"id": studio_job_id}
@@ -346,6 +500,9 @@ async def _cancel_route(request: CancelRequest) -> dict[str, Any]:
     except BaseException as exc:
         return _v4_exception(exc, prefix="Generation cancellation failed")
     if getattr(looked_up, "row_contract", None) == 3:
+        refusal = _audio_video_refusal(request, looked_up)
+        if refusal is not None:
+            return refusal
         if not studio_job_id.startswith("studio:"):
             return _error("Generation request is invalid")
         try:
@@ -354,12 +511,19 @@ async def _cancel_route(request: CancelRequest) -> dict[str, Any]:
                 client=_comfy_client_module.ComfyUIClient(),
                 studio_job_id=studio_job_id,
             )
-            return _receipt_from_job(record)
+            receipt = _receipt_from_job(record)
+            if record.state == "cancelled" and record.reason_code == "unreachable":  # ended here: its engine is gone
+                engine = _comfy_store().engine_of(studio_job_id)
+                receipt["reason_text"] = _engine_gone_cause(engine)
+                await asyncio.to_thread(_vq_ended_keep, engine, record.provider_job_id)  # stopped there once it answers
+            return receipt
         except Exception as exc:
             return _comfy_error(exc, "Comfy cancellation failed")
     if getattr(looked_up, "row_contract", None) != 4:
         return _v4_error("invalid_request")
     expected_project_id, field_present = _v4_expected_scope(request, looked_up)
+    if not field_present:
+        return _v4_error("expected_project_id_missing", prefix="Generation cancellation failed")
     try:
         row = _comfy_store().get_scoped(
             studio_job_id=studio_job_id,
@@ -389,9 +553,25 @@ async def _cancel_route(request: CancelRequest) -> dict[str, Any]:
             return _receipt_from_job(row, operation=operation)
         if not row.provider_job_id:
             return _receipt_from_job(row)
-        outcome = await _comfy_provider_module.comfy_cancel_v4(
-            client=_comfy_client_module.ComfyUIClient(), provider_job_id=row.provider_job_id
-        )
+        with _comfy_job_engine(row.studio_job_id) as engine:
+            outcome = await _comfy_provider_module.comfy_cancel_v4(
+                client=_comfy_client_module.ComfyUIClient(), provider_job_id=row.provider_job_id
+            )
+        if _v4_outcome_kind(outcome) == "transport_error" and await asyncio.to_thread(_comfy_endpoint_module.engine_gone, engine):
+            # The engine that took the take is not the address in use and does not answer: the take ends here
+            # (cancelled, unreachable) and frees the video line; that engine is not reached. Its prompt is stopped there
+            # once that engine answers again (a tombstone, written only after the take ended here and was released).
+            prompt_id = row.provider_job_id
+            row = _comfy_store().transition_scoped(
+                studio_job_id=row.studio_job_id,
+                expected_project_id=row.project_id,
+                allowed_from=(row.state,),
+                new_status="cancelled",
+                reason_code="unreachable",
+            )
+            ops.release_terminal_without_output(operation, "cancelled")
+            await asyncio.to_thread(_vq_ended_keep, engine, prompt_id)
+            return {**_receipt_from_job(row), "reason_text": _engine_gone_cause(engine)}
         if _v4_outcome_kind(outcome) != "accepted":
             return _v4_error(_v4_status_reason(outcome, "unreachable"), prefix="Comfy cancellation failed")
         row = _comfy_store().transition_scoped(
@@ -430,11 +610,14 @@ async def _v4_recover_lost_submit(row: Any) -> dict[str, Any]:
     if age < V4_LOST_SUBMIT_GRACE_SECONDS:
         return _receipt_from_job(row)
     client = _comfy_client_module.ComfyUIClient()
-    recovered = await _comfy_provider_module.comfy_recover_submit_v4(client=client, client_request_id=row.client_request_id)
-    if _v4_outcome_kind(recovered) == "accepted" and getattr(recovered, "provider_job_id", None):
-        return _receipt_from_job(await _v4_bind_or_stop(row, row.project_id, recovered.provider_job_id, client))
+    with _comfy_job_engine(row.studio_job_id):  # a sent prompt is looked for (and a late copy stopped) where it went
+        recovered = await _comfy_provider_module.comfy_recover_submit_v4(client=client, client_request_id=row.client_request_id)
+        if _v4_outcome_kind(recovered) == "accepted" and getattr(recovered, "provider_job_id", None):
+            return _receipt_from_job(await _v4_bind_or_stop(row, row.project_id, recovered.provider_job_id, client))
     if age < V4_LOST_SUBMIT_LIMIT_SECONDS or _v4_outcome_kind(recovered) == "transport_error":
         return _receipt_from_job(row)  # w47-u1: the engine did not answer the marker lookup: nothing is decided
+    if row.state != "submitting" and _vt_undecided(row):  # sent to an engine that may not be the one in use (watcher)
+        return _receipt_from_job(row)
     # w47-t1 item 1 (cr50 H7): a row still submitting was never handed to ComfyUI: one compare-and-set ends it, and a
     # sender that comes later finds it ended and sends nothing.
     # w47-u1 item 1b/1d (cr51 H11): a row already sending (queued without a prompt id) may have been POSTed, or may

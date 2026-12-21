@@ -385,7 +385,10 @@ class ComfyStaticHealthTests(unittest.TestCase):
         # per-class schema is a drifted runtime, not a ready one.
         pinned = _load_json(repository_root() / "tests" / "backend" / "fixtures" / "h3" / "object_info_pinned_0.41.0.json")
         info = {class_type: deepcopy(pinned[class_type]) for class_type in self.manifest["required_classes"]}
-        info["ResolutionSelector"] = self._resolution_selector_info()["ResolutionSelector"]
+        # The hand-written inputs below vary the wire format; the outputs are the pinned ones (the graph links the
+        # selector's width and height, the schema review checks linked outputs).
+        info["ResolutionSelector"] = {**deepcopy(pinned["ResolutionSelector"]),
+                                      **self._resolution_selector_info()["ResolutionSelector"]}
         return info
 
     def _exact_policy(self) -> dict:

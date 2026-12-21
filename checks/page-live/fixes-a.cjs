@@ -60,7 +60,7 @@ module.exports = PL => async () => {
     await PL.install('full', { before: [INJECT, FAKE] })
     await page.evaluate(([map, id]) => { window.__tlMap = map; window.__tlProject = id }, [SAMPLE_CUT.map, PROJECT.project_id])
     await page.evaluate(state => { window.__tl = { calls: [], revision: 1, state, sources: [], kept: {}, applied: [] } }, SAMPLE_CUT.state)
-    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 2901 }) }, PROJECT)
+    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, subtitleBinding: () => 'a'.repeat(64), contextEpoch: 2901 }) }, PROJECT)
     await page.waitForSelector(TL + '[data-testid="tl"][data-state="ready"]', { timeout: 8000 })
   }
   // Samples the note on every animation frame for `ms`: shown = in the DOM, inside the viewport and the Cut, not covered.

@@ -368,7 +368,7 @@ def test_the_rife_export_sends_its_prompt_to_the_engine_whose_system_it_read(eng
     monkeypatch.setenv("FILM_SUITE_COMFY_URL", windows.origin)
     windows.on_ask = _move_to(linux)
     monkeypatch.setattr(rife, "MODEL", "frames/rife_v4.26.safetensors")  # a model file in a subfolder
-    monkeypatch.setattr(rife, "available", lambda: (True, ""))
+    monkeypatch.setattr(rife, "available", lambda _origin=None: (True, ""))
     monkeypatch.setattr(rife, "subprocess", types.SimpleNamespace(run=lambda *args, **kwargs: None))  # no ffmpeg here
     made = rife.interpolate(Path("ffmpeg"), tmp_path / "in.yuv", (64, 64), 1, 2, tmp_path / "out.yuv", tmp_path, sleep=lambda _s: None)
     assert made == 1 and linux.posted == []

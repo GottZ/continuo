@@ -69,7 +69,8 @@ def _timeline_error(exc: BaseException) -> dict[str, Any]:
     if type(code) is not str or code not in document.ERRORS:
         code = "timeline_unavailable"
     message = str(exc) if isinstance(exc, ValueError) and code not in {"timeline_unavailable"} else "Timeline is unavailable"
-    return {"error": document.error_body(code, message, getattr(exc, "op_index", None))}
+    # A swap the kernel refuses carries its bounds (exc.choice); error_body keeps them only in the exact shape.
+    return {"error": document.error_body(code, message, getattr(exc, "op_index", None), getattr(exc, "choice", None))}
 
 
 def _timeline_lookups(project_id: str) -> dict[str, Any]:
@@ -83,7 +84,7 @@ def _timeline_lookups(project_id: str) -> dict[str, Any]:
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
-        job = jobs.get_job(ref)
+        job = _image_job_in_scope(jobs, states, ref)  # issue #44: a set-aside job is named as such to its own project only
         states.require_owned(((job.get("request_snapshot") or {}).get("context_basis") or {}).get("context_id"))
         digest = (job.get("artifact") or {}).get("artifact_sha256")
         materials = getattr(reader, "materials_root", None)
@@ -182,17 +183,255 @@ def _timeline_rate_of(state: dict[str, Any] | None, op: dict[str, Any]) -> dict[
     return {"num": 24, "den": 1}
 
 
-def _timeline_enrich(ops: list[dict[str, Any]], project_id: str, state: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """A clip or swap without media_info gets it from the resolver; offline refuses."""
+_TIMELINE_PLACE_VERBS = ("bind_place", "add_alternative")
+
+
+def _timeline_place_refusal(code: str, index: int, message: str) -> Exception:
+    error = studio_core.ProjectError(code, f"ops[{index}]: {message}")
+    error.op_index = index
+    return error
+
+
+def _timeline_place_check(op: dict[str, Any], index: int, current: dict[str, Any], resolver: Any, lookups: dict[str, Any]) -> dict[str, Any]:
+    """What joins a clip's own alternatives (bind_place: the clip's original, add_alternative: the ref) or
+    plays on them (swap_take on a place) is resolved here inside this project, never taken from the caller: an
+    unknown, unregistered, offline or another project's source refuses (source_offline), a sound file refuses
+    (source_mismatch). For a place swap the media facts, kind and rate are the source's own; a caller's kind,
+    media_info or source_rate that differs refuses (source_mismatch), one that agrees changes nothing. A ref that is
+    no id at all (a path) and every argument error are left to the verb (unverified_ref, invalid_op), the same answer
+    as the renderer twin; a place swap to a ref that is no id refuses here (unverified_ref), since a place stored by a
+    whole-document write may list one. ``current`` is the cut as it stands at this op."""
+    place = _timeline_module("ops_place")
+    verb = op.get("op")
+    timeline = next((t for t in current["timelines"] if t["id"] == op.get("timeline", current["active"])), None)
+    item = next((i for track in (timeline or {}).get("tracks") or () for i in track.get("items") or ()
+                 if i.get("type") == "clip" and i["id"] == op.get("clip")), None)
+    if verb == "swap_take" and item is None:
+        return op  # the verb answers not_found
+    if verb == "swap_take" and not place.is_place(item["source"].get("slot")):
+        return _timeline_legacy_swap(op, index, item, current, resolver, lookups)
+    ref = (item or {}).get("source", {}).get("ref") if verb == "bind_place" else op.get("ref")
+    if verb == "swap_take" and place.ref_kind(ref) is None:  # a place written whole (write, Undo) may list anything
+        raise _timeline_place_refusal("unverified_ref", index, f"{str(ref)[:80]!r} is no take, picture or footage id")
+    if item is None or place.ref_kind(ref) is None or (verb == "bind_place" and item["source"].get("kind") != place.ref_kind(ref)):
+        return op
+    fact = resolver.resolve_ref(ref, **lookups)
+    if fact["status"] != "online":
+        raise _timeline_place_refusal("source_offline", index, f"{ref} is offline ({fact['reason']})")
+    if not isinstance(fact.get("media_info"), dict):
+        raise _timeline_place_refusal("source_mismatch", index, f"{ref} has no picture")
+    if verb != "swap_take":
+        return op
+    return _timeline_swap_facts(op, index, ref, {"kind": fact["kind"], "media_info": fact["media_info"], "source_rate": fact["source_rate"]})
+
+
+def _timeline_swap_facts(op: dict[str, Any], index: int, ref: str, derived: dict[str, Any]) -> dict[str, Any]:
+    """The swap with the source's own kind, media_info and source_rate; a caller's value that differs refuses."""
+    given = op.get("media_info")
+    if "media_info" in op and (not isinstance(given, dict) or any(k not in derived["media_info"] or derived["media_info"][k] != v
+                                                                  for k, v in given.items())):
+        raise _timeline_place_refusal("source_mismatch", index, f"media_info differs from the facts of {ref}")
+    for key in ("kind", "source_rate"):
+        if key in op and op[key] != derived[key]:
+            raise _timeline_place_refusal("source_mismatch", index, f"{key} differs from the {key} of {ref}")
+    op = {**op, "kind": derived["kind"], "media_info": copy.deepcopy(derived["media_info"])}
+    if derived["source_rate"] is not None:
+        op["source_rate"] = copy.deepcopy(derived["source_rate"])
+    return op
+
+
+def _timeline_legacy_swap(op: dict[str, Any], index: int, item: dict[str, Any], current: dict[str, Any], resolver: Any,
+                          lookups: dict[str, Any]) -> dict[str, Any]:
+    """A swap_take outside a place resolves its ref in this project too.
+    * no id (a path, other text): unverified_ref;
+    * online: the source's own facts are stored; a caller's kind / media_info / source_rate that differs refuses
+      (source_mismatch), a sound file too (no picture);
+    * offline: only the ref the clip plays, or one its legacy slot (the Video shot, a put_slot slot) lists that another
+      clip of the cut plays, each with the facts the cut holds for it (a caller's that differ: source_mismatch); anything
+      else is source_offline.
+    Deliver's Locate relinks to newly registered footage, which is online, so its true facts pass."""
+    place = _timeline_module("ops_place")
+    ref = op.get("ref")
+    if place.ref_kind(ref) is None:
+        raise _timeline_place_refusal("unverified_ref", index, f"{str(ref)[:80]!r} is no take, picture or footage id")
+    fact = resolver.resolve_ref(ref, **lookups)
+    if fact["status"] == "online":
+        if not isinstance(fact.get("media_info"), dict):
+            raise _timeline_place_refusal("source_mismatch", index, f"{ref} has no picture")
+        return _timeline_swap_facts(op, index, ref, {"kind": fact["kind"], "media_info": fact["media_info"], "source_rate": fact["source_rate"]})
+    if ref == item["source"]["ref"]:  # the clip's own offline source keeps the facts the cut holds for it
+        return _timeline_swap_facts(op, index, ref, {"kind": item["source"]["kind"], "media_info": item["media_info"], "source_rate": item["source_rate"]})
+    slot = next((s for s in current["slots"] if s["id"] == item["source"].get("slot")), None)
+    # An offline take the clip's legacy slot lists takes the facts a clip of the cut holds for it, never the
+    # caller's; when no clip holds any, there is nothing to derive them from (source_offline).
+    held = next((i for t in current["timelines"] for track in t["tracks"] for i in track.get("items") or ()
+                 if i.get("type") == "clip" and i["source"]["ref"] == ref), None)
+    if slot is None or ref not in slot["takes"] or held is None:
+        raise _timeline_place_refusal("source_offline", index, f"{ref} is offline ({fact['reason']})")
+    return _timeline_swap_facts(op, index, ref, {"kind": held["source"]["kind"], "media_info": held["media_info"], "source_rate": held["source_rate"]})
+
+
+def _timeline_history_states(store: Any, directory: str, project_id: str) -> list[dict[str, Any]]:
+    """The documents of the kept revisions (the history Undo and Redo write back)."""
+    return [store.read_timeline_revision(directory, project_id=project_id, revision=row["revision"])["state"]
+            for row in store.timeline_revisions(directory, project_id=project_id)["revisions"]]
+
+
+def _timeline_clip_facts(state: dict[str, Any]) -> dict[tuple[str, str], list[Any]]:
+    """(clip id, ref) -> the source facts a document holds for it: [kind, media_info, source_rate]."""
+    out: dict[tuple[str, str], list[Any]] = {}
+    for timeline in state["timelines"]:
+        for track in timeline["tracks"]:
+            for item in track.get("items") or ():
+                if item.get("type") == "clip":
+                    out.setdefault((item["id"], item["source"]["ref"]), []).append(
+                        [item["source"]["kind"], item["media_info"], item["source_rate"]])
+    return out
+
+
+def _timeline_place_facts_check(store: Any, directory: str, project_id: str, before: dict[str, Any], state: dict[str, Any]) -> None:
+    """A whole write (also Undo) stores media facts on a clip that plays a place only when the current cut
+    or a kept revision holds them for that clip and ref, or they are the resolved source's own; else source_mismatch.
+    An offline original keeps the facts the cut holds for it; Redo brings back what a revision held."""
+    place = _timeline_module("ops_place")
+    current = _timeline_clip_facts(before)
+    history: list[dict[tuple[str, str], list[Any]]] | None = None
+    lookups = None
+    for key, written in _timeline_clip_facts(state).items():
+        playing = [item for timeline in state["timelines"] for track in timeline["tracks"] for item in track.get("items") or ()
+                   if item.get("type") == "clip" and (item["id"], item["source"]["ref"]) == key and place.is_place(item["source"].get("slot"))]
+        if not playing:
+            continue
+        for facts in written:
+            if facts in current.get(key, []):
+                continue
+            if history is None:
+                history = [_timeline_clip_facts(old) for old in _timeline_history_states(store, directory, project_id)]
+            if any(facts in held.get(key, []) for held in history):
+                continue
+            if lookups is None:
+                lookups = _timeline_lookups(project_id)
+                lookups.pop("music_file", None)
+            fact = _timeline_module("resolver").resolve_ref(key[1], **lookups)
+            info = fact.get("media_info") if fact["status"] == "online" else None
+            same = (isinstance(info, dict) and facts[0] == fact["kind"]
+                    and {k: facts[1].get(k) for k in ("frames", "width", "height", "has_audio")} == {k: info.get(k) for k in ("frames", "width", "height", "has_audio")}
+                    and (fact["source_rate"] is None or facts[2] == fact["source_rate"]))
+            if not same:
+                raise studio_core.ProjectError("source_mismatch", f"{key[0]} holds media facts for {key[1][:80]} that are not the source's own")
+
+
+def _timeline_place_history(store: Any, directory: str, project_id: str) -> dict[str, list[dict[str, Any]]]:
+    """Every place a kept revision held, by id (the history Undo and Redo write back)."""
+    place = _timeline_module("ops_place")
+    seen: dict[str, list[dict[str, Any]]] = {}
+    for state in _timeline_history_states(store, directory, project_id):
+        for slot in state["slots"]:
+            if place.is_place(slot["id"]) and slot not in seen.setdefault(slot["id"], []):
+                seen[slot["id"]].append(slot)
+    return seen
+
+
+def _timeline_history_places(store: Any, directory: str, project_id: str) -> set[str]:
+    """Every alternative a place held in a kept revision."""
+    return {ref for slots in _timeline_place_history(store, directory, project_id).values() for slot in slots for ref in slot["takes"]}
+
+
+def _timeline_reserved_places(store: Any, directory: str, project_id: str, state: dict[str, Any] | None) -> frozenset[str]:
+    """Every place id this project's history used (kept revisions, place jobs, the current cut); a new
+    or forked place never gets one of them, so no old job result can land in a place that only looks like its own."""
+    place = _timeline_module("ops_place")
+    mark = store.read_place_mark(directory, project_id=project_id)  # no history scan per verb
+    ids = {f"place_{mark}"} if mark else set()
+    ids.update(slot["id"] for slot in (state or {}).get("slots") or () if place.is_place(slot.get("id")))
+    return frozenset(ids)
+
+
+_TIMELINE_PLACE_MAKERS = frozenset({"bind_place", "add_alternative", "swap_take"})  # the verbs that may make or fork a place
+
+
+def _timeline_write_check(store: Any, directory: str, project_id: str, before: dict[str, Any], state: Any) -> None:
+    """What a whole write (the artist's edits, Undo, Hermes) may store. The structure first (places
+    keep their rules, schema.validate_state); then timing memory, which only a model caller with the capability
+    writes: a clip's ``sync`` must be the one the current cut holds for that clip (timing_memory_off); then trust:
+    an alternative no place held in the current cut or in a kept revision is resolved in this project like
+    add_alternative (offline, unknown, unregistered, another project's: source_offline; no picture:
+    source_mismatch). History stays trusted, also when a source went offline since; a legacy slot is not looked at."""
+    _timeline_module("schema").validate_state(state)
+    place = _timeline_module("ops_place")
+    held = {item["id"]: item.get("sync") for timeline in before["timelines"] for track in timeline["tracks"]
+            for item in track.get("items") or () if item.get("type") == "clip"}
+    for timeline in state["timelines"]:
+        for track in timeline["tracks"]:
+            for item in track.get("items") or ():
+                if item.get("type") == "clip" and "sync" in item and held.get(item["id"]) != item["sync"]:
+                    raise studio_core.ProjectError("timing_memory_off", f"{item['id']} keeps timing memory the cut does not hold; timing memory is off")
+    place.check_originals(before, state)  # a place that stays keeps its original takes[0]
+    _timeline_place_facts_check(store, directory, project_id, before, state)  # a place clip's facts are the source's
+    current_ids = {slot["id"] for slot in before["slots"] if place.is_place(slot["id"])}
+    arriving = [slot for slot in state["slots"] if place.is_place(slot["id"]) and slot["id"] not in current_ids]
+    if arriving:  # a former place comes back only exactly as a kept revision held it (Undo / Redo)
+        history = _timeline_place_history(store, directory, project_id)
+        jobs_places = {entry["binding"]["place"] for entry in store.read_place_jobs(directory, project_id=project_id)["jobs"]}
+        for slot in arriving:
+            if (slot["id"] in history or slot["id"] in jobs_places) and slot not in history.get(slot["id"], []):
+                raise studio_core.ProjectError("place_reserved", f"{slot['id']} was another place in this project's history")
+    known = {ref for slot in before["slots"] if place.is_place(slot["id"]) for ref in slot["takes"]}
+    fresh = list(dict.fromkeys(ref for slot in state["slots"] if place.is_place(slot["id"]) for ref in slot["takes"] if ref not in known))
+    if not fresh:
+        return
+    # The source is resolved first; the kept history is read only when a new ref does not resolve (Undo / Redo of an
+    # alternative whose source went offline since), so an ordinary attach never scans the history.
     resolver = _timeline_module("resolver")
     lookups = _timeline_lookups(project_id)
     lookups.pop("music_file", None)
-    out = []
+    history: set[str] | None = None
+    for ref in fresh:
+        fact = resolver.resolve_ref(ref, **lookups)
+        if fact["status"] == "online" and isinstance(fact.get("media_info"), dict):
+            continue
+        if history is None:
+            history = _timeline_history_places(store, directory, project_id)
+        if ref in history:
+            continue
+        if fact["status"] != "online":
+            raise studio_core.ProjectError("source_offline", f"{ref} is offline ({fact['reason']})")
+        raise studio_core.ProjectError("source_mismatch", f"{ref} has no picture")
+
+
+def _timeline_enrich(ops: list[dict[str, Any]], project_id: str, state: dict[str, Any] | None = None,
+                     reserved: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
+    """A clip or swap without media_info gets it from the resolver; offline refuses. A place verb or a swap on a place
+    is checked by _timeline_place_check against the cut as it stands at that op."""
+    resolver = _timeline_module("resolver")
+    lookups = _timeline_lookups(project_id)
+    lookups.pop("music_file", None)
+    out: list[dict[str, Any]] = []
+    # The cut as it stands at an op is carried forward op by op (each op applied once), never
+    # replayed from the start for every op; refusals keep their op_index.
+    cursor: list[Any] = [state, 0]
+
+    def at() -> dict[str, Any]:
+        if cursor[1] < len(out):
+            try:
+                cursor[0] = _timeline_module("ops").apply_ops(cursor[0], out[cursor[1]:], reserved_places=reserved)[0]
+            except ValueError as exc:
+                exc.op_index = (getattr(exc, "op_index", None) or 0) + cursor[1]
+                raise
+            cursor[1] = len(out)
+        return cursor[0]
+
     for index, op in enumerate(ops):
         op = copy.deepcopy(op)
+        if state is not None and (op.get("op") in _TIMELINE_PLACE_VERBS or op.get("op") == "swap_take"):
+            current = at()
+            op = _timeline_place_check(op, index, current, resolver, lookups)
+            if op.get("op") in _TIMELINE_PLACE_VERBS:
+                out.append(op)
+                continue
         if op.get("op") == "auto_duck" and "speech" not in op and state is not None:
             # The cut as it stands at this op (lane fs-duck, projects/timeline_duck_1.py).
-            current = _timeline_module("ops").apply_ops(state, out)[0] if out else state
+            current = at()
             out.append(_timeline_duck_speech(op, index, project_id, current))
             continue
         sound = op.get("clip") if op.get("op") == "place_audio" else None
@@ -213,7 +452,7 @@ def _timeline_enrich(ops: list[dict[str, Any]], project_id: str, state: dict[str
         target = op.get("clip") if op.get("op") in {"append", "insert", "overwrite"} else op.get("take") if op.get("op") == "place_with_parent" else op if op.get("op") == "swap_take" else None
         if isinstance(target, dict) and "media_info" not in target and (target.get("source") or {}).get("kind") == "cut" and state is not None:
             # Lane w23-bins (CUT-180): a nested cut's facts come from the document as it stands at this op.
-            current = _timeline_module("ops").apply_ops(state, out)[0] if out else state
+            current = at()
             outer = next((t for t in current["timelines"] if t["id"] == op.get("timeline", current["active"])), None)
             try:
                 info, source_rate = _timeline_module("nest").media_info(current, target["source"].get("ref"), outer)
@@ -278,6 +517,9 @@ async def projects_timeline_read(request: TimelineReadRequest) -> dict[str, Any]
                     "cuts": _timeline_module("nest").cuts_list(state) if state else []}
         if request.resolve and result["exists"]:
             result["sources"] = await asyncio.to_thread(_timeline_sources, result["state"], project_id)
+        place_jobs = await asyncio.to_thread(_timeline_place_jobs_public, store, directory, project_id)  # read only
+        if place_jobs is not None:
+            result["place_jobs"] = place_jobs
         ducking = _timeline_ducking_state(result.get("state"), project_id) if result["exists"] else None
         if ducking is not None:  # lane p12-cutb: each music track's ducking switch + the last edit's notice
             result["ducking"] = ducking
@@ -293,6 +535,9 @@ async def projects_timeline_write(request: TimelineWriteRequest) -> dict[str, An
         project_id = request.project_ref.project_id
         store = _project_store_factory()
         _revision, before = await asyncio.to_thread(_timeline_current, store, directory, project_id)
+        if request.expected_revision != _revision:  # a stale write is answered first, whatever it holds
+            raise studio_core.ProjectError("timeline_conflict", "timeline revision conflict")
+        await asyncio.to_thread(_timeline_write_check, store, directory, project_id, before, request.state)
         by = _caller_by(request.by)  # lane w34-sec (finding 18): a Hermes call is Hermes' revision
         written = await asyncio.to_thread(
             store.write_timeline, directory, project_id=project_id, expected_revision=request.expected_revision,
@@ -324,8 +569,10 @@ async def projects_timeline_apply(request: TimelineApplyRequest) -> dict[str, An
         if request.expected_revision != revision:
             raise studio_core.ProjectError("timeline_conflict", f"the timeline is at revision {revision}")
         before = await asyncio.to_thread(_timeline_shot_link, before, store, directory, project_id)
-        ops = await asyncio.to_thread(_timeline_enrich, request.ops, project_id, before)
-        after, results = _timeline_module("ops").apply_ops(before, ops)
+        reserved = (await asyncio.to_thread(_timeline_reserved_places, store, directory, project_id, before)
+                    if any(isinstance(op, dict) and op.get("op") in _TIMELINE_PLACE_MAKERS for op in request.ops) else frozenset())
+        ops = await asyncio.to_thread(_timeline_enrich, request.ops, project_id, before, reserved)
+        after, results = _timeline_module("ops").apply_ops(before, ops, reserved_places=reserved)
         after = await asyncio.to_thread(_timeline_shot_link, after, store, directory, project_id)
         # Lane p12-cutb (CUT-043): the music ducks under the edited dialogue in this same revision (one Undo).
         ducking = await asyncio.to_thread(_timeline_reduck, before, after, ops, project_id)

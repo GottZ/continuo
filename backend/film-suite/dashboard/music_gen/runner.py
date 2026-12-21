@@ -13,6 +13,11 @@ The pattern is the voice take runner (dashboard/voice/runner.py); music differs 
    samples, loudness.
 4. Every failure ends the take with a reason code and a readable message.
 
+A target may tap texts beside its output (``texts``: the score, the plan and the length the model chose,
+each a ``PreviewAny``); a ``preflight`` runs right before each submit (the engine's start flags and the model file it
+lists, so an engine restarted with another flag or without the file never gets the prompt); a manifest's
+``audio_format`` is checked on the engine's answer before it is put into the project.
+
 The ComfyUI side is an injected object so the runner is tested offline.  Standalone (stdlib only).
 """
 from __future__ import annotations
@@ -81,6 +86,10 @@ def wait_for_idle(comfy: Any, *, clock: Callable[[], float], sleep: Callable[[fl
 def measure_samples(path: Path, ffmpeg: str | os.PathLike[str]) -> dict[str, Any]:
     """Decoded float samples of the stored file: samples per channel, sample rate, channels, peak, clipped."""
     probe = subprocess.run([str(ffmpeg), "-hide_banner", "-i", str(path)], capture_output=True, text=True, timeout=120, check=False, env=child_env())
+    # `ffmpeg -i` without an output always exits 1; it read the take only when it printed the input. Nothing printed
+    # (a child that could not start under load) says nothing about the take.
+    if "Input #" not in (probe.stderr or ""):
+        raise MusicRunError("unreadable", "ffmpeg could not read the take")
     rate = channels = 0
     for line in probe.stderr.splitlines():
         if "Audio:" in line:
@@ -161,6 +170,7 @@ def run_take(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
     timeout: float = TAKE_TIMEOUT_SECONDS,
+    preflight: Callable[[], Mapping[str, str] | None] = lambda: None,
 ) -> dict[str, Any]:
     """One take, blocking.  Returns its facts; raises MusicRunError with a reason code."""
     started = clock()
@@ -172,13 +182,30 @@ def run_take(
             graph = compile_graph(target, stage, values)
             on_stage("waiting_for_engine", facts)
             wait_for_idle(comfy, clock=clock, sleep=sleep)
+            files = preflight()
+            if files is not None:
+                graph = compile_graph(target, stage, values, files)
+                facts["files"] = dict(files)
             prompt_id = comfy.submit(graph)
             facts["stages"].append({"stage": stage, "prompt_id": prompt_id})
             on_stage(stage, facts)
             done = _finish(comfy, prompt_id, clock=clock, sleep=sleep, started=started, timeout=timeout,
                            on_progress=lambda p: on_progress(None if p is None else round((index + p) / len(stages), 3)))
             entry = manifest["graphs"][stage]["output"]
-            produced = (done.get("outputs") or {}).get(entry["node_id"]) or {}
+            outputs = done.get("outputs") or {}
+            for name, node_id in (manifest["graphs"][stage].get("texts") or {}).items():
+                said = ((outputs.get(node_id) or {}).get("text") or [None])[0]
+                if not isinstance(said, str):
+                    continue
+                if name == "model_seconds":
+                    try:
+                        facts["model_seconds"] = round(float(said), 6)
+                    except ValueError:
+                        pass
+                elif said.strip():
+                    values[name] = said
+                    facts[name] = said
+            produced = outputs.get(entry["node_id"]) or {}
             if entry["kind"] == "text":
                 text = produced.get("text") or []
                 notes = text[0] if text and isinstance(text[0], str) else ""
@@ -198,12 +225,25 @@ def run_take(
                 raise MusicRunError("name_taken", "A file of that name is already there")
             temporary = save_path.with_name(f".{save_path.name}.{uuid.uuid4().hex}.tmp")
             temporary.write_bytes(data)
+            try:
+                measured = measure_samples(temporary, ffmpeg)
+                wanted = manifest.get("audio_format")
+                if wanted and (measured["sample_rate"], measured["channels"]) != (wanted["sample_rate"], wanted["channels"]):
+                    raise MusicRunError("format_unexpected", f"The engine answered {measured['sample_rate']} Hz, {measured['channels']} "
+                                                             f"channels; {manifest['label']} answers {wanted['sample_rate']} Hz, "
+                                                             f"{wanted['channels']} channels")
+            except BaseException:
+                temporary.unlink(missing_ok=True)
+                raise
             _win_io.replace(temporary, save_path)
-            measured = measure_samples(save_path, ffmpeg)
             expected = expected_seconds(target, stage, values)
             facts.update(measured)
             facts["expected_seconds"] = expected
-            facts["length_exact"] = None if expected is None else measured["samples"] == round(expected * measured["sample_rate"])
+            if expected is None and facts.get("model_seconds"):
+                expected_samples = round(facts["model_seconds"] * measured["sample_rate"])
+                facts["length_exact"] = measured["samples"] == expected_samples
+            else:
+                facts["length_exact"] = None if expected is None else measured["samples"] == round(expected * measured["sample_rate"])
             facts["loudness"] = loudness(save_path)
             facts["file"] = str(save_path)
         facts["took_seconds"] = round(clock() - started, 2)
@@ -250,6 +290,13 @@ class ComfyHTTP:
 
     def queue(self) -> dict[str, Any]:
         return self._json("GET", "/queue")
+
+    def system_stats(self) -> dict[str, Any]:
+        return self._json("GET", "/system_stats")
+
+    def models(self, folder: str) -> Any:
+        import urllib.parse
+        return self._json("GET", "/models/" + urllib.parse.quote(folder, safe=""))
 
     def submit(self, graph: Mapping[str, Any]) -> str:
         graph = _endpoint.engine_graph(graph, self.origin)  # a model file in a subfolder: the engine's separator

@@ -175,6 +175,8 @@ tests/backend/test_installed_discovery.py | hermes | needs the Hermes Agent chec
 tests/backend/test_installed_discovery.py::test_installer_refuses_baseline_that_omits_dashboard_manifest | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_installed_discovery.py::test_refresh_adopts_dashboard_manifest_without_manual_inventory_edit | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_installed_rename_state.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_job_stays_on_its_engine.py | core | runs on the core machine (nothing beyond ci/requirements.txt); stand-in engines on 127.0.0.1
+tests/backend/test_job_stays_on_its_engine_routes.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_jobs_list_route.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_jobs_list_route.py::StoreListRecentTests::test_image_list_recent_is_newest_first_bounded_and_read_only | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_jobs_list_route.py::StoreListRecentTests::test_video_list_recent_filters_by_project_and_is_newest_first | core | runs on the core machine (nothing beyond ci/requirements.txt)
@@ -192,7 +194,9 @@ tests/backend/test_l130_video_sampling_set.py | core | runs on the core machine 
 tests/backend/test_l130_video_seedvr2.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_l130_video_seedvr2_route.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_l130_video_size.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_long_take_reaches_its_end.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_media_feed_route.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_media_feed_thumb.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_media_list_bounds.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_media_marks.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_media_marks.py::ProjectStoreMediaMarksTests::test_absent_marks_read_empty_without_writing | core | runs on the core machine (nothing beyond ci/requirements.txt)
@@ -369,11 +373,47 @@ tests/backend/test_push_events.py::EventHelperTests::test_missing_or_failing_hos
 tests/backend/test_push_events.py::EventHelperTests::test_no_gateway_in_process_is_a_silent_no_op | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_push_events.py::EventHelperTests::test_payloads_carry_version_and_epoch_ms | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_push_events.py::EventHelperTests::test_preview_frames_are_throttled_per_job_but_state_changes_pass | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_r4_combo_dynamic_readiness.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_media_paging.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_media_paging.py::test_an_alias_of_the_same_root_continues_the_same_cursor | local | Windows-only and needs the Hermes Agent: the hermes CI job runs on Linux, where this test skips
+tests/backend/test_r4_media_roles.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_media_roles.py::test_a_junction_spelled_root_keeps_the_work_folder_out_of_count_and_cover | local | Windows-only and needs the Hermes Agent: the hermes CI job runs on Linux, where this test skips
+tests/backend/test_r4_media_roles.py::test_a_short_name_spelled_root_keeps_the_work_folder_out_of_count_and_cover | local | Windows-only and needs the Hermes Agent: the hermes CI job runs on Linux, where this test skips
+tests/backend/test_r4_media_roles.py::test_exclusion_matches_any_windows_case_and_separator | local | Windows-only and needs the Hermes Agent: the hermes CI job runs on Linux, where this test skips
+tests/backend/test_r4_schema_bounds.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_schema_capture_and_module.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_schema_conditioning_path.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_schema_controls_unchecked.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_schema_defaults.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_schema_layers.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_schema_malformed.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_schema_review2_mutants.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_schema_rule.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_control_set_aside.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_defaults.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_defaults_replay.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_double_load.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_duplicate.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_duplicate_units.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_ledger_off_loop.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_scope.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_set_aside_codes.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_r4_smallfix_set_aside_cost.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_set_aside_rules.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_timeline_set_aside.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_unreadable_routes.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_smallfix_unreadable_store.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_r4_work_folders.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_work_folders.py::test_a_role_set_through_a_junction_is_stored_as_the_real_folder | local | Windows-only and needs the Hermes Agent: the hermes CI job runs on Linux, where this test skips
+tests/backend/test_recheck.py | core | runs with git and Python; does not launch a browser or load the product
 tests/backend/test_recipe_compatibility.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_release_preflight.py | core | runs on the core machine (git and the script under test only)
+tests/backend/test_release_preflight.py::test_the_import_scanner_check_fails_on_a_label_ending_in_from | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_route_loader.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_route_surface.py::test_moved_handlers_read_compatibility_facade_patches | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_route_surface.py::test_route_surface_matches_c599f7f | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_routes.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_run_tests_parallel.py | core | runs on the core machine (pytest and the script under test only)
 tests/backend/test_scene_engine.py::RealEngine::test_g4_cuts | local | needs a GPU engine, the private overlay, a Chrome/Playwright browser or a model file (not in CI)
 tests/backend/test_scene_engine.py::RealEngine::test_g5_speakers_der | local | needs a GPU engine, the private overlay, a Chrome/Playwright browser or a model file (not in CI)
 tests/backend/test_scene_engine.py::RealEngine::test_no_download_on_cuts | local | needs a GPU engine, the private overlay, a Chrome/Playwright browser or a model file (not in CI)
@@ -412,6 +452,7 @@ tests/backend/test_take_delete.py | hermes | needs the Hermes Agent checkout (HE
 tests/backend/test_take_delete_bridge.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_take_ids.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_take_review.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_thumb_cache.py | core | uses synthetic files and no Hermes checkout
 tests/backend/test_timeline_agent_retry.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_timeline_agent_revisions.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_timeline_agent_summary.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
@@ -463,6 +504,8 @@ tests/backend/test_timeline_volume_keys_export.py | media | needs ffmpeg and ffp
 tests/backend/test_timeline_volume_keys_export.py::test_the_keyed_fcpxml_is_valid_against_apples_dtd | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_timeline_wiring.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_timeline_wiring.py::test_refresh_covers_the_timeline_packages | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_tombstone_of_a_job_ended_here.py | core | runs on the core machine (nothing beyond ci/requirements.txt); stand-in engines on 127.0.0.1
+tests/backend/test_tombstone_of_a_job_ended_here_routes.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_v4_comfy_download_digest_identity.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_video_job_causes.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_video_steps.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
@@ -913,3 +956,42 @@ tests/backend/test_l130_cut2_render.py | media | needs ffmpeg and ffprobe
 tests/backend/test_l130_cut2_hermes.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_l130_controls_catalog.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_r128_fresh_profile_key.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_ace129_targets.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_ace129_routes.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_comfy049_ace_version_targets.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_r4_comfy049_ace_version_routes.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_previz_preservation.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_place_model.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_r4_place_ops.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_r4_place_jobs_model.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_r4_retarget.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_r4_swap_ops.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_r4_timing_memory.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_r4_place_store.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_place_route.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_take_delete_place.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_place_write.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_place_jobs.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_place_jobs_once.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_place_jobs_real.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_place_identity.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_place_mark.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_place_cost.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_replace_take.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_review2_findings.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_round2.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_round2_gaps.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_swap_trust.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_loop_defaults.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_loop_e2e.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_loop_fix.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_loop_image.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_loop_model.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_r4_loop_tools.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_loop_video.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_loop_workflow.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_filmfix_import_order.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_filmfix_cancelled_take.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_filmfix_scope_field.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_r4_img10_probe_did_not_run.py | core | runs on the core machine (nothing beyond ci/requirements.txt)
+tests/backend/test_r4_img10_take_measure_did_not_run.py | core | runs on the core machine (nothing beyond ci/requirements.txt)

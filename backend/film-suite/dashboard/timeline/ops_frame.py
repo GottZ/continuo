@@ -47,8 +47,8 @@ from .frame_math import (CROP_EDGES, CROP_MAX, FRAME_KEYS, KEY_EASES, KEYABLE, O
 
 
 def _o():
-    from . import ops
-    return ops
+    from . import ops_core  # the kernel's helpers (ops.py imports this module)
+    return ops_core
 
 
 def _tidy(frame: dict[str, Any]) -> dict[str, Any] | None:

@@ -15,6 +15,8 @@ import hashlib
 import json
 import os
 import shutil
+import threading
+from collections import OrderedDict
 from pathlib import Path
 from unittest import mock
 
@@ -127,11 +129,299 @@ def test_the_submit_route_answers_the_named_refusal(copied):
     route = next(r.endpoint for r in api.router.routes if getattr(r, "path", None) == "/submit" and "POST" in r.methods)
     request = _request(api, pid, copy, _state_roots(api, pid, copy), str(orig / "output"), "prjc-route")
     with mock.patch.object(api, "_comfy_store", side_effect=RuntimeError("stop-before-provider")) as reached:
-        answer = _as(api, "hermes", lambda: asyncio.run(route(request)))
+        with mock.patch.object(api, "_vq_path", side_effect=RuntimeError("stop-before-queue")) as queue:
+            answer = _as(api, "hermes", lambda: asyncio.run(route(request)))
     assert answer.get("reason_code") == "project_rebase_pending", answer
     assert MESSAGE in answer.get("error", ""), answer
     assert not reached.called
+    assert not queue.called
     assert api.generation.contract.public_reason("project_rebase_pending") == "Moving this project is not finished"
+    assert (_tree(orig), _tree(copy)) == before
+
+
+@pytest.mark.parametrize("target", ["minimax-h3-frames-v1", "minimax-h3-references-v1"])
+@pytest.mark.parametrize("count", [1, 2])
+def test_h3_count_lookup_precedes_the_full_submit_timeout(copied, target, count):
+    api, orig, copy, pid, before = copied
+    route = next(r.endpoint for r in api.router.routes if getattr(r, "path", None) == "/submit" and "POST" in r.methods)
+    crid = f"prjc-time-{target}-{count}"
+    request = _request(api, pid, copy, _state_roots(api, pid, copy), str(copy / "output"), crid).model_copy(
+        update={"target_id": target, "args": {"prompt": "harbour", "seed": 3, "count": count}})
+    entered, release = threading.Event(), threading.Event()
+    events = []
+    destination, wait_for = api._v4_destination, asyncio.wait_for
+
+    def check(take):
+        result = destination(take)
+        events.append("destination")
+        return result
+
+    def lookup(take):
+        events.append("lookup")
+        entered.set()
+        assert release.wait(10)
+        return {"target_id": target, "project_id": pid, "args": {"steps": 17}}
+
+    async def observe(coro, timeout):
+        events.append(("start", timeout, crid in api._V4_SUBMITS_IN_FLIGHT))
+        try:
+            return await wait_for(coro, timeout)
+        finally:
+            events.append("end")
+
+    async def dispatch(take, started):
+        assert take.args["steps"] == started.args["steps"] == 17
+        assert crid in api._V4_SUBMITS_IN_FLIGHT
+        events.append("dispatch")
+        return {"details": {"id": take.client_request_id, "status": "ready"}}
+
+    async def exercise():
+        task = asyncio.create_task(route(request))
+        try:
+            held = await asyncio.to_thread(entered.wait, 5)
+            snapshot = list(events), crid in api._V4_SUBMITS_IN_FLIGHT
+        finally:
+            release.set()
+        answer = await task
+        assert held and snapshot == (["destination", "lookup"], False), snapshot
+        assert answer["details"]["id"] == crid
+        assert events == ["destination", "lookup", ("start", 120.0, True), "dispatch",
+                          *(["destination", "dispatch"] if count == 2 else []), "end"]
+        assert crid not in api._V4_SUBMITS_IN_FLIGHT
+
+    with mock.patch.object(api, "_H3K_PENDING", OrderedDict()), \
+            mock.patch.object(api, "_v4_destination", side_effect=check), \
+            mock.patch.object(api, "_submit_stored_request", side_effect=lookup), \
+            mock.patch.object(asyncio, "wait_for", observe), \
+            mock.patch.object(api, "_read_client_row", return_value=None), \
+            mock.patch.object(api, "_h3k_previous_ended", return_value=True), \
+            mock.patch.object(api, "_announce_shoot_job"), mock.patch.object(api, "_job_refusal_note"), \
+            mock.patch.object(api, "_vq_direct_submit", side_effect=dispatch):
+        _as(api, "hermes", lambda: asyncio.run(exercise()))
+    assert (_tree(orig), _tree(copy)) == before
+
+
+@pytest.mark.parametrize("seed", [-1, 4294967296])
+@pytest.mark.parametrize("target", ["minimax-h3-frames-v1", "minimax-h3-references-v1"])
+@pytest.mark.parametrize("count", [1, 2])
+def test_h3_count_rejects_out_of_range_start_seed_before_dispatch(copied, target, count, seed):
+    api, orig, copy, pid, before = copied
+    route = next(r.endpoint for r in api.router.routes if getattr(r, "path", None) == "/submit" and "POST" in r.methods)
+    request = api.SubmitRequest(
+        schema="studio.generation-request/1", provider_id="comfyui-local", target_id=target,
+        client_request_id=f"prjc-{target}-{count}-{seed}",
+        args={"prompt": "harbour", "duration_seconds": 5, "seed": seed, "count": count,
+              "aspect_ratio": "16:9 (Widescreen)", "megapixels": 0.4, "steps": 8,
+              "sampler_name": "euler", "scheduler": "simple"},
+        approved_roots=_state_roots(api, pid, copy), project_id=pid,
+        project_ref=api.ProjectReference(project_id=pid, directory=str(copy)),
+        save_to=str(copy / "output"), requested_basename="harbour.mp4")
+    with mock.patch.object(api, "_H3K_PENDING", OrderedDict()) as pending, \
+            mock.patch.object(api, "_vq_direct_submit", return_value={"details": {"id": "first"}}) as dispatch, \
+            mock.patch.object(api, "_v4_destination", return_value=(copy / "output", "harbour.mp4", pid)) as destination, \
+            mock.patch.object(api, "_vq_path", return_value=copy / "absent.db") as queue, \
+            mock.patch.object(api, "_read_client_row", return_value=None) as ledger, \
+            mock.patch.object(api, "_comfy_store") as store, \
+            mock.patch.object(api, "_job_causes_write") as causes, \
+            mock.patch.object(api, "_announce_shoot_job"), \
+            mock.patch.object(api, "_h3k_previous_ended", return_value=False), \
+            mock.patch.object(api, "_h3k_start_runner") as start:
+        answer = _as(api, "hermes", lambda: asyncio.run(route(request)))
+        assert answer.get("reason_code") == "invalid_request", answer
+        assert answer.get("error") == "seed must be a whole number from 0 to 4294967295", answer
+        assert "batch" not in answer
+        dispatch.assert_not_called()
+        destination.assert_not_called()
+        queue.assert_not_called()
+        ledger.assert_not_called()
+        store.assert_not_called()
+        causes.assert_not_called()
+        start.assert_not_called()
+        assert not pending
+
+        valid = request.model_copy(update={"args": {**request.args, "seed": 4294967295}})
+        accepted = _as(api, "hermes", lambda: asyncio.run(route(valid)))
+        assert accepted["details"]["id"] == "first"
+        dispatch.assert_awaited_once()
+        take = dispatch.await_args_list[0].args[0]
+        assert take.args["seed"] == 4294967295
+        if count == 1:
+            assert "count" not in take.args and "take_index" not in take.args
+        else:
+            assert take.args["take_index"] == 0
+            assert accepted["batch"]["takes"][1]["seed"] == 0
+    assert (_tree(orig), _tree(copy)) == before
+
+
+@pytest.mark.parametrize("target", ["minimax-h3-frames-v1", "minimax-h3-references-v1"])
+@pytest.mark.parametrize("count", [1, 2])
+def test_h3_count_refuses_the_first_destination_before_replay(copied, target, count):
+    api, orig, copy, pid, before = copied
+    route = next(r.endpoint for r in api.router.routes if getattr(r, "path", None) == "/submit" and "POST" in r.methods)
+    crid = f"prjc-{target}-{count}"
+    request = api.SubmitRequest(
+        schema="studio.generation-request/1", provider_id="comfyui-local", target_id=target,
+        client_request_id=crid, args={"prompt": "harbour", "duration_seconds": 5, "seed": 3, "count": count},
+        approved_roots=_state_roots(api, pid, copy), project_id=pid,
+        project_ref=api.ProjectReference(project_id=pid, directory=str(copy)),
+        save_to=str(orig / "output"), requested_basename="harbour.mp4")
+    with mock.patch.object(api, "_H3K_PENDING", OrderedDict()) as pending, \
+            mock.patch.object(api, "_comfy_store", side_effect=RuntimeError("stop-before-provider")) as store, \
+            mock.patch.object(api, "_vq_path", side_effect=RuntimeError("stop-before-queue")) as queue, \
+            mock.patch.object(api, "_v4_destination", wraps=api._v4_destination) as destination:
+        answer = _as(api, "hermes", lambda: asyncio.run(route(request)))
+    error = f"Generation submission failed: {MESSAGE}"
+    assert answer.get("reason_code") == "project_rebase_pending" and answer.get("error") == error, answer
+    if count == 1:
+        assert "batch" not in answer
+    else:
+        assert answer["batch"] == {
+            "id": api._h3k_module.batch_id(crid), "count": count, "seed": "seed + index",
+            "takes": [{"index": 0, "seed": 3, "id": None, "status": None,
+                       "reason_code": "project_rebase_pending", "error": error}],
+        }
+        assert answer["batch"]["id"] not in pending
+    destination.assert_called_once()
+    queue.assert_not_called()
+    store.assert_not_called()
+    assert (_tree(orig), _tree(copy)) == before
+
+
+@pytest.mark.parametrize("target", ["minimax-h3-frames-v1", "minimax-h3-references-v1"])
+@pytest.mark.parametrize("reason", ["project_rebase_pending", "request_id_conflict"])
+def test_h3_refused_retry_keeps_waiting_take_for_runner(copied, target, reason):
+    api, orig, copy, pid, before = copied
+    route = next(r.endpoint for r in api.router.routes if getattr(r, "path", None) == "/submit" and "POST" in r.methods)
+    crid = "prjc-waiting"
+    batch = api._h3k_module.batch_id(crid)
+    original = _request(api, pid, copy, _state_roots(api, pid, copy), str(copy / "output"), crid).model_copy(
+        update={"target_id": target, "args": {"prompt": "harbour", "seed": 3, "count": 2}})
+    retry = original.model_copy(update={"save_to": str(orig / "output")} if reason == "project_rebase_pending"
+                                else {"args": {**original.args, "seed": 4}})
+    pending = OrderedDict([(batch, original)])
+
+    async def run():
+        api._h3k_start_runner(batch)
+        await api._H3K_RUNNERS[batch]
+        assert not api._H3K_RUNNERS
+
+    with mock.patch.object(api, "_H3K_PENDING", pending), mock.patch.object(api, "_H3K_RUNNERS", {}), \
+            mock.patch.object(api, "_H3K_RUNNER_POLL_SECONDS", 0), \
+            mock.patch.object(api, "_h3k_active_take", side_effect=[mock.Mock(state="ready") for _ in range(3)]) as active, \
+            mock.patch.object(api, "_h3k_previous_ended", return_value=True), \
+            mock.patch.object(api, "_vq_path", return_value=copy / "absent.db"), \
+            mock.patch.object(api, "_read_client_row", return_value=None), \
+            mock.patch.object(api, "_v4_identity_args", return_value={}), \
+            mock.patch.object(api, "_announce_shoot_job"), mock.patch.object(api, "_job_refusal_note"), \
+            mock.patch.object(api, "_vq_direct_submit", return_value={"reason_code": "request_id_conflict"}) as dispatch:
+        refused = _as(api, "hermes", lambda: asyncio.run(route(retry)))
+        assert refused["reason_code"] == reason
+        assert refused["batch"]["takes"][0]["reason_code"] == reason
+        assert dispatch.await_count == (1 if reason == "request_id_conflict" else 0)
+        assert pending.get(batch) is original
+
+        dispatch.reset_mock()
+        dispatch.side_effect = [{"details": {"id": "first"}}, {"details": {"id": "second"}}]
+        _as(api, "hermes", lambda: asyncio.run(run()))
+        assert [call.args[0].client_request_id for call in dispatch.await_args_list] == [crid, crid + ":take-1"]
+        second = dispatch.await_args_list[1].args[0]
+        assert second.args["seed"] == 4 and second.save_to == original.save_to
+        assert not pending
+
+        # A refusal of the runner's own replay must still stop it, not retry until timeout.
+        pending[batch] = original
+        active.side_effect = [mock.Mock(state="ready") for _ in range(3)]
+        dispatch.reset_mock()
+        dispatch.side_effect = None
+        _as(api, "hermes", lambda: asyncio.run(run()))
+        dispatch.assert_awaited_once()
+        assert not pending
+    assert (_tree(orig), _tree(copy)) == before
+
+
+@pytest.mark.parametrize("target", ["minimax-h3-frames-v1", "minimax-h3-references-v1"])
+@pytest.mark.parametrize("outcome", ["runner-success", "runner-busy", "external-success",
+                                     "replace-busy", "replace-success", "replace-waiting"])
+def test_h3_second_take_pending_ownership(copied, target, outcome):
+    api, orig, copy, pid, before = copied
+    route = next(r.endpoint for r in api.router.routes if getattr(r, "path", None) == "/submit" and "POST" in r.methods)
+    crid = "prjc-second"
+    batch = api._h3k_module.batch_id(crid)
+    request = _request(api, pid, copy, _state_roots(api, pid, copy), str(copy / "output"), crid).model_copy(
+        update={"target_id": target, "args": {"prompt": "harbour", "seed": 3, "count": 2}})
+    stored = {"steps": 17, "sampler_name": "euler", "scheduler": "beta"}
+    assert api._submit_sampling_defaults(request)[1] != stored
+    connection = mock.Mock()
+    connection.execute.return_value.fetchone.return_value = {
+        "target_id": target, "project_id": pid,
+        "request_json": json.dumps({"args": {**request.args, "take_index": 0, **stored}}),
+    }
+    pending = OrderedDict()
+    first = mock.Mock(state="running")
+    phase = "initial"
+    sent = []
+
+    async def dispatch(take, started):
+        index = take.args["take_index"]
+        sent.append((phase, index, {key: take.args.get(key) for key in stored}))
+        assert len(sent) <= 5  # even a busy runner must stop after its own refusal
+        if phase == "external" and outcome.startswith("replace-") and index == 0:
+            pending[batch] = replacement
+        if index == 0:
+            return {"details": {"id": "first", "status": first.state}}
+        if (phase == "external" and outcome not in ("external-success", "replace-success")) or phase == "runner-busy":
+            return {"reason_code": "provider_busy", "retryable": True, "details": None}
+        return {"details": {"id": "second", "status": "ready"}}
+
+    async def exercise():
+        nonlocal phase, replacement
+        # Hold only scheduling until the external retry has answered.
+        with mock.patch.object(api, "_h3k_start_runner") as start:
+            initial = await route(request)
+            start.assert_called_once_with(batch)
+            assert initial["defaults"] == stored
+            assert initial["batch"]["takes"][1]["status"] == "waiting"
+            original = pending[batch]
+            replacement = original.model_copy()
+            assert {key: original.args[key] for key in stored} == stored
+            assert sent == [("initial", 0, stored)]
+            if outcome != "replace-waiting":
+                first.state = "ready"
+            phase = "external"
+            retry = await route(request.model_copy())
+            one, two = retry["batch"]["takes"]
+            assert one["id"] == "first" and one["status"] == first.state
+            if outcome == "replace-waiting":
+                assert two["status"] == "waiting" and pending[batch] is replacement
+                return
+            assert sent[1:] == [(phase, 0, stored), (phase, 1, stored)]
+            if outcome in ("external-success", "replace-success"):
+                assert two["id"] == "second"
+            else:
+                assert two["reason_code"] == "provider_busy" and two["id"] is None
+            if outcome.startswith("replace-"):
+                assert pending[batch] is replacement
+                return
+            if outcome == "external-success":
+                assert not pending
+                return
+            assert pending.get(batch) is original
+        phase = outcome
+        api._h3k_start_runner(batch)
+        await api._H3K_RUNNERS[batch]
+        assert sent[3:] == [(phase, 0, stored), (phase, 1, stored)]
+        assert not pending and not api._H3K_RUNNERS
+
+    replacement = None
+    with mock.patch.object(api, "_H3K_PENDING", pending), mock.patch.object(api, "_H3K_RUNNERS", {}), \
+            mock.patch.object(api, "_H3K_RUNNER_POLL_SECONDS", 0), \
+            mock.patch.object(api, "_vq_path", return_value=mock.Mock(is_file=lambda: True)), \
+            mock.patch.object(api, "_vq_connect", return_value=connection), \
+            mock.patch.object(api, "_read_client_row", return_value=None), \
+            mock.patch.object(api, "_read_ledger_row", return_value=first), \
+            mock.patch.object(api, "_announce_shoot_job"), mock.patch.object(api, "_job_refusal_note"), \
+            mock.patch.object(api, "_vq_direct_submit", side_effect=dispatch):
+        _as(api, "hermes", lambda: asyncio.run(exercise()))
     assert (_tree(orig), _tree(copy)) == before
 
 

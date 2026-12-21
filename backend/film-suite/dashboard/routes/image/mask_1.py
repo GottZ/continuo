@@ -16,7 +16,7 @@ def _load_mask_jobs_module() -> Any:
 
 
 _mask_jobs_module = _load_mask_jobs_module()
-_IMAGE_MASK_JOBS = _mask_jobs_module.MaskJobService(lambda: _comfy_client_module.ComfyUIClient(), _comfy_client_module.urlopen)
+_IMAGE_MASK_JOBS = _mask_jobs_module.MaskJobService(lambda: _comfy_client_module.ComfyUIClient(keep_address=True), _comfy_client_module.urlopen)
 _MASK_WAIT_MS_MAX = 20_000
 
 
@@ -66,7 +66,7 @@ async def image_mask_job(request: ImageMaskJobRequest) -> Any:
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
         try:
-            job = jobs.get_job(job_id)
+            job = await asyncio.to_thread(_image_job_in_scope, jobs, states, job_id)
         except Exception as exc:  # noqa: BLE001 - narrowed below
             if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
                 raise
@@ -125,7 +125,8 @@ def _load_geometry_jobs_module() -> Any:
 
 
 _geometry_jobs_module = _load_geometry_jobs_module()
-_IMAGE_GEOMETRY_JOBS = _geometry_jobs_module.make_service(_mask_jobs_module, lambda: _comfy_client_module.ComfyUIClient(), _comfy_client_module.urlopen)
+_IMAGE_GEOMETRY_JOBS = _geometry_jobs_module.make_service(_mask_jobs_module, lambda: _comfy_client_module.ComfyUIClient(keep_address=True),
+                                                           _comfy_client_module.urlopen)
 
 
 def _image_geometry_service() -> Any:
@@ -160,7 +161,7 @@ async def image_geometry_job(request: ImageGeometryJobRequest) -> Any:
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
         try:
-            job = jobs.get_job(job_id)
+            job = await asyncio.to_thread(_image_job_in_scope, jobs, states, job_id)
         except Exception as exc:  # noqa: BLE001 - narrowed below
             if type(exc).__name__ != "ImageJobNotFoundError" and not isinstance(exc, KeyError):
                 raise

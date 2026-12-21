@@ -18,6 +18,7 @@ const FIM_CSS = `
 .fim-kbd{font-size:var(--fw-fs,.75rem);font-weight:500;opacity:.75;padding-left:8px;border-left:1px solid currentColor}
 .fim-issue{font-size:var(--fw-fs,.75rem);color:var(--ui-red,#e75e78);overflow-wrap:anywhere}
 .fim-issue.is-waiting{color:var(--ui-text-secondary)}
+.fim-saved-jobs{flex:none;padding:4px 12px}
 .fim-label{margin:0;font-size:var(--fw-fs,.75rem);font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--fim-dim);white-space:nowrap}
 .fim-hint{font-size:var(--fw-fs,.75rem);color:var(--fim-dim);min-width:0;overflow:hidden;text-overflow:ellipsis}
 .fim-row{display:flex;align-items:center;gap:6px;min-width:0}

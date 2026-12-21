@@ -56,7 +56,7 @@ module.exports = PL => async () => {
     PL.shootLive = false
     await PL.install('full', { before: [INJECT, FAKE] })
     await page.evaluate(x => { window.__tl = Object.assign({ calls: [], revision: 1, state: null, sources: [], kept: {}, applied: [], hist: [] }, x) }, extra)
-    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, contextEpoch: 3901 }) }, PROJECT)
+    await page.evaluate(p => { window.__shootContext.set({ kind: 'project', project: p, subtitleBinding: () => 'a'.repeat(64), contextEpoch: 3901 }) }, PROJECT)
     await page.waitForSelector(TL + '[data-testid="tl"][data-state="ready"]', { timeout: 8000 })
   }
   const settled = () => page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running'), null, { timeout: 3000 }).catch(() => {})

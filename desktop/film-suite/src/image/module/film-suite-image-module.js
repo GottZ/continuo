@@ -60,10 +60,10 @@ const IMAGE_INSP_W = 300
 // The ledger's target of an imported picture (generation/image_import.py): no render, so no run time.
 const IMAGE_IMPORT_TARGET = 'filmsuite-import-v1'
 
-function FilmSuiteImageModule({ visible, onOpenLarge, onOpenMedia, onOpenJobs, onWakeShoot }) {
+function FilmSuiteImageModule({ visible, jobsImageUnreadable, onOpenLarge, onOpenMedia, onOpenJobs, onWakeShoot }) {
   const [view, setView] = useState('result')
   const [compare, setCompare] = useState(null)
-  const w = useImageWorkbench({ freePromptFirst: true, noTemplates: true, seedModes: true, surfaceVisible: visible, onReveal: next => { setView(current => keepEditOnOpen(current, next)); setCompare(null) } })
+  const w = useImageWorkbench({ freePromptFirst: true, noTemplates: true, seedModes: true, surfaceVisible: visible, jobsImageUnreadable, onReveal: next => { setView(current => keepEditOnOpen(current, next)); setCompare(null) } })
   const {
     project, catalog, catalogIssue, manualEdit, manualPrompt, setManualPrompt, intent, setIntent, effectivePrompt,
     seed, setSeed, profile, sampling, setSampling, loraStrengths, setLoraStrengths, selectedLoraOptions, renderSpec,
@@ -684,6 +684,7 @@ function FilmSuiteImageModule({ visible, onOpenLarge, onOpenMedia, onOpenJobs, o
             : null,
           editOn || w.imageTarget.descriptor ? null : jsxs(FwSection, { id: 'sampling', testid: 'fim-sampling', title: 'Sampling', icon: 'sliders', summary: `${sampling.steps} steps · CFG ${fimNumberText(sampling.cfg)}`, open: secOpen(samplingOpen), onToggle: secToggle(samplingOpen, setSamplingOpen), children: genRows.slice(0, 3) }, 'sampling'),
         ] }) }, 'body'),
+        w.savedJobsNotice ? jsx('div', { className: 'fim-issue is-waiting fim-saved-jobs', role: 'status', 'data-testid': 'fim-saved-jobs-notice', title: w.savedJobsNotice.why, children: w.savedJobsNotice.text }, 'saved-jobs') : null,
         jsxs(InspectorFooter, { skin: 'image', className: 'fw-insp-f fw-insp-f-row', children: [
           jsx('div', { className: cn('fw-cue', !moreBelow && 'is-gone'), 'aria-hidden': 'true', 'data-testid': 'fim-more' }, 'cue'),
           jsx('div', { className: 'fw-sheetbtns', role: 'group', 'aria-label': 'Open a side sheet', children: inspTabs.map(tab =>
@@ -716,7 +717,7 @@ function FilmSuiteImageModule({ visible, onOpenLarge, onOpenMedia, onOpenJobs, o
             jsxs(GenerateButton, { type: 'button', className: 'fw-btn fw-btn-primary fw-btn-lg fw-generate', 'data-testid': 'fim-generate', disabled: !canGenerate, disabledReason: !canGenerate ? `Generate · ${generateWhy || 'No prompt'}` : undefined, title: running && !generateWhy ? `Queue another run (${IS_MAC ? '⌘↵' : 'Ctrl+Enter'})` : generateTitle, 'aria-describedby': generateWhy ? 'fim-generate-why' : undefined, onClick: event => { if (event && event.detail > 1) return; submitGeneration() }, children: [
               // B7/D5: plain Generate, its shortcut lives in the tooltip.
               jsx('span', { children: busy ? 'Starting…' : 'Generate' }, 'l'),
-              queued ? jsx('span', { className: 'fw-kbd fim-queued', 'data-testid': 'fim-queued', children: `${queued} queued` }, 'q') : null
+              queued ? jsx('span', { className: 'fw-kbd fim-queued', 'data-testid': 'fim-queued', children: `${queued} waiting` }, 'q') : null
             ] }, 'g'),
             w.imageTarget.descriptor ? jsx(TargetBatchPicker, { target: w.imageTarget }, 'batch')
               : batchSpec && batchSpec.max > 1 ? jsx('div', { className: 'fw-box-n-sel fim-batch-n', 'data-testid': 'fim-batch-n', title: `Pictures per Generate (${batchSpec.min}–${batchSpec.max})`, children: jsx('select', { className: 'fw-select', 'aria-label': 'Pictures', value: String(w.runSize.batch), onChange: e => w.setRunSize({ batch: Number(e.target.value) }), children: Array.from({ length: batchSpec.max - batchSpec.min + 1 }, (_, i) => batchSpec.min + i).map(n => jsx('option', { value: String(n), children: `× ${n}` }, n)) }) }, 'batch') : null

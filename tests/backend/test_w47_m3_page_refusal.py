@@ -27,6 +27,7 @@ const ctx={IMAGE_PRESENTATION:{family:{id:'minimax_h3_image'}},storageGet:(k,v)=
 vm.createContext(ctx);vm.runInContext(source+'\nthis.hook=useImageTarget',ctx);
 const d={target_id:'minimax-h3-image-create-v1',request_schema:'s',controls:[{id:'steps',label:'Steps',default:6},
  {id:'switch_at',label:'Switch at',default:3},{id:'second_pass_start',label:'Second pass from step',default:4}],media_roles:[]};
+d.run={before_last_step:['switch_at','second_pass_start']};
 const c={families:[{id:'minimax_h3_image',variants:[{id:'create',workflow:d}]}]};
 function render(){cursor=0;return ctx.hook(c,'create','scope')}
 let t=render();t.setControl('steps',2);t=render();assert(!t.controlError);

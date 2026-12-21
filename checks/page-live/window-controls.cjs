@@ -146,6 +146,13 @@ module.exports = PL => async () => {
       }
       const lost = [...ids(ref)].filter(x => !ids(now).has(x))
       PL.step(before && before.length > 0 && lost.length === 0, `${at} ${tag} new look: every control reached without the window buttons is still reached with them (${ids(before).size}) lost ${JSON.stringify(lost.map(x => [x, ((before || []).find(c => c.id === x) || {}).box, ((now || []).find(c => c.id === x) || {}).box, ((now || []).find(c => c.id === x) || {}).by]))}`)
+      // No subtitle binding in this opening: keep the reopen notice and its whole button accessible.
+      if (id === 'deliver') {
+        const dismiss = (now || []).find(c => c.id === 'tl-edit-note-dismiss')
+        PL.step(dismiss && dismiss.reach && (dismiss.box[0] + dismiss.box[2] <= blk[0] || dismiss.box[1] >= blk[1] + blk[3]),
+          `${at} ${tag} new look: notice dismiss reachable and clear of window buttons ${JSON.stringify(dismiss || null)}`)
+        await PL.shot(`wc-deliver-${w}`)
+      }
       if (id === 'start') await PL.shot(`wc-start-${w}`)
       if (['timeline', 'image', 'script', 'music'].includes(id) && (w === 2560 || w === 1100)) await PL.shot(`wc-${id}-${w}`)
       // Classic: the attribute alone (no data-shell) and then nothing at all leave every box where it was.
@@ -157,7 +164,42 @@ module.exports = PL => async () => {
       const m1 = moved(classic), m2 = moved(after)
       PL.step(before && before.length > 0 && classic.length === before.length && after.length === before.length && m1.length === 0 && m2.length === 0,
         `${at} ${tag} classic: every control (${before && before.length}) keeps its box with data-window-controls-end alone and after it is gone ${JSON.stringify({ classic: m1.slice(0, 4), after: m2.slice(0, 4) })}`)
+      if (id === 'deliver') {
+        await hermes('portal'); await stable()
+        const note = page.locator('[data-testid="tl-edit-note"]')
+        const clear = await note.evaluate(n => {
+          const p = document.querySelector('[data-testid="tl-deliver"]')
+          const text = n.querySelector('.tlv-htext')
+          const head = p && p.querySelector('.tldp-cuthead')
+          const viewer = p && p.querySelector('.tldp-viewer')
+          const box = n.getBoundingClientRect()
+          return head && viewer && text && text.textContent.includes('reopen the project') && text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight && box.top >= head.getBoundingClientRect().bottom && box.bottom <= viewer.getBoundingClientRect().top
+        })
+        const clicked = await note.locator('[data-testid="tl-edit-note-dismiss"]').click({ timeout: 2000 }).then(() => true, () => false)
+        await stable()
+        PL.step(clear && clicked && await note.count() === 0 && await page.locator(sel).isVisible(), `${at} ${tag} readable notice between cut header and viewer dismisses without leaving the page`)
+        await hermes('none')
+      }
     }
+  }
+  // Keep the five pointer checks above. A focused notice button must not start playback.
+  for (const [w, key] of [[1456, 'Enter'], [1100, 'Space']]) {
+    await boot(WIDTHS.find(size => size[0] === w))
+    const sel = '[data-testid="tl-deliver"]'
+    await go('deliver', sel)
+    await hermes('portal'); await stable()
+    const sheet = page.locator(sel)
+    const name = sheet.locator('[data-testid="tl-deliver-name"]')
+    await name.fill('Harbour')
+    await name.press('Space'); await name.press('k')
+    const prior = await sheet.evaluateHandle(s => ({ s, q: s.querySelector('.tldq'), input: s.querySelector('[data-testid="tl-deliver-name"]'), viewer: s.querySelector('.tldp-viewer').getBoundingClientRect().top }))
+    await page.locator('[data-testid="tl-edit-note-dismiss"]').press(key)
+    await stable()
+    const kept = await prior.evaluate(({ s, q, input, viewer }) => s.isConnected && q.isConnected && input.isConnected && input.value === 'Harbour k' && s.querySelector('.tldp-viewer').getBoundingClientRect().top < viewer)
+    await prior.dispose()
+    const play = await sheet.locator('[data-testid="tl-deliver-play"]').getAttribute('aria-label')
+    PL.step(kept && await page.locator('[data-testid="tl-edit-note"]').count() === 0 && await sheet.isVisible() && play === 'Play', `${at} Deliver ${w}: ${key} dismisses the notice, preserves Name and queue, and leaves playback stopped (${play})`)
+    await hermes('none')
   }
   console.log('WINDOW CONTROLS TABLE ' + JSON.stringify(table))
   await hermes('none')

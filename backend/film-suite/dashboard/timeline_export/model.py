@@ -21,7 +21,7 @@ from . import colour
 from .timebase import is_drop_rate, rate_of
 
 SCHEMA = "studio.timeline/1"
-SCHEMAS = (SCHEMA, "studio.timeline/1.1")
+SCHEMAS = (SCHEMA, "studio.timeline/1.1", "studio.timeline/1.2")  # 1.2: clips may keep timing memory (read as plain clips)
 MAX_ITEMS = 2000
 FITS = ("fit", "fill", "stretch")
 SAMPLINGS = ("nearest", "blend", "flow", "ai")  # ai: RIFE in-betweens through the local ComfyUI at export (lane w6-tempo)
@@ -282,7 +282,7 @@ def load_timeline(document: Mapping[str, Any], timeline_id: str | None = None) -
         raise _invalid("The timeline document must be an object.")
     envelope = dict(document)
     if "schema" in envelope and envelope.get("schema") not in SCHEMAS:
-        raise _invalid(f"The timeline document schema must be {SCHEMA} or {SCHEMAS[1]}.")
+        raise _invalid(f"The timeline document schema must be one of {', '.join(SCHEMAS)}.")
     state = envelope.get("state") if "state" in envelope else envelope
     if not isinstance(state, Mapping) or not isinstance(state.get("timelines"), list) or not state["timelines"]:
         raise _invalid("The timeline document has no timelines.")

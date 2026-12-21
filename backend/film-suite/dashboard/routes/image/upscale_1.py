@@ -81,8 +81,8 @@ async def image_upscale_submit(request: ImageUpscaleRequest) -> Any:
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
-        source_job_id = _edit_source_job_id(states, jobs, request.source)
-        source_job = _edit_owned_job(jobs, states, source_job_id) if source_job_id else None
+        source_job_id = await asyncio.to_thread(_edit_source_job_id, states, jobs, request.source)
+        source_job = (await asyncio.to_thread(_edit_owned_job, jobs, states, source_job_id)) if source_job_id else None
         if source_job is None:
             return unknown
         if source_job.get("state") != "published":
@@ -98,7 +98,7 @@ async def image_upscale_submit(request: ImageUpscaleRequest) -> Any:
             return _edit_error(422, exc.code, exc.message)
         key = "imgop_" + hashlib.sha256(("upscale:" + request.owner_scope + ":" + request.operation_id).encode()).hexdigest()[:32]
         try:
-            previous = jobs.get_by_idempotency_key(key)
+            previous = await asyncio.to_thread(jobs.get_by_idempotency_key, key)
         except Exception as exc:  # noqa: BLE001 - only an unknown key means "not submitted yet"
             if type(exc).__name__ != "ImageJobNotFoundError":
                 raise

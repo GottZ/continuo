@@ -5,7 +5,8 @@
 
 * ``offline`` (block): a picture clip, sound clip or the song lane whose file is not there. Each item
   names the clip ids and the fix ``locate`` (relink the file); the export would refuse with
-  ``source_offline``.
+  ``source_offline``. A clip whose take the artist deleted is listed under ``deleted`` too and its hint says so
+  (the resolver's ``deleted`` refs), never as files that moved.
 * ``invalid`` (block): the cut itself cannot be exported (the plan's own refusal, e.g. a clip that
   reads past the end of its file, a source rate that is not the file's measured rate).
 * ``offline_outside`` (warn, lane w25-cutfix CUT-182): offline clips outside the range; the range renders, but
@@ -45,6 +46,19 @@ def _inside(start: int, duration: int, rng: tuple[int, int] | None) -> bool:
     return rng is None or (start < rng[1] and rng[0] < start + duration)
 
 
+def _deleted_words(item: dict[str, Any], deleted: list[str], rest: str, moved: str) -> None:
+    """A clip whose take the artist deleted is named as deleted (``deleted``: its clip ids), never as a file that moved:
+    a deleted take stays deleted even if its files are put back from the trash."""
+    clips = [ident for ident in item["clips"] if ident in deleted]
+    if not clips:
+        return
+    item["deleted"] = clips
+    if len(clips) == len(item["clips"]):
+        item["hint"] = ("The take was" if len(clips) == 1 else "The takes were") + " deleted in Continuo; " + rest
+    else:
+        item["hint"] = f"{len(clips)} take{' was' if len(clips) == 1 else 's were'} deleted in Continuo. " + moved.replace("The files moved", "The other files moved", 1)
+
+
 def check_document(document: Mapping[str, Any], resolver: Any, *, timeline_id: str | None = None,
                    rng: tuple[int, int] | None = None) -> dict[str, Any]:
     _envelope, timeline = load_timeline(document, timeline_id)
@@ -54,6 +68,9 @@ def check_document(document: Mapping[str, Any], resolver: Any, *, timeline_id: s
     by_rate: dict[Fraction, list[str]] = {}
     vfr: dict[Fraction, list[str]] = {}
     resolve_sound = getattr(resolver, "resolve_sound", None)
+    # Refs of takes the artist deleted (the project's own resolver binds them as offline, reason "deleted").
+    removed = getattr(resolver, "deleted", None) or frozenset()
+    deleted: list[str] = []
     for track in timeline.get("tracks") or ():
         if not isinstance(track, Mapping):
             continue
@@ -73,6 +90,8 @@ def check_document(document: Mapping[str, Any], resolver: Any, *, timeline_id: s
             if item.get("type") != "clip" or not isinstance(item.get("source"), Mapping):
                 continue
             ident = str(item.get("id"))
+            if item["source"].get("ref") in removed:
+                deleted.append(ident)
             if not _inside(start, duration, rng):
                 # w25-cutfix (CUT-182; Resolve keeps listing a timeline's offline media whatever the render range): a
                 # clip outside the range does not block (CUT-105), but its offline file is named, never "all online".
@@ -101,15 +120,18 @@ def check_document(document: Mapping[str, Any], resolver: Any, *, timeline_id: s
     gone = [*offline["picture"], *offline["sound"], *offline["music"]]
     if gone:
         parts = [f"{len(v)} {k}" + ("" if k == "music" else " clip" + ("s" if len(v) > 1 else "")) for k, v in offline.items() if v]
-        items.append({"code": "offline", "severity": "block", "clips": gone, "fix": "locate",
-                      "message": "Offline: " + ", ".join(parts) + ".",
-                      "hint": "The files moved (own footage and sound come back by adding the file again from its new folder); the export refuses offline sources."})
+        moved = "The files moved (own footage and sound come back by adding the file again from its new folder); the export refuses offline sources."
+        item = {"code": "offline", "severity": "block", "clips": gone, "fix": "locate", "message": "Offline: " + ", ".join(parts) + ".", "hint": moved}
+        _deleted_words(item, deleted, "the export refuses offline sources.", moved)
+        items.append(item)
     away = [*outside["picture"], *outside["sound"]]
     if away:
         parts = [f"{len(v)} {k} clip" + ("s" if len(v) > 1 else "") for k, v in outside.items() if v]
-        items.append({"code": "offline_outside", "severity": "warn", "clips": away, "fix": "locate",
-                      "message": "Offline: " + ", ".join(parts) + ", outside the range.",
-                      "hint": "The range renders without them; the entire timeline is refused until the files are back."})
+        back = "The range renders without them; the entire timeline is refused until the files are back."
+        item = {"code": "offline_outside", "severity": "warn", "clips": away, "fix": "locate",
+                "message": "Offline: " + ", ".join(parts) + ", outside the range.", "hint": back}
+        _deleted_words(item, deleted, "the range renders without those clips; the entire timeline is refused while a deleted take is in it.", back)
+        items.append(item)
     for rate, clips in sorted(by_rate.items()):
         speed = rate / cut_rate
         what = (f"every {speed} source frames show as one" if speed.denominator == 1 and speed > 1 else

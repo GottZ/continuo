@@ -35,6 +35,29 @@ def test_video_names_follow_the_project_rule_and_a_typed_name_wins(env):  # noqa
     assert re.fullmatch(r"ProjectA_video_free_3_\d{8}-\d{6}\.mp4", third), third  # a typed name never moves the counter
 
 
+def test_video_destination_preflight_does_not_spend_a_project_take(env):  # noqa: F811
+    api = env["api"]
+    request = _submit(api, env, "p6-v-wait")
+    project = Path(api._project_reference_directory(request.project_ref))
+    state = project / "naming.json"
+    before = state.read_bytes() if state.exists() else None
+    for _ in range(2):
+        _, refusal = api._vq_validated(request, identity=False)
+        assert refusal is None
+        assert (state.read_bytes() if state.exists() else None) == before
+    waiting, refusal = api._vq_validated(request)
+    assert refusal is None
+    assert re.fullmatch(r"ProjectA_video_free_1_\d{8}-\d{6}\.mp4", waiting.requested_basename)
+    assert not request.requested_basename and not request.save_to
+    folder, reserved, _ = api._v4_destination(waiting)
+    assert reserved == waiting.requested_basename
+    (folder / reserved).touch()
+    assert api._v4_destination(waiting)[1] == reserved[:-4] + " (2).mp4"
+    direct = _submit(api, env, "p6-v-direct")
+    assert api._vq_validated(direct, identity=False)[1] is None
+    assert re.fullmatch(r"ProjectA_video_free_2_\d{8}-\d{6}\.mp4", api._v4_destination(direct)[1])
+
+
 def test_jobs_list_answers_the_result_name_of_a_running_video_job(env):  # noqa: F811
     api = env["api"]
     record = types.SimpleNamespace(

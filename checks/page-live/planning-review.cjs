@@ -220,7 +220,11 @@ module.exports = PL => async () => {
       }
       if (size.tag === '1600') {
         // One add control for all three kinds; a new version shows the menu.
-        const before = (await H.doc('/elements')).elements.length
+        // Changed by SCR-095 (reads never write, Elements included): the listed elements are the
+        // read's projection, not stored yet (stricter: the stored document is still empty); the first add stores them
+        // once together with the new element.
+        const before = await page.evaluate(s => document.querySelectorAll(s + '[data-testid="plan-element"]').length, SS)
+        const unsaved = await H.doc('/elements')
         await page.selectOption(SS + '[data-testid="plan-add-element"]', 'character')
         await until(([s, n]) => document.querySelectorAll(s + '[data-testid="plan-element"]').length === n + 1, [SS, before])
         await page.selectOption(SS + '[data-testid="plan-add-element"]', 'prop')
@@ -230,7 +234,7 @@ module.exports = PL => async () => {
         await page.click(SS + '[data-testid="plan-element"][data-key="mara"] [data-testid="plan-element-add-version"]')
         const menu = await until(s => document.querySelectorAll(s + '[data-testid="plan-element"][data-key="mara"] [data-testid="plan-element-version"] option').length === 3, SS)
         const d2 = await H.doc('/elements')
-        PL.step(d1.elements.length === before + 2 && d1.elements.some(e => e.kind === 'character' && /^CHARACTER \d/.test(e.name)) && d1.elements.some(e => e.kind === 'prop') && menu && d2.elements.find(e => e.key === 'mara').versions.length === 2,
+        PL.step(unsaved.revision === 0 && unsaved.elements.length === 0 && before >= 4 && d1.elements.length === before + 2 && d1.elements.some(e => e.kind === 'character' && /^CHARACTER \d/.test(e.name)) && d1.elements.some(e => e.kind === 'prop') && menu && d2.elements.find(e => e.key === 'mara').versions.length === 2,
           `${at} A2 1600: "+ Element" adds a Character and a Prop; "+" on MARA's row adds version 2 and only then the version menu shows ${JSON.stringify(d1.elements.map(e => [e.key, e.kind]))}`)
       }
       await PL.shot(`w20-plan2-A2-elements-${size.tag}-dark`)

@@ -1605,6 +1605,7 @@ class JobStore:
                 elif version == SCHEMA_VERSION:
                     self._validate_migration_durable_state(connection)
                     self._install_durability_triggers(connection)
+                self._ensure_engine_column(connection)
                 connection.execute("COMMIT")
             except Exception:
                 if connection.in_transaction:
@@ -1616,6 +1617,43 @@ class JobStore:
             os.chmod(self.path, 0o600)
         except OSError:
             pass
+
+    # The address of the engine a ComfyUI job was posted to (comfy_endpoint.job_engine), in a plain column outside the
+    # row contract: no trigger, hash or receipt reads it. A row written before the column existed reads NULL, and its
+    # polls, output and cancel go to the address in use, as before.
+    _ENGINE_COLUMN = "engine"
+
+    @classmethod
+    def _ensure_engine_column(cls, connection: sqlite3.Connection) -> None:
+        """Add the column once (inside the opener's write lock, so two openers cannot both add it)."""
+        if cls._ENGINE_COLUMN not in {row[1] for row in connection.execute("PRAGMA table_info(studio_jobs)")}:
+            connection.execute(f"ALTER TABLE studio_jobs ADD COLUMN {cls._ENGINE_COLUMN} TEXT")
+
+    def keep_engine(self, studio_job_id: str, origin: str | None) -> None:
+        """Note the address the job's prompt is posted to (None: no valid address; the address in use answers).
+        Not write-once: a later note replaces it, and code from before the column (after a downgrade) leaves it as it
+        is, so a row such code posts keeps the address noted before."""
+        studio_job_id = self._text(studio_job_id, "studio_job_id")
+        if origin is not None and (type(origin) is not str or not 0 < len(origin) <= 2048 or any(ord(ch) < 33 for ch in origin)):
+            raise _invalid("engine must be an address")
+        connection = self._connect()
+        try:
+            if connection.execute(f"UPDATE studio_jobs SET {self._ENGINE_COLUMN} = ? WHERE studio_job_id = ?",
+                                  (origin, studio_job_id)).rowcount != 1:
+                raise JobNotFoundError()
+        finally:
+            connection.close()
+
+    def engine_of(self, studio_job_id: str) -> str | None:
+        """The address the job was posted to, or None (stored before addresses were kept, or not posted yet)."""
+        connection = self._connect()
+        try:
+            row = connection.execute(f"SELECT {self._ENGINE_COLUMN} FROM studio_jobs WHERE studio_job_id = ?",
+                                     (self._text(studio_job_id, "studio_job_id"),)).fetchone()
+        finally:
+            connection.close()
+        value = row[0] if row is not None else None
+        return value if type(value) is str and value else None
 
     def close(self) -> None:
         self._closed = True

@@ -36,6 +36,8 @@ class ImageWorkflowSubmitRequest(_ProjectRequest):
     # w45-s9 item 1: the bridge action of the Hermes tool this run belongs to (a palette Generate the agent ran); the run
     # is Hermes' only against the tool's grant for that action (job_authors_1._bridge_job_note), never by this field.
     bridge_action_id: str | None = Field(default=None, pattern=r"^act_[0-9a-f]{32}$", min_length=36, max_length=36)
+    # CUT-129: the clip occurrence this picture is made for (batch 1); its own place gets it, never selected.
+    for_place: PlaceTarget | None = None
 
 
 class ImageWorkflowHealthRequest(_ProjectRequest):
@@ -170,6 +172,8 @@ async def image_workflow_submit(request: ImageWorkflowSubmitRequest) -> Any:
     if request.target_id not in workflow.entries():
         return _edit_error(422, "target_unavailable", _unregistered_target(request.target_id))  # w45-s4 item 6
     request.controls = _canonical_image_controls(request.target_id, request.controls)  # w45-s1 item 3 (IMG-254)
+    if request.for_place is not None and (request.batch or 1) != 1:
+        return _place_image_refusal("for_place_one_take", "a picture for a place is one picture; a batch is sent without for_place")
     try:
         async with _IMAGE_FILM_ROOT_LOCK_ASYNC:
             root = _image_producer_root(request.owner_scope)
@@ -180,7 +184,12 @@ async def image_workflow_submit(request: ImageWorkflowSubmitRequest) -> Any:
         return _image_root_refusal(exc)
     refs = []
     for ref in request.references:
-        source = _edit_owned_job(jobs, states, ref.image_producer_job_id)
+        try:
+            source = await asyncio.to_thread(_edit_owned_job, jobs, states, ref.image_producer_job_id)
+        except Exception as exc:  # issue #44: a set-aside reference is refused with its reason (was HTTP 500)
+            if _image_job_unreadable_in(exc) is None:
+                raise
+            return JSONResponse(status_code=409, content=_image_job_unreadable_answer(_image_job_unreadable_in(exc)))
         if source is None:
             return _edit_error(404, "picture_unknown", "The reference picture is unknown")
         if source.get("state") != "published":
@@ -195,7 +204,7 @@ async def image_workflow_submit(request: ImageWorkflowSubmitRequest) -> Any:
     batch = request.batch or 1
     try:
         try:
-            previous = jobs.get_by_idempotency_key(key)
+            previous = await asyncio.to_thread(jobs.get_by_idempotency_key, key)
         except Exception as exc:
             if type(exc).__name__ != "ImageJobNotFoundError":
                 raise
@@ -263,7 +272,9 @@ async def image_workflow_submit(request: ImageWorkflowSubmitRequest) -> Any:
             member = snapshot if index == 0 else workflow.build_snapshot(
                 {**intent, "controls": _image_workflow_run_module().member_controls(snapshot["effective_input"]["workflow"]["controls"], seed_default, index)},
                 refs, basis, policy)
-            member_job = await coordinator.submit(member_key, member, client_request_id=member_key)
+            member_job, place_answer = await _place_image_send(request, coordinator, member_key, member)  # for_place: the picture joins its place
+            if member_job is None:
+                return place_answer
             members.append((index, member["artist_input"]["seed"], member_job))
         job = members[0][2]
         _job_runs_note([m[2]["image_producer_job_id"] for m in members])  # w45-s1 item 6 (MED-108): one run, one author
@@ -281,6 +292,7 @@ async def image_workflow_submit(request: ImageWorkflowSubmitRequest) -> Any:
         facts = getattr(workflow.compiler(request.target_id), "warnings", None)
         warnings = facts(snapshot["effective_input"]["workflow"]) if callable(facts) else []
         return {"schema": "studio.image-producer-operation/1", "kind": "image_producer_submit_result",
+                **({"place": place_answer} if request.for_place is not None else {}),
                 **({"run": {"batch_size": batch, "jobs": [{"image_producer_job_id": m[2]["image_producer_job_id"], "batch_index": m[0],
                                                            "seed": m[1], "state": m[2]["state"]} for m in members]}} if batch > 1 else {}),
                 **({"loras": loras} if loras else {}),
@@ -303,8 +315,8 @@ def _image_root_refusal(exc: BaseException) -> JSONResponse:
     """w45-s4 item 2 (release run finding 2): the project's Image state cannot be reached. 409 with the fact: no
     project open in this process (``image_film_unavailable`` from a project scope: nothing opened the profile root
     since the backend started), else the Image boundary's own code and sentence. Was HTTP 500."""
-    if getattr(exc, "code", None) == "image_film_unavailable":
-        return _edit_error(409, "project_not_open", "No project is open in this Continuo process")
+    if getattr(exc, "code", None) == "image_film_unavailable" and globals().get("_IMAGE_FILM_ROOT_FAILED") is None:
+        return _edit_error(409, "project_not_open", "No project is open in this Continuo process")  # nothing failed: none opened
     if isinstance(exc, studio_core.ProjectError):
         return JSONResponse(status_code=409, content=_project_error_response(exc))
     return JSONResponse(status_code=409, content=_image_film_error_response(exc))

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import ops as _ops
+from . import ops_core as _ops  # the kernel; never ``ops`` at load time (ops.py imports this module)
 
 RELATIONS = ("extends", "prepends", "bridges")
 

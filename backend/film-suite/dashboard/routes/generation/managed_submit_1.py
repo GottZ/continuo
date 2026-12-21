@@ -122,13 +122,14 @@ async def _v4_submit_route(request: SubmitRequest) -> dict[str, Any]:
             # submitted again.  Comfy may only attempt marker correlation.
             if request.provider_id == "comfyui-local":
                 client = _comfy_client_module.ComfyUIClient()
-                recovered = await _comfy_provider_module.comfy_recover_submit_v4(
-                    client=client, client_request_id=request.client_request_id
-                )
-                if _v4_outcome_kind(recovered) == "accepted" and getattr(recovered, "provider_job_id", None):
-                    # w47-u1 item 1a: one conditional bind; a row given up meanwhile has this copy stopped on the engine.
-                    row = await _v4_bind_or_stop(existing, project_id, recovered.provider_job_id, client)
-                    return _receipt_from_job(row)
+                with _comfy_endpoint_module.job_engine(store.engine_of(existing.studio_job_id)):  # where it was sent
+                    recovered = await _comfy_provider_module.comfy_recover_submit_v4(
+                        client=client, client_request_id=request.client_request_id
+                    )
+                    if _v4_outcome_kind(recovered) == "accepted" and getattr(recovered, "provider_job_id", None):
+                        # w47-u1 item 1a: one conditional bind; a row given up meanwhile has this copy stopped on the engine.
+                        row = await _v4_bind_or_stop(existing, project_id, recovered.provider_job_id, client)
+                        return _receipt_from_job(row)
                 return _receipt_from_job(existing)
             row = _v4_finish_without_job(existing, project_id, "submission_unknown")
             return _receipt_from_job(row)
@@ -187,7 +188,8 @@ async def _v4_submit_route(request: SubmitRequest) -> dict[str, Any]:
             request, project_id, identity_args
         )
 
-        studio_job_id = _vq_reserved_for(request.client_request_id) or ("studio:" + uuid.uuid4().hex)  # w46-a: a line take keeps its id
+        studio_job_id = (_vq_reserved_for(request.client_request_id) or _place_job_reserved_for(request.client_request_id)
+                         or ("studio:" + uuid.uuid4().hex))  # a line take keeps its id; so does a take for a place
         ops = _private_ops()
         prepared = ops.prepare(
             studio_job_id=studio_job_id,
@@ -261,6 +263,15 @@ async def _v4_submit_route(request: SubmitRequest) -> dict[str, Any]:
                     if upscale:
                         compiled = await _vsr_upload_and_compile(manifest, graph, h3_prepared)
                     elif continuation:
+                        # Pin starts are raw coordinates; the planner selects frames in each delivered parent.
+                        plan = h3_prepared["plan"]
+                        sides = {"extend": ("tail",), "prepend": ("head",), "bridge": ("tail", "head")}[plan["role"]]
+                        chosen = plan.get("source_frame") if plan["role"] != "bridge" else None
+                        raw_starts = []
+                        for parent, side in zip(h3_prepared["facts"], sides):
+                            frame = _h3x_module.used_source_frame(parent, side, chosen)
+                            start = frame + 1 - _h3x_module.WINDOW if side == "tail" else frame
+                            raw_starts.append(parent["pinned_head_frames"] + start)
                         compiled = await _h3x_stage_and_compile(manifest, graph, row.studio_job_id, h3_prepared)
                     elif finish:
                         compiled = await _h3f_stage_and_compile(manifest, graph, row.studio_job_id, h3_prepared)
@@ -291,10 +302,14 @@ async def _v4_submit_route(request: SubmitRequest) -> dict[str, Any]:
                 if finish:
                     facts_update.update(finish=compiled["finish"], staged=compiled["staged"])
                 if continuation:
+                    facts_update["expected_raw_starts"] = raw_starts
                     facts_update.update(continuation=compiled["continuation"], staged=compiled["staged"],
                                         **({"source_motion_activity": h3_prepared["source_motion"]}
                                            if h3_prepared.get("source_motion") is not None else {}))
                 _h3m_module.merge_take_facts(_h3_facts_root(), row.studio_job_id, facts_update)
+            # The address the prompt goes to, noted before it is posted: the take's polls, output and cancel go there.
+            engine = await asyncio.to_thread(_comfy_endpoint_module.engine_in_use)
+            store.keep_engine(row.studio_job_id, engine)
             # w47-t1 item 1 (cr50 H7): send and give-up are exclusive on the ledger row. One compare-and-set moves it
             # submitting -> sending (queued, no prompt id yet); a row a cancel or the lost-submit rule already ended
             # is not sent: its private operation is released and its own state answers.
@@ -302,16 +317,17 @@ async def _v4_submit_route(request: SubmitRequest) -> dict[str, Any]:
             if not sending:
                 return _receipt_from_job(current)
             row = current
-            outcome = await _comfy_provider_module.comfy_submit_v4(
-                client=client,
-                manifest=manifest,
-                graph=graph,
-                args=dict(request.args),
-                studio_job_id=row.studio_job_id,
-                client_request_id=request.client_request_id,
-                workflow_hash=manifest["workflow"]["api_sha256"],
-                **({"compiled_graph": compiled_graph} if compiled_graph is not None else {}),
-            )
+            with _comfy_endpoint_module.job_engine(engine):
+                outcome = await _comfy_provider_module.comfy_submit_v4(
+                    client=client,
+                    manifest=manifest,
+                    graph=graph,
+                    args=dict(request.args),
+                    studio_job_id=row.studio_job_id,
+                    client_request_id=request.client_request_id,
+                    workflow_hash=manifest["workflow"]["api_sha256"],
+                    **({"compiled_graph": compiled_graph} if compiled_graph is not None else {}),
+                )
         else:
             mode = request.mode or request.target_id.replace("-", "_")
             try:
@@ -338,7 +354,8 @@ async def _v4_submit_route(request: SubmitRequest) -> dict[str, Any]:
             if request.provider_id == "comfyui-local":
                 # w47-u1 item 1a (cr51 H11): the prompt id is bound by ONE conditional move (only a row still sending);
                 # a row given up or cancelled while this sender was held has its late prompt cancelled here, at once.
-                row = await _v4_uncancellable(_v4_bind_or_stop(row, project_id, outcome.provider_job_id, client))
+                with _comfy_endpoint_module.job_engine(engine):
+                    row = await _v4_uncancellable(_v4_bind_or_stop(row, project_id, outcome.provider_job_id, client))
                 if row.provider_job_id != outcome.provider_job_id:
                     return _receipt_from_job(row)
             else:

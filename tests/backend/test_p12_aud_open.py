@@ -54,13 +54,11 @@ class MusicOpenWithoutEngineTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.root / "la")}), \
                 mock.patch.dict(sys.modules, {"numpy": None}), \
                 mock.patch.object(self.api, "music_analysis", None), \
-                mock.patch.object(self.api, "_load_music_analysis", side_effect=missing), \
-                mock.patch("hermes_cli.plugins_loader.installed_in_selected_environment", return_value=False):  # Changed by w19-g1fresh
+                mock.patch.object(self.api, "_load_music_analysis", side_effect=missing):  # red10: no private Hermes API to patch
             opened = self._open()
         self.assertTrue(opened.get("ok"), opened)
-        # Changed by w19-g1fresh: numpy is a declared plugin dependency, so the answer names the readiness state
-        # (PM still prepares it on a fresh machine) instead of "numpy not installed".
-        self.assertEqual(opened["analysis_error"], "Preparing the Audio engine, or restart Hermes")
+        # The missing-state message names process availability without guessing whether installation is in progress.
+        self.assertEqual(opened["analysis_error"], "Audio analysis needs librosa and soundfile, which this Hermes has not set up. Hermes Desktop sets up plugin packages when it starts.")
         self.assertFalse(opened["analysed"])
         self.assertIsNone(opened["analysis"])
         self.assertAlmostEqual(opened["duration"], 6.0, places=2)

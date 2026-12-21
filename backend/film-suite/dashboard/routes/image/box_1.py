@@ -17,7 +17,7 @@ def _load_box_module(name: str, file: str) -> Any:
 
 _box_find_module = _load_box_module("film_suite_image_box_find", "image_box_find.py")
 _IMAGE_BOX_FIND = _box_find_module.FindService(
-    lambda: _comfy_client_module.ComfyUIClient(),
+    lambda: _comfy_client_module.ComfyUIClient(keep_address=True),  # one find job: one engine for upload, submit, polls
     lambda origin, name, data: _edit_service_module.upload_crop(_comfy_client_module.urlopen, origin, name, data),
     lambda label, count: _edit_contract_module().box_module().detection_ids(label, count))
 _BOX_WAIT_MS_MAX = 20_000
@@ -90,7 +90,7 @@ async def _image_box_move(request: Any, intent: dict[str, Any], boxes: Any, sour
     contract = _edit_contract_module()
     if request.base is not None:
         raise contract.EditRequestError("invalid_edit_request", "A Move takes no base picture")
-    client = _comfy_client_module.ComfyUIClient()
+    client = _comfy_client_module.ComfyUIClient(keep_address=True)  # the Move's small jobs and their results: one engine
     upload = lambda origin, name, data: _edit_service_module.upload_crop(_comfy_client_module.urlopen, origin, name, data)  # noqa: E731
     masks, occluders = {}, {}
     for box in intent["boxes"]:
@@ -234,8 +234,8 @@ async def image_box_find(request: ImageBoxFindRequest) -> Any:
             jobs = handoff.producer_jobs()
             states = handoff.image_states()
             _collector, reader = handoff.result_services()
-        job_id = _edit_source_job_id(states, jobs, request.source)
-        job = _edit_owned_job(jobs, states, job_id) if job_id else None
+        job_id = await asyncio.to_thread(_edit_source_job_id, states, jobs, request.source)
+        job = (await asyncio.to_thread(_edit_owned_job, jobs, states, job_id)) if job_id else None
         if job is None:
             return unknown
         if job.get("state") != "published":

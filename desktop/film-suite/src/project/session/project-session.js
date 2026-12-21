@@ -26,7 +26,7 @@ const $projectChooser = atom(CHOOSER_IDLE)
 // Lease id of the one mounted surface that renders the start screen.
 const $projectDialogHost = atom(null)
 
-const patchChooser = next => $projectChooser.set({ ...$projectChooser.get(), ...('error' in next ? { errorCode: '', draftLost: false } : {}), ...next })
+const patchChooser = next => $projectChooser.set({ ...$projectChooser.get(), ...('error' in next ? { errorCode: '', hint: '', draftLost: false } : {}), ...next })
 
 // Any explicit chooser decision (Continue / Open / Create / recent) bumps this
 // token. The async persisted-project restore captures the token at dispatch
@@ -36,6 +36,30 @@ let decisionToken = 0
 // Openings the artist (or Hermes) started that have not answered yet. While one is pending it decides what the page
 // shows, and openRecent has already written its project into the session.
 let explicitOpenings = 0
+// A refused Create can leave the very same decision in place. Retire work
+// queued before the attempt even when no React render saw it in progress.
+const $openingGeneration = atom(0)
+function finishOpening() {
+  explicitOpenings -= 1
+  if (!explicitOpenings) $openingGeneration.set($openingGeneration.get() + 1)
+}
+
+function useProjectOpening(projectId) {
+  const shown = useValue($shootContext)
+  const epoch = shown?.contextEpoch
+  const proof = shown?.subtitleBinding
+  const generation = useValue($openingGeneration)
+  const current = () => {
+    const context = $shootContext.get()
+    return !explicitOpenings && generation === $openingGeneration.get() &&
+      context?.project?.project_id === projectId && context.contextEpoch === epoch && context.subtitleBinding === proof
+  }
+  // Retire this opening across observers, including held callbacks and future polls.
+  const invalidate = () => {
+    if (current()) $shootContext.set({ ...$shootContext.get(), subtitleBinding: null })
+  }
+  return { epoch, generation, current, binding: proof?.(), invalidate }
+}
 let initialized = false
 let restoreStarted = false
 
@@ -65,11 +89,14 @@ function initProjectSession() {
 // own state on its page. The names ride on the committed context.
 const withModules = (next, payload) => payload && payload.modules && typeof payload.modules === 'object' ? { ...next, modules: payload.modules } : next
 
-function commitDecision(next) {
+function commitDecision(next, binding) {
   if (!next) return
   decisionToken += 1
   const committed = { ...next, contextEpoch: next.contextEpoch || nextContextEpoch() }
-  $shootContext.set(committed)
+  // Keep the proof out of serializable project/session state. Renames spread the same
+  // accessor; recovery and metadata refresh must never replace it behind the artist.
+  const subtitleBinding = typeof binding === 'string' && /^[0-9a-f]{64}$/.test(binding) ? () => binding : null
+  $shootContext.set(subtitleBinding ? { ...committed, subtitleBinding } : committed)
   $projectDecision.set(committed)
   $projectChooser.set({ ...CHOOSER_IDLE, recent: $projectChooser.get().recent })
 }
@@ -109,17 +136,35 @@ const OPEN_ERRORS = {
   image_catalog_limit_exceeded: 'The Image catalog is too large',
   image_catalog_response_too_large: 'The Image catalog response is too large'
 }
-function openError(payload) {
-  if (payload === null) return { error: BACKEND_SILENT, errorCode: '' }
-  const code = typeof payload?.error?.code === 'string' ? payload.error.code.slice(0, 120) : 'unknown'
-  const text = Object.hasOwn(OPEN_ERRORS, code) ? OPEN_ERRORS[code] : ''
-  return { error: text || 'The project could not be opened.', errorCode: text ? '' : code }
+const UPDATE_HINT = 'After a Continuo update, Hermes and the desktop app may need a restart'
+function openError(payload, creating = false) {
+  const code = payload?.error?.code
+  if (typeof code === 'string' && Object.hasOwn(OPEN_ERRORS, code)) return { error: OPEN_ERRORS[code] }
+  // Validation responses can include submitted paths. Only show a short machine code.
+  const errorCode = typeof code === 'string' && /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,119}$/.test(code) ? code : ''
+  if (creating) return {
+    error: 'The project may already exist — you can check the selected folder',
+    errorCode, hint: UPDATE_HINT
+  }
+  if (payload === null) return { error: BACKEND_SILENT, hint: UPDATE_HINT }
+  return { error: 'The project could not be opened.', errorCode: errorCode || 'unknown', hint: UPDATE_HINT }
 }
 
-function failProjectLoad(payload = null, quiet = false) {
+// A rejected validation request did get an answer. Never display the exception text.
+function rejectedOpen(reason) {
+  if (reason?.error?.code) return reason
+  const message = typeof reason === 'string' ? reason : reason?.message
+  const response = typeof message === 'string' && /^\d{3}:\s*([\s\S]*)$/.exec(message)
+  if (response) {
+    try { return { error: JSON.parse(response[1])?.error } } catch { return {} }
+  }
+  return reason?.status === 422 || (typeof message === 'string' && /\b422\b|validation/i.test(message)) ? {} : null
+}
+
+function failProjectLoad(payload = null, quiet = false, creating = false) {
   decisionToken += 1
   failClosedShootSession(shootSessionStorage())
-  patchChooser({ ...(quiet ? { error: '', errorCode: '' } : openError(payload)), busy: '' })
+  patchChooser({ ...(quiet ? { error: '', errorCode: '' } : openError(payload, creating)), busy: '' })
   $projectDecision.set(null)
   $shootContext.set({ kind: SHOOT_CONTEXT_NO_PROJECT, project: null })
 }
@@ -183,17 +228,17 @@ function startRestore() {
   const saved = resolveShootSession(storage)
   if (saved?.kind === SHOOT_CONTEXT_PROJECT && !saved.project && rest) {
     const restoreToken = decisionToken
-    rest('/projects/open-recent', { method: 'POST', body: { project_id: saved.project_id }, timeoutMs: 30_000 })
+    rest('/projects/open-recent', { method: 'POST', body: { project_id: saved.project_id, bind_subtitles: true }, timeoutMs: 30_000 })
       .then(payload => {
         // Ignore a late restore if the user already made an explicit chooser
         // decision while this was in flight.
         if (decisionToken !== restoreToken) return
         const next = resolveShootSession(storage, payload)
         if (!next || !next.project) failProjectLoad(payload, ['project_not_found', 'project_manifest_missing', 'project_unavailable'].includes(payload?.error?.code))
-        else commitDecision(withModules({ ...next, contextEpoch: nextContextEpoch() }, payload))
+        else commitDecision(withModules({ ...next, contextEpoch: nextContextEpoch() }, payload), payload.subtitle_binding)
       })
-      .catch(() => {
-        if (decisionToken === restoreToken) failProjectLoad()
+      .catch(reason => {
+        if (decisionToken === restoreToken) failProjectLoad(rejectedOpen(reason))
       })
   }
   if (!$projectDecision.get()) loadRecent()
@@ -225,21 +270,21 @@ async function openRecent(project) {
   try {
     // Counted only here, where `finally` takes it back: a session write that throws above must not leave it counted.
     explicitOpenings += 1
-    const payload = await rest('/projects/open-recent', { method: 'POST', body: { project_id: projectId }, timeoutMs: 30_000 })
+    const payload = await rest('/projects/open-recent', { method: 'POST', body: { project_id: projectId, bind_subtitles: true }, timeoutMs: 30_000 })
     const next = resolveShootSession(storage, payload)
     if (!next || !next.project) {
       failProjectLoad(payload)
       return
     }
-    commitDecision(withModules({ ...next, contextEpoch: nextContextEpoch() }, payload))
+    commitDecision(withModules({ ...next, contextEpoch: nextContextEpoch() }, payload), payload.subtitle_binding)
     // w23-first (BCK-216; Resolve opens a new sample on its Edit page): the backend names the page a project opens on
     // only for the first open of a new Sample film (landing "timeline"); the tile and Hermes' open_project both come
     // here, so both land on Cut. Every other open keeps the window's last page.
     if (payload && payload.landing === 'timeline') requestPage('timeline')
-  } catch {
-    failProjectLoad()
+  } catch (reason) {
+    failProjectLoad(rejectedOpen(reason))
   } finally {
-    explicitOpenings -= 1
+    finishOpening()
   }
 }
 
@@ -258,7 +303,7 @@ async function openDirectory(create = false) {
   try {
     const payload = await rest('/projects/open', {
       method: 'POST',
-      body: { directory: picked },
+      body: { directory: picked, bind_subtitles: true },
       timeoutMs: 30_000
     })
     const projectId = payload?.project?.project_id
@@ -275,66 +320,86 @@ async function openDirectory(create = false) {
       failProjectLoad()
       return
     }
-    commitDecision({ ...next, contextEpoch: nextContextEpoch() })
-  } catch {
-    failProjectLoad()
+    commitDecision({ ...next, contextEpoch: nextContextEpoch() }, payload.subtitle_binding)
+  } catch (reason) {
+    failProjectLoad(rejectedOpen(reason))
   } finally {
-    explicitOpenings -= 1
+    finishOpening()
   }
 }
 
+let creatingProject = false
 function cancelCreateProject() {
+  if (creatingProject) return
   patchChooser({ create: null, name: '', copy: false, error: '' })
 }
 
 function setProjectName(name) { patchChooser({ name: String(name || ''), ...($projectChooser.get().error === 'No project name.' ? { error: '' } : {}) }) }
 function setCopyCurrentSetup(copy) { patchChooser({ copy: Boolean(copy) }) }
 
-async function createProject() {
-  const state = $projectChooser.get()
+async function createProject(form) {
+  let state = $projectChooser.get()
+  if (creatingProject || !state.create || state.create.checking || state.create.sent) return
+  // A rendered form owns one attempt. Replace its identity before yielding so a
+  // late submit cannot act on a newly picked folder, even one with the same path.
+  if (form) {
+    if (form !== state.create) return
+    const checking = { ...form, checking: true }
+    patchChooser({ create: checking })
+    const blocked = await refuseWhileBusy(checking)
+    state = $projectChooser.get()
+    if (state.create !== checking) return
+    if (blocked) {
+      patchChooser({ create: { directory: form.directory } })
+      return
+    }
+  }
   const directory = state.create && state.create.directory
   const name = state.name.trim()
   if (!directory || !rest) return
   if (!name) {
-    patchChooser({ error: 'No project name.' })
+    patchChooser({ create: { directory }, error: 'No project name.' })
     return
   }
   const storage = shootSessionStorage()
+  creatingProject = true
   explicitOpenings += 1
   try {
+    patchChooser({ create: { directory, sent: true }, error: '' })
     const payload = await rest('/projects/create', {
       method: 'POST',
       body: {
         directory,
+        bind_subtitles: true,
         name,
         copy_state: state.copy ? copyProjectSetup(currentShootState()) : null
       },
       timeoutMs: 30_000
     })
     if (payload?.error) {
-      patchChooser({ error: 'The project could not be created.' })
+      patchChooser(openError(payload, true))
       return
     }
     const projectId = payload?.project?.project_id
     if (!projectId) {
-      failProjectLoad()
+      failProjectLoad(payload, false, true)
       return
     }
-    patchChooser({ create: null, name: '', copy: false })
     writeShootSession(storage, { kind: SHOOT_CONTEXT_PROJECT, project_id: projectId })
     const next = resolveShootSession(storage, {
       ...payload,
       project: { ...payload.project, directory }
     })
     if (!next || !next.project) {
-      failProjectLoad()
+      failProjectLoad(payload, false, true)
       return
     }
-    commitDecision({ ...next, contextEpoch: nextContextEpoch(), created: true })
-  } catch {
-    patchChooser({ error: 'The project could not be created.' })
+    commitDecision({ ...next, contextEpoch: nextContextEpoch(), created: true }, payload.subtitle_binding)
+  } catch (reason) {
+    patchChooser(openError(rejectedOpen(reason), true))
   } finally {
-    explicitOpenings -= 1
+    creatingProject = false
+    finishOpening()
   }
 }
 
@@ -383,9 +448,10 @@ function useProjectSwitchBlocked() {
 async function waitOutPendingSave() {
   for (let i = 0; i < 30 && shootWorkState.savePending && !shootWorkState.saveIssue; i++) await new Promise(r => setTimeout(r, 100))
 }
-async function refuseWhileBusy() {
+async function refuseWhileBusy(form = null) {
   if (!$projectDecision.get()) return false
   await waitOutPendingSave()
+  if (form && $projectChooser.get().create !== form) return true
   if (!projectSwitchBlocked()) return false
   patchChooser({ error: 'Finish active work before changing projects.' })
   return true
@@ -487,4 +553,4 @@ function useProjectDialogHost(enabled = true, priority = false) {
   return Boolean(enabled) && host === id
 }
 
-export { BACKEND_SILENT, SAMPLE_INTERRUPTED, applyProjectName, loadRecent, $projectChooser, $projectDecision, $projectDialogHost, cancelCreateProject, projectSwitchBlocked, refuseWhileBusy, requestShootContextChangeWhenSaved, useProjectSwitchBlocked, chooseNoProject, closeProjectChooser, commitShootContextChange, createProject, openDirectory, openProjectChooser, openRecent, recheckRecent, requestShootContextChange, setCopyCurrentSetup, setProjectName, useProjectDialogHost, useProjectSession };
+export { BACKEND_SILENT, SAMPLE_INTERRUPTED, applyProjectName, loadRecent, $projectChooser, $projectDecision, $projectDialogHost, cancelCreateProject, projectSwitchBlocked, refuseWhileBusy, requestShootContextChangeWhenSaved, useProjectSwitchBlocked, chooseNoProject, closeProjectChooser, commitShootContextChange, createProject, openDirectory, openProjectChooser, openRecent, recheckRecent, requestShootContextChange, setCopyCurrentSetup, setProjectName, useProjectDialogHost, useProjectOpening, useProjectSession };

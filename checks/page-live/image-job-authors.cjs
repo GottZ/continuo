@@ -34,6 +34,13 @@ module.exports = PL => async () => {
   await P().fill(q('textarea[aria-label="Prompt"]'), 'a lighthouse at dusk')
   await idle()
   const subs = () => P().evaluate(() => window.__fake.submits.map(b => ({ op: b.operation_id, act: b.bridge_action_id || null })))
+  // An action is addressed to the pane's window and carries its context_key; both exist only once the pane has
+  // published its first /image/bridge/state (debounced after a render: 15 ms to 340 ms after install). Wait for exactly
+  // that, bounded; a pane that never publishes fails here with what the bridge holds, not with a TypeError in agent().
+  const published = await P().waitForFunction(() => { const B = window.__fake.bridge; return Boolean(B.window && B.state && typeof B.state.context_key === 'string') }, null, { timeout: 5000 }).then(() => true, () => false)
+  const bridgeNow = await P().evaluate(() => { const B = window.__fake.bridge; return { posts: B.posts, window: B.window, context_key: B.state ? B.state.context_key : null, revision: B.revision } })
+  PL.step(published, `${at} 0 the pane published its bridge state (window and context_key) within 5 s, before any agent action ${JSON.stringify(bridgeNow)}`)
+  if (!published) return
   // 1) the palette Generate
   const n1 = (await subs()).length, gen = [opId()]
   const a1 = await agent('run_command', { id: 'generate' }, gen)

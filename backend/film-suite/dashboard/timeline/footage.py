@@ -196,7 +196,11 @@ def probe_audio(path: str | Path, *, ffprobe: str | Path, ffmpeg: str | Path | N
         done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=120, check=False, shell=False, env=child_env())
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise FootageError("unreadable", "ffprobe could not read the file.") from exc
-    streams = json.loads(done.stdout or "{}").get("streams") or [] if done.returncode == 0 else []
+    # A failed or empty ffprobe (e.g. a child that could not start under load) says nothing about the file; only a
+    # file ffprobe read without a sound stream has no sound.
+    if done.returncode != 0 or not (done.stdout or "").strip():
+        raise FootageError("unreadable", "ffprobe could not read the file.")
+    streams = json.loads(done.stdout).get("streams") or []
     if not streams:
         raise FootageError("unreadable", "The file has no sound.")
     stream = streams[0]

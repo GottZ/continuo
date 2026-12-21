@@ -77,13 +77,13 @@ module.exports = PL => async () => {
   }
   const big = await details(H3I)
   PL.step(Boolean(big) && big.Model === 'MiniMax-H3-Image' && big.Seed === '7' && big.Passes === '3 er_sde + 3 LCM' && big['Switch at'] === '3' && big['LCM start'] === '0.95' && big['LCM end'] === '0.9'
-    && big['Pass 2 from'] === '4' && big.Size === '9088 × 3808' && !('Sampler' in big) && !Object.values(big).some(v => /undefined|Krea/.test(v)),
+    && big['Pass 2 at'] === '4' && big.Size === '9088 × 3808' && !('Sampler' in big) && !Object.values(big).some(v => /undefined|Krea/.test(v)),
     `${at} C4a: a 33 MP picture's details name the model, seed, the passes (3 er_sde + 3 LCM), the LCM noise and the second pass from step 4 ${JSON.stringify(big)}`)
   const clipped = await PL.page.evaluate(() => [...document.querySelectorAll('[data-testid="media-settings"] .fw-prow .fw-lbl')].filter(l => l.scrollWidth > l.clientWidth + 1).map(l => l.textContent))
   PL.step(clipped.length === 0, `${at} C4c: every settings label reads whole in the inspector (none clipped) ${JSON.stringify(clipped)}`)
   await PL.shot('w46-h3image-media-33mp-1600')
   const one = await details(H3I1)
-  PL.step(Boolean(one) && one.Passes === '3 er_sde + 3 LCM' && !('Pass 2 from' in one) && one.Size === '6336 × 2656',
+  PL.step(Boolean(one) && one.Passes === '3 er_sde + 3 LCM' && !('Pass 2 at' in one) && one.Size === '6336 × 2656',
     `${at} C4b: a 16 MP picture (one pass) shows no second-pass row ${JSON.stringify(one)}`)
   PL.modelMode = 'ready'
 }

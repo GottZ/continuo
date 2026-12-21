@@ -28,7 +28,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2] / "backend" / "film-suite"
 SKIP = {ROOT / "agent_tools.py", ROOT / "__init__.py"}
 
-TABLE_NAME = re.compile(r"(?:ERRORS|MESSAGES|WORDS|PROBLEMS|REASONS|HINTS|NEEDS_PROJECT)", re.I)
+# red10: *TEXTS tables too (routes/shared/dependencies_1.py _DEPENDENCY_TEXTS: the Audio/Image readiness sentences the
+# UI shows word for word were outside every name above).
+TABLE_NAME = re.compile(r"(?:ERRORS|MESSAGES|WORDS|PROBLEMS|REASONS|HINTS|NEEDS_PROJECT|TEXTS)", re.I)
 TEXT_KEYS = {"message", "reason", "why", "next", "detail", "advice", "hint", "note"}
 REFUSAL_CALLS = {"refuse", "_error", "fail", "_bad", "error_body", "_media_feed_error"}
 MESSAGE_FN = re.compile(r"(?:error|message|reason|why)(?:_text)?$", re.I)
@@ -38,7 +40,7 @@ MESSAGE_FN = re.compile(r"(?:error|message|reason|why)(?:_text)?$", re.I)
 STRONG = (
     "choose|pick|approve|reopen|select|wait|try|retry|give|send|name|use|put|locate|fix|ask|start|type|shorten|"
     "omit|separate|unlink|resolve|list|read|reload|refresh|restart|install|connect|press|click|enter|describe|draw|"
-    "provide|configure|enable|turn|switch|please|merge|repeat|bind|align|speed|go"
+    "provide|configure|enable|turn|switch|please|merge|repeat|bind|align|speed|go|quit"
 )
 # Verbs that double as nouns ("Move is not available", "Trim points must be numbers", "edit target required"):
 # an instruction only with an object after them ("Set the guide clip", "Analyse this track", "add one in Media").
@@ -177,6 +179,9 @@ def judge(text: str) -> str | None:
     ("Keep boxes alone change nothing: add a box to Add, Change or Remove", "imperative"),
     ("Media preparation is already in progress; retry shortly.", "imperative"),
     ("Project changed; reload before saving", "imperative"),
+    ("Picture import needs Python packages that this Hermes has not set up. Quit Hermes Desktop and open it again.", "imperative"),
+    ("The required packages are installed for this Hermes installation but not available to this process. Restart Hermes.", "imperative"),
+    ("Picture import needs Python packages that this Hermes has not set up. Hermes Desktop sets them up when it starts.", None),
 ])
 def test_rule_sorts_known_texts(text, verdict):
     assert judge(text) == verdict
@@ -197,7 +202,8 @@ def test_gate_sees_the_known_tables():
                 "dashboard/routes/music/bridge_1.py", "dashboard/routes/music/analysis_1.py",
                 "dashboard/routes/image/export_1.py", "dashboard/routes/projects/timeline_export_1.py",
                 "dashboard/routes/projects/timeline_footage_1.py", "dashboard/routes/projects/timeline_audio_1.py",
-                "dashboard/timeline/document.py", "dashboard/script/store.py"):
+                "dashboard/timeline/document.py", "dashboard/script/store.py",
+                "dashboard/routes/shared/dependencies_1.py"):
         assert rel in rels, rel
 
 
