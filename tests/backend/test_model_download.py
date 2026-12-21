@@ -1120,6 +1120,34 @@ class ModelDownloadTests(unittest.TestCase):
         self.assertEqual((row["can"], row.get("into")), (True, str(root / "diffusion_models")), row)
 
 
+FILE_NAME_CASES = json.loads((Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "model-file-names.json")
+                             .read_text(encoding="utf-8"))["cases"]
+
+
+class ModelFileNameTests(unittest.TestCase):
+    """The shared file name cases (tests/fixtures/model-file-names.json) against the rule of the local download
+    (_dl_plain). checks/model-sources.cjs runs the same cases in its vector mode (tests/backend/test_model_sources.py)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.api = load_repository_plugin_api()
+
+    def test_each_shared_file_name_case_gets_its_answer_and_its_names_from_the_download(self) -> None:
+        self.assertGreaterEqual(len(FILE_NAME_CASES), 30)
+        for case in FILE_NAME_CASES:
+            with self.subTest(case["case"]):
+                try:
+                    folder, parts = self.api._dl_plain({"folder": case["folder"], "name": case["name"]})
+                except ValueError:
+                    self.assertFalse(case["plain"])
+                    continue
+                self.assertTrue(case["plain"])
+                self.assertEqual([folder, *parts], case["dest"])
+                dest = Path(folder, *parts)
+                self.assertEqual((self.api._dl_fetch.part_path(dest).name, self.api._dl_fetch.lock_path(dest).name),
+                                 (case["part"], case["lock"]))
+
+
 def load_model_fetch():
     """generation/model_fetch.py on its own (stdlib only), as the route loads it: no plugin, no Hermes checkout."""
     import importlib.util
