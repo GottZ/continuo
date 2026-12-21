@@ -29,11 +29,11 @@ python tools/model-helper/continuo_model_helper.py serve --models /home/artist/C
   Windows the inherited permissions of its parent, for the default folder the user's profile). Anything that runs as your
   account can read the keys. One state folder has one `serve` at a time.
 
-At start the console shows the helper id, the models folder, the address, the source list (49 of 58 files are offered:
-pinned, not gated, `.safetensors`), the limit and the paired clients. Then it prints one line for each call it reads
-whole: time, client, call, file key and answer code. It never prints a key, a session key, a signature or a request body.
-The console is written by a thread of its own, so a paused console (text selected in a Windows console) holds no request
-or transfer; while it is paused, at most 10 000 lines wait and later ones are dropped.
+At start the console shows the helper id, the models folder, the address, the source list and how many of its files are
+offered (pinned, not gated, `.safetensors`), the limit and the paired clients. Then it prints one line for each call it
+reads whole: time, client, call, file key and answer code. It never prints a key, a session key, a signature or a request
+body. The console is written by a thread of its own, so a paused console (text selected in a Windows console) holds no
+request or transfer; while it is paused, at most 10 000 lines wait and later ones are dropped.
 
 ## Pairing
 

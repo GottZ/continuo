@@ -29,6 +29,9 @@ from tests.backend.model_helper_harness import (ENGINE, GATED, HELPER_PATH, LORA
 
 UNKNOWN = {"file": "loras/none.safetensors", "sha256": "0" * 64, "bytes": 1}
 CASES = json.loads((REPO / "tests" / "fixtures" / "model-file-names.json").read_text(encoding="utf-8"))["cases"]
+# What the helper offers of the source list, read from the list itself: a file added to the list needs no change here.
+OFFERED = {key for key, entry in REAL_SOURCES["models"].items()
+           if entry.get("url") and entry.get("gated") is False and key.endswith(".safetensors")}
 
 
 class ModelHelperNameTests(unittest.TestCase):
@@ -61,9 +64,10 @@ class ModelHelperNameTests(unittest.TestCase):
         self.assertEqual(self.H.FOLDERS, frozenset(catalog.FOLDER_KINDS) | {"checkpoints"})
         self.assertIn(".safetensors", catalog.MODEL_SUFFIXES)
 
-    def test_it_offers_the_49_pinned_ungated_safetensors_files_of_the_source_list_and_says_why_not_the_rest(self) -> None:
+    def test_it_offers_the_pinned_ungated_safetensors_files_of_the_source_list_and_says_why_not_the_rest(self) -> None:
         reasons = {key: self.H.offer_refusal(self.fetch, key, entry) for key, entry in REAL_SOURCES["models"].items()}
-        self.assertEqual(sum(reason is None for reason in reasons.values()), 49)
+        self.assertEqual({key for key, reason in reasons.items() if reason is None}, OFFERED)
+        self.assertLessEqual({LORA, TEXT, VAE}, OFFERED)
         self.assertEqual(reasons[GATED], "gated")
         self.assertEqual({reasons[key] for key, entry in REAL_SOURCES["models"].items() if not entry.get("url")}, {"no_source"})
         entry = dict(REAL_SOURCES["models"][LORA])
@@ -142,7 +146,7 @@ class ModelHelperServeTests(HelperCase):
         banner = self.console[0]
         self.assertIn(f"listens  127.0.0.1:{self.port} (loopback only", banner)
         self.assertIn(f"Continuo model helper {helper.id}", banner)
-        self.assertIn(f"catalog  {helper.catalog['sha256'][:8]}, 49 of 58 files offered", banner)
+        self.assertIn(f"catalog  {helper.catalog['sha256'][:8]}, {len(OFFERED)} of {len(REAL_SOURCES['models'])} files offered", banner)
         self.assertIn("limit    100 000 000 000 bytes written in this run", banner)
         self.assertRegex(banner, r"up to \d+ connections at a time, each request within 10 s")
         with mock.patch.object(self.H, "serve") as serve:
@@ -244,7 +248,7 @@ class ModelHelperServeTests(HelperCase):
         self.assertEqual(client.session(engine="file:///etc")[:2], (400, {"code": "bad_request"}))
         status, out, signed = client.session()
         self.assertEqual((status, signed, out["helper"], out["next_seq"]), (200, True, self.running[0][1].id, 1))
-        self.assertEqual((out["catalog"]["files"], out["catalog"]["offered"]), (58, 49))
+        self.assertEqual((out["catalog"]["files"], out["catalog"]["offered"]), (len(REAL_SOURCES["models"]), len(OFFERED)))
 
     def test_more_than_five_wrong_sessions_in_a_minute_get_429_but_a_correctly_signed_one_never_does(self) -> None:
         helper = self.serve()
