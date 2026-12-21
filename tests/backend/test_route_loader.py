@@ -1054,6 +1054,7 @@ class TopLevelRouteLoaderTests(unittest.TestCase):
                 "/jobs/dismiss",  # lane p5c-frm: dismiss failed jobs (Dismiss / Clear failed, continuo_jobs_dismiss)
                 "/media/feed",
                 "/media/feed/poster",
+                "/media/feed/thumb",  # thumbnail cache: a take's kept preview (page only)
                 # Media marks (lane fs-media; added by the integrator, the lane's branch missed it).
                 "/media/marks/read",
                 "/media/marks/write",

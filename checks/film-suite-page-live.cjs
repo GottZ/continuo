@@ -1725,6 +1725,7 @@ print(json.dumps(out))
   if (want('W35Crit')) await timed('W35Crit', require('./page-live/review-critic.cjs')(PL)) // lane w35-ui items 8+: critic run 2/3 measured defects (critic-terra-2-REPORT.md) // lane w35-ui: review screenshots: Image panel GEM-218/219/220, Video GEM-222/224 VID-171, Cut/Deliver GEM-225 CUT-201, Script GEM-208/214, Home/Audio GEM-213/216
   if (want('W36Audio')) await timed('W36Audio', require('./page-live/audio-cut-seam.cjs')(PL)) // lane w36-audio: a placed song is analysed by itself (Fit to beats); a Media sound click opens it in Audio Edit
   if (want('W36Media')) await timed('W36Media', require('./page-live/media-library.cjs')(PL)) // lane w36-media: the Media library redesign (GEM-232: one count, location once, one toolbar row, inspector only with a selection, video length, middle-cut names, nothing over Hermes)
+  if (want('LateTakeThumb')) await timed('LateTakeThumb', () => require('./page-live/media-library.cjs')(PL)({ lateThumb: true }))
   if (want('W39Video')) await timed('W39Video', require('./page-live/video-circles.cjs')(PL)) // lane w39-p2-video: Take panel action grid, the player's transport in Cut's language
   if (want('DesignGate')) await timed('DesignGate', require('./page-live/design-gate.cjs')(PL)) // lane w33-design: the design gate GEM-205 (DESIGN.md 13 lines + GEM-207 Hermes mark), every inventory page 1456/496 dark+light, 3 samples over 1.5 s
   // 30. Weg A1 push: requests per minute, old backend vs event mode, hidden modules, fallback

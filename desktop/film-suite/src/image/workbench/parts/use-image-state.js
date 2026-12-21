@@ -5,6 +5,7 @@ import { projectContextKey } from "../../../project/context/project-state-keys.j
 import { rest } from "../../../shared/api/runtime.js";
 import { $imageContextsStale, $shootContext } from "../../../shared/api/state.js";
 import { storageGet, storageSet } from "../../../shared/api/storage.js";
+import { TAKE_THUMB_PX, takeThumbOr } from "../../../shared/api/take-thumb.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "../../../shared/util/react.js";
 import { IMAGE_BUILDER_DEFAULTS, IMAGE_FREE_DEFAULTS, compileKrea2Prompt, imageOwnerScope, imageTileKey } from "../../builder-model/status-poll-limit.js";
 import { KEPT_THUMB_LIMIT, KEPT_THUMB_PX, shrinkPicture } from "../../kept/kept-thumb-limit.js";
@@ -409,18 +410,22 @@ export function useImageState(ctx) {
     }
   }, [ownerScope])
 
-  // Thumbnails are made once, small, in the renderer: the full picture is
-  // read only when one is opened, so a long list costs little memory.
+  // Thumbnails: the backend's kept preview (a few KB, shared with Media); only
+  // without one is the full picture read and shrunk here. The full picture is
+  // otherwise read only when one is opened, so a long list costs little memory.
+  // A list that moved on aborts: no pending preview is asked for again and no
+  // full picture is read after the preview request it was waiting for.
   useEffect(() => {
     let cancelled = false
+    const moved = typeof AbortController === 'function' ? new AbortController() : null
     const missing = keptRows.filter(row => !thumbs[row.jobId]).slice(0, KEPT_THUMB_LIMIT)
     if (!missing.length) return undefined
     ;(async () => {
       for (const row of missing) {
         if (cancelled) return
         try {
-          const full = await fetchPicture(row.jobId)
-          const small = await shrinkPicture(full.src, KEPT_THUMB_PX)
+          const small = await takeThumbOr(rest, ownerScope, row.jobId, TAKE_THUMB_PX,
+            async () => shrinkPicture((await fetchPicture(row.jobId)).src, KEPT_THUMB_PX), moved && moved.signal)
           if (!cancelled) setThumbs(current => ({ ...current, [row.jobId]: small }))
         } catch {
           if (!cancelled) setThumbs(current => ({ ...current, [row.jobId]: 'missing' }))
@@ -429,6 +434,7 @@ export function useImageState(ctx) {
     })()
     return () => {
       cancelled = true
+      if (moved) moved.abort()
     }
   }, [keptRows, thumbs, fetchPicture])
 

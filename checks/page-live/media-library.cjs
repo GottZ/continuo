@@ -13,7 +13,7 @@ const path = require('path')
 const { FRAME_FAKE, frameData, scriptViews, seedScript } = require('../lib/frame-fake.cjs')
 const { theme } = require('../lib/frame-measure.cjs')
 
-module.exports = PL => async () => {
+module.exports = PL => async ({ lateThumb = false } = {}) => {
   const page = PL.page, fs = PL.fs, at = 'W36Media'
   const ITEMS = (process.env.W36M_ITEMS || 'counts,location,marks,toolbar,inspector,video,names,empty,chrome,compare,captions,lines,badges,hermes,controls,head,primary,scroll,list,loading,distinct,keepflag,emphasis,tips,wave,colhead').split(',')
   const has = k => ITEMS.includes(k)
@@ -47,7 +47,7 @@ module.exports = PL => async () => {
   RESULTS[6].by = 'hermes'
   // The cut uses 6 clips, the pad and the first take: 8 items.
   const CUT = [...FILES.slice(0, 7).map(f => ({ path: f.path, audio: f.kind === 'audio' })), { take: RESULTS[6].item_id }]
-  const SEED = ([files, results, cut, folder]) => {
+  const SEED = ([files, results, cut, folder, libraryScope]) => {
     const S = window.__fake
     S.mediaFiles = { [folder]: files }
     const refs = cut.map((c, i) => c.take ? { ref: c.take, kind: 'take', timelines: ['tl_1'], clips: 1 } : { ref: 'file:' + String(i + 1).repeat(64).slice(0, 64), kind: 'media', timelines: ['tl_1'], clips: 1 })
@@ -57,10 +57,15 @@ module.exports = PL => async () => {
     window.fakeRest = async (url, opts = {}) => {
       const b = opts.body || {}
       if (url === '/media/feed' && !b.mark && window.__w36mHold) await new Promise(r => { (window.__w36mWaiting = window.__w36mWaiting || []).push(r) })
-      if (url === '/media/feed' && !b.mark) {
-        const items = results.filter(i => (b.kind && b.kind !== 'all' ? i.kind === b.kind : true))
-        const counts = { all: results.length, image: 6, video: 2, audio: 1, mark_any: results.length, mark_kept: 0, mark_rated: 0, mark_rejected: 0, everything: results.length }
+      if (url === '/media/feed' && (!b.mark || (libraryScope && b.mark === 'any'))) {
         const lib = b.limit && b.limit !== 1 && 'sort' in b
+        // The race fixture gives the library only its selected kind; the column gets no fixture takes.
+        const rows = !libraryScope ? results : !lib || b.owner_scope !== libraryScope ? []
+          : results.filter(i => i.kind === b.kind && (i.kind === 'video' || window.__lateThumb.showPicture))
+        const items = rows.filter(i => (b.kind && b.kind !== 'all' ? i.kind === b.kind : true))
+        const counts = { all: results.length, image: results.filter(i => i.kind === 'image').length,
+          video: results.filter(i => i.kind === 'video').length, audio: results.filter(i => i.kind === 'audio').length,
+          mark_any: results.length, mark_kept: 0, mark_rated: 0, mark_rejected: 0, everything: results.length }
         return { schema: 'studio.media-feed/1', owner_scope: b.owner_scope, items: b.limit === 1 ? items.slice(0, 1) : items, sources: { image: 'ok', shoot: 'ok' },
           ...(lib ? { total: items.length, counts, has_more: false, next_before: null } : {}),
           bin_counts: { all: results.length, kept: 0, imported: 6, rejected: 0, running: 0, failed: 0 } }
@@ -86,14 +91,40 @@ module.exports = PL => async () => {
   }
 
   if (!PL.__w36mErr) { PL.__w36mErr = []; page.on('pageerror', e => PL.__w36mErr.push(String(e).slice(0, 400))) }
+  const LATE = ([clip, picture]) => {
+    const jpeg = color => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 48, height: 32 })
+      const g = canvas.getContext('2d')
+      g.fillStyle = color; g.fillRect(0, 0, 48, 32)
+      return canvas.toDataURL('image/jpeg')
+    }
+    const probe = window.__lateThumb = { clip: jpeg('#ce260e'), picture: jpeg('#1456cb'), calls: [], answered: [] }
+    const base = window.fakeRest
+    window.fakeRest = async (url, opts = {}) => {
+      const body = opts.body || {}, id = body.item_id || body.studio_job_id || body.image_producer_job_id
+      if (![clip, picture].includes(id)) return base(url, opts)
+      if (!['/media/feed/thumb', '/media/feed/poster', '/projects/image-producer/picture'].includes(url)) return base(url, opts)
+      probe.calls.push([url, id, body.owner_scope, body.size])
+      if (url !== '/media/feed/thumb') throw new Error('Unexpected full-media fallback')
+      if (id === clip) await new Promise(resolve => { probe.release = resolve })
+      probe.answered.push(id)
+      return { schema: 'studio.media-feed/1', mime_type: 'image/jpeg', data_base64: probe[id === clip ? 'clip' : 'picture'].split(',')[1] }
+    }
+  }
   const boot = async (size, hold = false) => {
     const narrow = size < 900
     PL.frame = narrow ? { w: size, h: 860 } : null
     await page.setViewportSize(narrow ? { width: size + 960, height: 860 } : { width: size, height: 900 })
     await page.evaluate(() => { for (const k of Object.keys(window.__storage || {})) delete window.__storage[k] }).catch(() => {})
     PL.shootLive = true
-    PL.savedStorage = { 'filmSuite.page.module': 'image', 'filmSuite.page.jobsOpen': false, ...(LAYOUT ? { 'filmSuite.media.libraryLayout': LAYOUT } : {}) }
-    await PL.install('full', { before: [seedScript(frameData({ views: scriptViews(PROJECT.name) })), FRAME_FAKE, `(${SEED})(${JSON.stringify([FILES, RESULTS, CUT, FOLDER])})`, ...(hold ? ['window.__w36mHold = true'] : [])] })
+    PL.savedStorage = { 'filmSuite.page.module': lateThumb ? 'shoot' : 'image', 'filmSuite.page.jobsOpen': false, ...(LAYOUT ? { 'filmSuite.media.libraryLayout': LAYOUT } : {}) }
+    if (lateThumb) {
+      PL.savedStorage = { ...PL.savedStorage, 'filmSuite.mediaColumn.visible': { shoot: false },
+        'filmSuite.mediaColumn.view': { types: { shoot: ['video'], other: ['video'] } } }
+    }
+    const results = lateThumb ? [RESULTS[6], RESULTS[0]] : RESULTS
+    const lateSeed = lateThumb ? [`(${LATE})(${JSON.stringify(results.map(r => r.item_id))})`] : []
+    await PL.install('full', { before: [seedScript(frameData({ views: scriptViews(PROJECT.name) })), FRAME_FAKE, `(${SEED})(${JSON.stringify([lateThumb ? [] : FILES, results, lateThumb ? [] : CUT, FOLDER, lateThumb ? `film_owner:${PROJECT.project_id}` : null])})`, ...lateSeed, ...(hold ? ['window.__w36mHold = true'] : [])] })
     await page.evaluate(p => {
       const session = new Map()
       Object.defineProperty(window, 'sessionStorage', { configurable: true, value: { getItem: k => session.has(k) ? session.get(k) : null, setItem: (k, v) => session.set(k, String(v)), removeItem: k => session.delete(k) } })
@@ -110,7 +141,7 @@ module.exports = PL => async () => {
       throw new Error('w36m: no frame bar') }
     await page.click('[data-testid="film-suite-media-tab"]')
     await page.waitForSelector(LIB.trim(), { timeout: 8000 }).catch(async e => { console.log('w36m library errors:', JSON.stringify(PL.__w36mErr.slice(-3)), await page.evaluate(() => document.body.innerText.slice(0, 200))); throw e })
-    if (hold) return
+    if (hold || lateThumb) return
     // The library shares its Type with the column (board E3-A): opened from Image it shows pictures; the artist picks
     // All types once, as here (every page's column then shows its own kinds again only through its own filter).
     await libSetTypes(page, ['image', 'video', 'audio'], LIB)
@@ -287,6 +318,51 @@ module.exports = PL => async () => {
     const z = getComputedStyle(root.closest('.fsp-slot') || root).zIndex
     return { ok, z, hit: hit ? (hit.dataset.testid || hit.className || hit.tagName) : null }
   }, LIB)
+
+  if (lateThumb) {
+    await boot(1456)
+    const clip = RESULTS[6].item_id, picture = RESULTS[0].item_id
+    const tile = id => `${LIB}[data-testid="media-tile"][data-id="${id}"]`
+    await libSetTypes(page, ['video'], LIB)
+    await page.locator(tile(clip)).waitFor({ state: 'visible', timeout: 8000 })
+    await page.waitForFunction(() => typeof window.__lateThumb.release === 'function', null, { timeout: 8000 })
+    await page.evaluate(() => { window.__lateThumb.showPicture = true })
+    await libSetTypes(page, ['image'], LIB)
+    await page.locator(tile(clip)).waitFor({ state: 'detached', timeout: 8000 })
+    const pictureImg = `${tile(picture)} img`
+    await page.locator(pictureImg).waitFor({ state: 'visible', timeout: 8000 })
+    const painted = async (img) => {
+      await img.decode()
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 })
+      const g = canvas.getContext('2d'); g.drawImage(img, 0, 0, 1, 1)
+      return { src: img.currentSrc, pixel: Array.from(g.getImageData(0, 0, 1, 1).data) }
+    }
+    await page.locator(tile(picture)).evaluate(tile => { window.__lateThumb.tile = tile })
+    const before = await page.locator(pictureImg).evaluate(painted)
+    const fixture = await page.evaluate(() => ({ src: window.__lateThumb.picture, answered: window.__lateThumb.answered.slice() }))
+    PL.step(before.src === fixture.src && before.pixel[2] > before.pixel[0] && JSON.stringify(fixture.answered) === JSON.stringify([picture]),
+      'Picture tile paints its own blue preview while the clip request is held', { id: 'picture-before-clip', observed: { pixel: before.pixel, matches: before.src === fixture.src, answered: fixture.answered } })
+    await page.evaluate(() => window.__lateThumb.release())
+    await page.waitForFunction(id => window.__lateThumb.answered.includes(id), clip, { timeout: 8000 })
+    // Let the delivered promise and the renderer process the late response, then read the mounted tile again.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    const after = await page.locator(pictureImg).evaluate(painted)
+    const trace = await page.evaluate(selector => ({ calls: window.__lateThumb.calls, answered: window.__lateThumb.answered,
+      filter: document.querySelector('[data-testid="media-lib-type"]').value,
+      inspector: Boolean(document.querySelector('[data-testid="media-inspector"]')),
+      mounted: window.__lateThumb.tile === document.querySelector(selector) }), tile(picture))
+    const expectedCalls = [clip, picture].map(id => ['/media/feed/thumb', id, `film_owner:${PROJECT.project_id}`, 320])
+    PL.step(trace.mounted && after.src === before.src && JSON.stringify(after.pixel) === JSON.stringify(before.pixel),
+      'Late clip preview does not replace the mounted picture tile', { id: 'picture-after-clip', observed: { before: before.pixel, after: after.pixel } })
+    PL.step(JSON.stringify(trace.answered) === JSON.stringify([picture, clip]) &&
+      JSON.stringify(trace.calls) === JSON.stringify(expectedCalls) && trace.filter === 'image' && !trace.inspector,
+      'Both thumbnail replies delivered in reverse order, with no poster or whole-picture fallback', { id: 'clip-delivery', observed: trace })
+    if (PL.SHOTS) {
+      fs.mkdirSync(PL.SHOTS, { recursive: true })
+      await page.locator(tile(picture)).screenshot({ path: path.join(PL.SHOTS, 'late-take-thumb.png') })
+    }
+    return
+  }
 
   for (const size of SIZES) {
     for (const mode of MODES) {

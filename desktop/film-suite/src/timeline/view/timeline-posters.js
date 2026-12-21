@@ -54,21 +54,31 @@ function folderStillRead(ref) {
 }
 
 /** The poster read of one wanted clip: a folder file through /media/thumb, a take or picture through the feed. */
-function posterRead(ownerScope, w) {
+function posterRead(ownerScope, w, signal) {
   if (w.path) return () => mediaThumbSrc(w.path).then(url => { if (!url) throw new Error('unavailable'); return url })
   if (w.kind === 'image' && w.media && FILE_REF.test(w.ref)) return folderStillRead(w.ref)
   const query = mediaThumbQuery(ownerScope, { id: w.ref, kind: w.kind, label: '' })
-  return () => query.queryFn()
+  return () => query.queryFn({ signal })
 }
 
 function useTimelinePosters(ownerScope, clips) {
   const [version, setVersion] = useState(0)
   const busy = useRef(new Set())
+  // A timeline that closes or shows another project stops its reads that wait for a preview still being made, and
+  // remembers no failure for them; a change of its clips alone lets the reads in flight finish, and a read that ends
+  // after such a change still shows its poster (the newer run skipped it while it was busy).
+  const readsStop = useRef(null)
+  useEffect(() => {
+    const readsGone = typeof AbortController === 'function' ? new AbortController() : null
+    readsStop.current = readsGone
+    return () => { if (readsGone) readsGone.abort() }
+  }, [ownerScope])
   const wanted = clips.filter(c => c && c.ref && !c.offline).map(c => ({ ref: c.ref, kind: c.still ? 'image' : 'video', media: c.kind === 'media', path: folderPath(c) }))
   const keyList = [...new Set(wanted.map(w => w.ref))].join('|')
   useEffect(() => {
     if (!ownerScope) return undefined
     let live = true
+    const signal = readsStop.current ? readsStop.current.signal : null
     const queue = [...new Map(wanted.map(w => [w.ref, w])).values()].filter(w => !cache.has(ownerScope + '|' + w.ref))
     let active = 0
     const pump = () => {
@@ -77,8 +87,8 @@ function useTimelinePosters(ownerScope, clips) {
         const key = ownerScope + '|' + w.ref
         if (busy.current.has(key) || cache.has(key)) continue
         busy.current.add(key); active += 1
-        Promise.resolve().then(posterRead(ownerScope, w)).then(decodeAndKeep(key), () => { remember(key, { failed: true }) })
-          .finally(() => { busy.current.delete(key); active -= 1; if (live) { setVersion(v => v + 1); pump() } })
+        Promise.resolve().then(posterRead(ownerScope, w, signal)).then(decodeAndKeep(key), () => { if (!(signal && signal.aborted)) remember(key, { failed: true }) })
+          .finally(() => { busy.current.delete(key); active -= 1; setVersion(v => v + 1); if (live) pump() })
       }
     }
     const decodeAndKeep = key => async url => { const img = await decode(url); remember(key, img ? { url, img } : { failed: true }) }
