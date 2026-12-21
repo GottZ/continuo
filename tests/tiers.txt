@@ -449,6 +449,7 @@ tests/backend/test_take_delete.py | hermes | needs the Hermes Agent checkout (HE
 tests/backend/test_take_delete_bridge.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_take_ids.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_take_review.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_thumb_cache.py | core | uses synthetic files and no Hermes checkout
 tests/backend/test_timeline_agent_retry.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_timeline_agent_revisions.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_timeline_agent_summary.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages

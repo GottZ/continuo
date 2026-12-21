@@ -227,3 +227,5 @@ backend/film-suite/dashboard/generation/comfy_endpoint.py text eol=lf
 backend/film-suite/dashboard/generation/image_readiness.py text eol=lf
 backend/film-suite/dashboard/music_gen/runner.py text eol=lf
 backend/film-suite/dashboard/voice/runner.py text eol=lf
+backend/film-suite/dashboard/routes/media/README.md text eol=lf
+backend/film-suite/dashboard/thumb_cache/__init__.py text eol=lf
