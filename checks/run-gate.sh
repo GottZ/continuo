@@ -2,7 +2,7 @@
 # Release gate for the renderer: every check once, against the shipped plugin.js,
 # in parallel (each check owns its fake I/O, browser and mkdtemp scratch dir); page-live is sharded.
 # `tools/build.cjs --check` proves plugin.js is exactly what src/ builds, which
-# replaces the old second run against a rebuilt bundle (run-bundle-parity.sh).
+# is also required by the separate build workflow for the CI renderer checks.
 # Run it on a frozen commit (git worktree) so work can continue in the main tree.
 #   bash checks/run-gate.sh [--jobs N] [--no-cache]
 #   bash checks/run-gate.sh --list | --fresh-job JOB   (diagnostics only)

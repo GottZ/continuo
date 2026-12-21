@@ -80,6 +80,6 @@ Do not spread old provider comparisons into UI code, routes or new storage keys.
 - `checks/catalog-only-model.cjs`: unseen provider/target supplied only as catalog data; controls/defaults/ranges, media role, keyframe editor, cost/ETA and owned-job cancellation.
 - `checks/model-agnostic.cjs`: parsed source-token guard plus mutation probes, no model-copy allowlist.
 - `tests/backend/test_catalog_descriptors.py`: additive public metadata, unchanged execution capabilities, immutable/fresh projection and directed media roles.
-- `checks/run-bundle-parity.sh`: discovers all checks, runs each against plugin and rebundle; the three Stage 3 proofs are mandatory even in fast mode.
+- `checks/run-bundle-parity.sh`: runs each selected check once against `plugin.js`; `node tools/build.cjs --check` proves the bundle matches the sources. The three Stage 3 proofs are part of the default inventory.
 
 No install, live upload or real generation is part of this Stage 3 verification run.

@@ -106,13 +106,14 @@ def check_env(node, names):
         directory = session / leaf
         directory.mkdir(exist_ok=True)
         env[key] = str(directory)
+    preloads = [ROOT / "checks/lib" / name for name in ("fixed-zone.cjs", "net-guard.cjs")]
     env.update(
         HERMES_NODE_MODULES=packages, NODE_PATH=packages, NODE_ENV="production",
         HERMES_PYTHON=env.get("HERMES_PYTHON") or sys.executable,
         FFMPEG_PATH=env.get("FFMPEG_PATH") or shutil.which("ffmpeg") or "ffmpeg",
-        PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1",
+        PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", LANG="C.UTF-8", LC_ALL="C.UTF-8",
         FILM_SUITE_COMFY_NO_PROBE="1", CONTINUO_CHECK_BLOCK_ENGINE_PORTS="1",
-        NODE_OPTIONS='--require="./checks/lib/fixed-zone.cjs" --require="./checks/lib/net-guard.cjs"',
+        NODE_OPTIONS=" ".join(f"--require={json.dumps(path.as_posix(), ensure_ascii=False)}" for path in preloads),
     )
     logs = session / "logs"
     logs.mkdir()
