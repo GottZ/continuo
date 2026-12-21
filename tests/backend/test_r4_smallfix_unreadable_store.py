@@ -83,6 +83,11 @@ def _unknown(ledger):
 def test_one_unreadable_job_is_set_aside_named_and_everything_else_works(ledger):
     first, old, second = (j["image_producer_job_id"] for j in (ledger.first, ledger.old, ledger.second))
     before = ledger.rows()
+    known = ledger.module.ImageProducerJobStore(ledger.db)
+    try:
+        assert known.get_job(old) == ledger.old and known.unreadable_jobs() == []
+    finally:
+        known.close()
     with _unknown(ledger):
         store = ledger.module.ImageProducerJobStore(ledger.db)  # opens: the ledger is not refused as a whole
         try:
@@ -90,7 +95,7 @@ def test_one_unreadable_job_is_set_aside_named_and_everything_else_works(ledger)
             assert store.get_job(first)["state"] == "accepted" and store.count_jobs() == 3
             listed = store.unreadable_jobs()
             assert [(u["image_producer_job_id"], u["reason_code"], u["reason"]) for u in listed] == [
-                (old, "workflow-snapshot-mismatch", "made with a workflow this version does not know")]
+                (old, "workflow-pin-unknown", "made with a workflow this version does not know")]
             assert type(listed[0]["created_at"]) is float and listed[0]["context_id"] == ledger.old["context_basis"]["context_id"]
             for attempt in (lambda: store.get_job(old), lambda: store.transition(old, "failed"),
                             lambda: store.get_by_client_request_id("operation-old"), lambda: store.get_by_idempotency_key("operation-old"),
@@ -99,8 +104,8 @@ def test_one_unreadable_job_is_set_aside_named_and_everything_else_works(ledger)
                     attempt()
                 assert refused.value.code == "image_job_unreadable" and refused.value.image_producer_job_id == old
                 assert str(refused.value) == f"{old} is set aside: made with a workflow this version does not know; it cannot be used"
-                assert refused.value.image_job_unreadable is True and refused.value.reason_code == "workflow-snapshot-mismatch"
-            with pytest.raises(ledger.contract.ContractError, match="workflow-snapshot-mismatch"):  # its request again: the same fact
+                assert refused.value.image_job_unreadable is True and refused.value.reason_code == "workflow-pin-unknown"
+            with pytest.raises(ledger.contract.ContractError, match="workflow-pin-unknown"):  # its request again: the same fact
                 store.accept("operation-old", copy.deepcopy(ledger.old["request_snapshot"]), "operation-old")
             assert store.transition(first, "failed")["state"] == "failed", "a write on another job works"
             store.accept("operation-c", ledger.contract.build_snapshot("third", 9, 16, 16, store.get_job(second)["context_basis"],
@@ -114,6 +119,37 @@ def test_one_unreadable_job_is_set_aside_named_and_everything_else_works(ledger)
     try:
         assert store.get_job(old)["state"] == "accepted" and store.unreadable_jobs() == []
         assert old in [j["image_producer_job_id"] for j in store.list_recent()]
+        assert ledger.rows() == after
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("pin", ["current", "historical", "unknown"])
+def test_a_contradictory_workflow_snapshot_is_not_set_aside(ledger, pin):
+    old = ledger.old["request_snapshot"]
+    snapshot = copy.deepcopy(old)
+    if pin == "current":
+        request = {**old["effective_input"]["workflow"], "controls": {}}
+        snapshot = ledger.workflow.build_snapshot(request, [], old["context_basis"], old["attach_policy"])
+        snapshot["artist_input"]["seed"] += 1
+    else:
+        snapshot["artist_input"]["prompt"] += " (contradiction)"
+        if pin == "unknown":
+            snapshot["capability_manifest_sha256"] = "0" * 64
+    store = ledger.module.ImageProducerJobStore(ledger.db)
+    try:
+        # Write the inconsistent fixture with otherwise genuine ledger identity and column bytes.
+        with mock.patch.object(ledger.workflow, "validate_snapshot", ledger.contract.canonical_bytes):
+            bad, _ = store.accept("operation-bad", snapshot, "operation-bad")
+        before = ledger.rows()
+        for action in (lambda: ledger.module.ImageProducerJobStore(ledger.db).close(),
+                       lambda: store.transition(ledger.second["image_producer_job_id"], "failed")):
+            with pytest.raises(ledger.module.ImageSchemaError) as refused:
+                action()
+            assert not isinstance(refused.value, ledger.module.ImageJobUnreadableError)
+            assert str(refused.value.__cause__) == "workflow-snapshot-mismatch"
+        assert all(u["image_producer_job_id"] != bad["image_producer_job_id"] for u in store.unreadable_jobs())
+        assert ledger.rows() == before
     finally:
         store.close()
 
@@ -239,4 +275,4 @@ def test_only_a_row_whose_envelope_the_contract_refuses_is_ever_set_aside(ledger
     assert classify(readable) is None and classify(old) is None, "both read under today's pin history"
     with _unknown(ledger):
         assert classify(readable) is None
-        assert classify(old) == "workflow-snapshot-mismatch"
+        assert classify(old) == "workflow-pin-unknown"

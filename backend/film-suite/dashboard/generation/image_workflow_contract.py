@@ -83,14 +83,16 @@ def validate_snapshot(snapshot):
     request = effective["workflow"]
     rebuilt = build_snapshot(request, refs, snapshot["context_basis"], snapshot["attach_policy"])
     raw = c.canonical_bytes(snapshot)
-    if raw != c.canonical_bytes(rebuilt):
-        # Lane w29-fix2 W29F-P0 (Install 134 refused: four persisted P-H3-Image jobs no longer decoded after w28 IMG-219
-        # changed that workflow's manifest): a job persisted under an EARLIER pin of the same workflow keeps decoding for
-        # ever. It is checked against its own recorded pin (a known earlier pair of this target) and by structure, never
-        # against today's manifest; a new submit still builds with the current one (build_snapshot). Reference: Lightroom
-        # / Resolve open a catalog or project made by an older version and keep every picture in it.
-        if not _earlier_pin(snapshot, rebuilt):
-            raise c.ContractError("workflow-snapshot-mismatch")
+    if raw == c.canonical_bytes(rebuilt):
+        return raw
+    pin = _pin_pair(snapshot)
+    if pin == _pin_pair(rebuilt) or not _historical_shape(snapshot, rebuilt):
+        raise c.ContractError("workflow-snapshot-mismatch")
+    # A historical job is checked by structure and against its own pin, not today's derived values.
+    if pin not in pin_history().get(snapshot["target_id"], ()):
+        c._hex64(pin[0], "capability-manifest-sha256")
+        c._hex64(pin[1], "api-graph-sha256")
+        raise c.ContractError("workflow-pin-unknown")
     return raw
 
 
@@ -108,11 +110,12 @@ def pin_history():
     return _PIN_HISTORY
 
 
-def _earlier_pin(snapshot, rebuilt):
-    target = snapshot.get("target_id")
-    pin = (snapshot.get("capability_manifest_sha256"), snapshot.get("api_graph_sha256"))
-    if pin not in pin_history().get(target, set()):
-        return False
+def _pin_pair(snapshot):
+    return snapshot["capability_manifest_sha256"], snapshot["api_graph_sha256"]
+
+
+def _historical_shape(snapshot, rebuilt):
+    target = snapshot["target_id"]
     # Structure: the same operation and target, the request as the workflow schema has it, a real picture size.
     effective, request = snapshot["effective_input"], snapshot["effective_input"]["workflow"]
     if snapshot["operation"] != rebuilt["operation"] or target != rebuilt["target_id"]:

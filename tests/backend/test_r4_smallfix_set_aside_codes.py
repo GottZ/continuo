@@ -1,7 +1,7 @@
 """Issue #44: only what this version provably does not know is set aside; everything that looks
 like damage or tampering refuses the ledger, as before the set-aside rule.
 
-Set aside (closed list): ``workflow-snapshot-mismatch`` (the snapshot names a workflow pin this version does not know)
+Set aside (closed list): ``workflow-pin-unknown`` (the snapshot names a workflow pin this version does not know)
 and ``job-schema`` (the envelope names a later version of the job format, ``studio.image-producer-job/<n>``, n > 1).
 Every other contract refusal of a row whose columns agree with its envelope (a state no version has, an earlier or
 malformed schema name, a changed snapshot, an extra envelope field) refuses the ledger on open and on every write.
@@ -39,9 +39,9 @@ def _set(key, value):
 
 def test_the_set_aside_codes_are_a_closed_list(ledger):
     module = ledger.module
-    assert module.SET_ASIDE_CODES == frozenset({"workflow-snapshot-mismatch", "job-schema"})
+    assert module.SET_ASIDE_CODES == frozenset({"workflow-pin-unknown", "job-schema"})
     assert set(module.UNREADABLE_REASONS) == set(module.SET_ASIDE_CODES)
-    assert module.unreadable_reason("workflow-snapshot-mismatch") == "made with a workflow this version does not know"
+    assert module.unreadable_reason("workflow-pin-unknown") == "made with a workflow this version does not know"
     assert module.unreadable_reason("job-schema") == "written by a later version of Continuo"
 
 
@@ -63,7 +63,7 @@ def test_the_workflow_pin_case_is_still_set_aside(ledger):
     with _unknown(ledger):
         store = ledger.module.ImageProducerJobStore(ledger.db)
         try:
-            assert [u["reason_code"] for u in store.unreadable_jobs()] == ["workflow-snapshot-mismatch"]
+            assert [u["reason_code"] for u in store.unreadable_jobs()] == ["workflow-pin-unknown"]
         finally:
             store.close()
 
@@ -121,9 +121,9 @@ def test_only_a_contract_refusal_is_set_aside_never_a_schema_error_whatever_its_
         def validate(*_args, **_kwargs):
             raise error
         return validate
-    with mock.patch.object(module, "validate_job", raising(module.ContractError("workflow-snapshot-mismatch"))):
-        assert module.ImageProducerJobStore._set_aside_code(row) == "workflow-snapshot-mismatch"
-    with mock.patch.object(module, "validate_job", raising(module.ImageSchemaError("workflow-snapshot-mismatch"))):
+    with mock.patch.object(module, "validate_job", raising(module.ContractError("workflow-pin-unknown"))):
+        assert module.ImageProducerJobStore._set_aside_code(row) == "workflow-pin-unknown"
+    with mock.patch.object(module, "validate_job", raising(module.ImageSchemaError("workflow-pin-unknown"))):
         assert module.ImageProducerJobStore._set_aside_code(row) is None
 
 

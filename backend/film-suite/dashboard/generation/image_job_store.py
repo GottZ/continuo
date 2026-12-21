@@ -68,7 +68,7 @@ class ImageJobNotFoundError(ImageContractError):
 # not know, or a later version of the job format. Any other contract refusal (a state no version has, an extra field,
 # a changed snapshot, an earlier or malformed format name) looks like damage or tampering and refuses the ledger.
 UNREADABLE_REASONS = MappingProxyType({
-    "workflow-snapshot-mismatch": "made with a workflow this version does not know",
+    "workflow-pin-unknown": "made with a workflow this version does not know",
     "job-schema": "written by a later version of Continuo",
 })
 SET_ASIDE_CODES = frozenset(UNREADABLE_REASONS)
@@ -644,7 +644,7 @@ class ImageProducerJobStore:
                     code = str(exc)
                 else:
                     return None  # the envelope reads: the failure was its columns (tampering), never set aside
-                if code != "workflow-snapshot-mismatch":
+                if code != "workflow-pin-unknown":
                     return None  # damage or tampering this version can judge (job-schema included): the ledger refuses
             snapshot = job["request_snapshot"]
             snapshot_json = canonical_bytes(snapshot).decode("utf-8")

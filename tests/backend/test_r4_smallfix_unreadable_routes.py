@@ -86,7 +86,7 @@ def test_image_opens_lists_and_polls_the_other_jobs_and_names_the_unreadable_one
     assert data["sources"]["image"] == "ok"
     named = data["image_unreadable"]
     assert named["total"] == 1 and [(j["image_producer_job_id"], j["reason_code"], j["reason"]) for j in named["jobs"]] == [
-        (u.old, "workflow-snapshot-mismatch", REASON)]
+        (u.old, "workflow-pin-unknown", REASON)]
     assert type(named["jobs"][0]["created_at"]) is float
     opened = u.api._module_open(u.root, str(u.env.directory), u.env.ref["project_id"])
     assert opened == {"image": {"state": "available", "unreadable_jobs": named}}, opened
