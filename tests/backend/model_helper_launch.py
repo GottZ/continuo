@@ -1,12 +1,13 @@
 """Runs the model helper (tools/model-helper/continuo_model_helper.py) as a process of its own, with Hugging Face's
 stand-in at http://127.0.0.1:<port> in place of the network (tests/backend/model_helper_harness.py HubServer), for the
-test that kills the helper in the middle of a transfer and starts it again.
+tests that kill the helper in the middle of a transfer, send it Ctrl+C, or run it with a low limit of open files.
 
     python tests/backend/model_helper_launch.py <stand-in port> <source list JSON file> <hard links: 1 or 0> serve ...
 """
 from __future__ import annotations
 
 import json
+import os
 import sys
 import urllib.parse
 import urllib.request
@@ -17,6 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.backend.model_helper_harness import load_helper  # noqa: E402
 
 PORT, SOURCES, HARD_LINKS, *ARGV = sys.argv[1:]
+if os.environ.get("CMH_TEST_OPEN_FILES"):  # a low limit of open files, as a desktop has (tests/backend/test_model_helper_load.py)
+    import resource
+    resource.setrlimit(resource.RLIMIT_NOFILE, (int(os.environ["CMH_TEST_OPEN_FILES"]),) * 2)
 
 
 class Answer:

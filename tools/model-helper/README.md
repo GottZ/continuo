@@ -30,9 +30,10 @@ python tools/model-helper/continuo_model_helper.py serve --models /home/artist/C
   account can read the keys. One state folder has one `serve` at a time.
 
 At start the console shows the helper id, the models folder, the address, the source list (49 of 58 files are offered:
-pinned, not gated, `.safetensors`), the limit and the paired clients. Then it prints one line per request: time, client,
-call, file key and answer code. It never prints a key, a session key, a signature or a request body. The console is
-written by a thread of its own, so a paused console (text selected in a Windows console) holds no request or transfer.
+pinned, not gated, `.safetensors`), the limit and the paired clients. Then it prints one line for each call it reads
+whole: time, client, call, file key and answer code. It never prints a key, a session key, a signature or a request body.
+The console is written by a thread of its own, so a paused console (text selected in a Windows console) holds no request
+or transfer; while it is paused, at most 10 000 lines wait and later ones are dropped.
 
 ## Pairing
 
@@ -96,6 +97,15 @@ program that took the local port first.
 
 Bodies are JSON, at most 4 KB, with exactly the named fields. HMAC is HMAC-SHA256 in hex; `key` is the pairing key as 24
 upper-case characters.
+
+One request per connection. `serve` takes up to 512 connections at a time, and no more than a quarter of the files it may
+open (it raises its own limit toward 2 048 where the system allows; the console shows the number at start). At that cap
+a new connection ends the oldest one that is still sending its request, never one that is being answered. A request's
+head and body must arrive within 10 s, however slowly they come, and hold at most 16 KB; otherwise the connection ends
+with no answer and no console line.
+When the system cannot read the pairing file for a moment (no free file handle and the like), no session ends: calls
+get the unsigned `503 try_again` and use no `seq` (a start that meets it under its lock gets it signed). A pairing file
+whose content cannot be read, or that the helper may not read, ends every session until it can be read.
 
 1. `GET /v1/hello`: `{"protocol", "challenge", "expires_in": 60}`. A challenge counts once.
 2. `POST /v1/session` with `X-CMH-Signature: HMAC(key, "POST /v1/session\n" + body)` and the body `{"client", "challenge",

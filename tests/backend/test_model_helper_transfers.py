@@ -13,16 +13,11 @@ import errno
 import json
 import os
 import signal
-import subprocess
-import sys
 import threading
 import unittest
-from pathlib import Path
 from unittest import mock
 
-from tests.backend.model_helper_harness import LORA, REPO, TEXT, VAE, Client, HelperCase, HubServer, made_up, nonce, snapshot
-
-LAUNCH = REPO / "tests" / "backend" / "model_helper_launch.py"
+from tests.backend.model_helper_harness import LORA, TEXT, VAE, Client, HelperCase, HubServer, made_up, nonce, snapshot
 
 
 class ModelHelperTransferTests(HelperCase):
@@ -135,12 +130,6 @@ class ModelHelperTransferTests(HelperCase):
                 self.assertEqual(self.dest(LORA).read_bytes(), self.data[LORA])
                 self.assert_kept(before, snapshot(self.models), self.made(LORA) + (self.fetch.lock_path(self.dest(LORA)).relative_to(self.models).as_posix(),))
 
-    @staticmethod
-    def ended(process: subprocess.Popen) -> None:
-        process.wait(20)
-        process.drain.join(10)
-        process.stdout.close()
-
     @unittest.skipIf(os.name == "nt", "Ctrl+C reaches a console's process group there, not one process")
     def test_ctrl_c_ends_the_transfer_the_part_stays_and_the_lock_is_free(self) -> None:
         stand_in, sources, key = self.stand_in()
@@ -154,10 +143,12 @@ class ModelHelperTransferTests(HelperCase):
                 helper = self.launched(stand_in, sources, hard_links)
                 client = Client(self.port, "workstation", key)
                 self.assertEqual(client.session()[0], 200)
-                self.assertEqual(client.start(self.item(LORA))[0], 202)
+                status, started, _signed = client.start(self.item(LORA))
+                self.assertEqual(status, 202)
                 self.assertTrue(stand_in.held.wait(20))
-                part = self.fetch.part_path(self.dest(LORA))
-                self.wait_until(lambda part=part: part.exists() and part.stat().st_size >= 65536)
+                # Every byte before the hold has gone to the part (its file buffer may still hold them; the stop writes
+                # them out), whatever the size of that buffer.
+                self.wait_until(lambda: client.status(started["job"])[1]["done_bytes"] == 131072)
                 helper.send_signal(signal.SIGINT)
                 stand_in.release.set()  # the block it waits for comes; the stop holds before the next one
                 self.assertEqual(helper.wait(30), 0)
@@ -165,61 +156,24 @@ class ModelHelperTransferTests(HelperCase):
                 self.assertIn("Ending: every transfer stops", "".join(helper.lines))
                 self.assertIn(f"workstation {LORA} stopped", "".join(helper.lines))
                 self.assertFalse(self.dest(LORA).exists())
-                self.assertGreaterEqual(part.stat().st_size, 65536)
+                self.assertGreaterEqual(self.fetch.part_path(self.dest(LORA)).stat().st_size, 131072)
                 lock = self.fetch._claim(self.fetch.lock_path(self.dest(LORA)))  # free: the system dropped it with the process
                 self.fetch._release(lock, self.fetch.lock_path(self.dest(LORA)))
                 self.assert_kept(before, snapshot(self.models), self.made(LORA))
 
-    def test_a_revoke_reaches_a_running_serve_within_a_second_without_a_call(self) -> None:
-        # serve itself reads the pairing file once a second: with no call coming, a revoke still stops the transfer.
-        stand_in, sources, key = self.stand_in()
-        stand_in.hold_after = 131072
-        helper = self.launched(stand_in, sources, True)
-        try:
-            client = Client(self.port, "workstation", key)
-            self.assertEqual(client.session()[0], 200)
-            self.assertEqual(client.start(self.item(LORA))[0], 202)
-            self.assertTrue(stand_in.held.wait(20))
-            self.H.revoke(self.state, "workstation", self.fetch, say=self.console.append)
-            self.wait_until(lambda: f"workstation {LORA} revoked: the transfer stops" in "".join(helper.lines), 10)
-            stand_in.release.set()
-            self.wait_until(lambda: f"workstation {LORA} revoked (written" in "".join(helper.lines), 20)
-        finally:
-            helper.terminate()
-            self.ended(helper)
-        self.assertFalse(self.dest(LORA).exists())
-
-    def stand_in(self) -> tuple:
-        """Hugging Face's stand-in for a helper process, this test's source list in a file, and a pairing key."""
-        stand_in = HubServer()
-        self.addCleanup(stand_in.close)
-        stand_in.content[self.sources["models"][LORA]["url"].split("huggingface.co", 1)[1]] = self.data[LORA]
-        sources = self.tmp / "sources.json"
-        sources.write_text(json.dumps(self.sources), encoding="utf-8")
-        return stand_in, sources, self.pair()
-
-    @staticmethod
-    def ended(process: subprocess.Popen) -> None:
-        process.wait(20)
-        process.drain.join(10)
-        process.stdout.close()
-
     @unittest.skipIf(os.name == "nt", "Ctrl+C reaches a console's process group there, not one process")
-    def test_ctrl_c_ends_the_transfer_the_part_stays_and_the_lock_is_free(self) -> None:
-        stand_in = HubServer()
-        self.addCleanup(stand_in.close)
-        stand_in.content[self.sources["models"][LORA]["url"].split("huggingface.co", 1)[1]] = self.data[LORA]
+    def test_ctrl_c_with_hard_links_frees_the_lock_of_the_file_and_the_state_folder(self) -> None:
+        # Ctrl+C on the default way, with hard links; afterwards the state folder's serve.lock is free as well.
+        stand_in, sources, key = self.stand_in()
+        before = snapshot(self.models)
         stand_in.hold_after = 131072
-        sources = self.tmp / "sources.json"
-        sources.write_text(json.dumps(self.sources), encoding="utf-8")
-        key = self.pair()
         helper = self.launched(stand_in, sources, True)
         client = Client(self.port, "workstation", key)
         self.assertEqual(client.session()[0], 200)
-        self.assertEqual(client.start(self.item(LORA))[0], 202)
+        status, started, _signed = client.start(self.item(LORA))
+        self.assertEqual(status, 202)
         self.assertTrue(stand_in.held.wait(20))
-        part = self.fetch.part_path(self.dest(LORA))
-        self.wait_until(lambda: part.exists() and part.stat().st_size >= 65536)
+        self.wait_until(lambda: client.status(started["job"])[1]["done_bytes"] == 131072)
         helper.send_signal(signal.SIGINT)
         stand_in.release.set()  # the block it waits for comes; the stop holds before the next one
         self.assertEqual(helper.wait(30), 0)
@@ -227,23 +181,40 @@ class ModelHelperTransferTests(HelperCase):
         self.assertIn("Ending: every transfer stops", "".join(helper.lines))
         self.assertIn(f"workstation {LORA} stopped", "".join(helper.lines))
         self.assertFalse(self.dest(LORA).exists())
-        self.assertGreaterEqual(part.stat().st_size, 65536)
+        self.assertGreaterEqual(self.fetch.part_path(self.dest(LORA)).stat().st_size, 131072)
         lock = self.fetch._claim(self.fetch.lock_path(self.dest(LORA)))  # free: the system dropped it with the process
         self.fetch._release(lock, self.fetch.lock_path(self.dest(LORA)))
+        held = self.H.hold(self.state / "serve.lock", 0)  # a new serve could start on the state folder
+        self.assertIsNotNone(held)
+        os.close(held)
+        self.assert_kept(before, snapshot(self.models), self.made(LORA))
 
-    def launched(self, stand_in: HubServer, sources: Path, hard_links: bool) -> subprocess.Popen:
-        process = subprocess.Popen([sys.executable, "-u", str(LAUNCH), str(stand_in.port), str(sources), "1" if hard_links else "0", "serve",
-                                    "--models", str(self.models), "--state", str(self.state), "--port", "0"],
-                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        for line in process.stdout:
-            if line.strip().startswith("listens"):
-                self.port = int(line.split()[1].split(":")[1])
-                process.lines = [line]
-                process.drain = threading.Thread(target=lambda: process.lines.extend(process.stdout), daemon=True)
-                process.drain.start()
-                return process
-        process.wait(10)
-        raise AssertionError("the helper did not start")
+    def test_a_revoke_reaches_a_running_serve_without_a_call(self) -> None:
+        # serve itself reads the pairing file once a second: with no call coming, a revoke still stops the transfer.
+        stand_in, sources, key = self.stand_in()
+        for hard_links in (True, False):
+            with self.subTest(hard_links=hard_links):
+                self.fresh()
+                before = snapshot(self.models)
+                stand_in.hold_after = 131072
+                stand_in.held.clear()
+                stand_in.release.clear()
+                helper = self.launched(stand_in, sources, hard_links)
+                try:
+                    client = Client(self.port, "workstation", key)
+                    self.assertEqual(client.session()[0], 200)
+                    self.assertEqual(client.start(self.item(LORA))[0], 202)
+                    self.assertTrue(stand_in.held.wait(20))
+                    self.H.revoke(self.state, "workstation", self.fetch, say=self.console.append)
+                    self.wait_until(lambda: f"workstation {LORA} revoked: the transfer stops" in "".join(helper.lines), 10)
+                    stand_in.release.set()
+                    self.wait_until(lambda: f"workstation {LORA} revoked (written" in "".join(helper.lines), 20)
+                finally:
+                    helper.terminate()
+                    self.ended(helper)
+                self.assertFalse(self.dest(LORA).exists())
+                self.assert_kept(before, snapshot(self.models), self.made(LORA))
+                key = self.pair()  # paired anew for the other way
 
     def test_two_starts_of_one_file_at_one_moment_give_one_transfer(self) -> None:
         self.serve()

@@ -9,17 +9,20 @@ from __future__ import annotations
 import argparse
 import base64
 import collections
+import contextlib
 import errno
 import hashlib
 import hmac
 import http.server
 import importlib.util
+import io
 import json
 import os
 import queue
 import re
 import secrets
 import shutil
+import socket
 import stat
 import sys
 import threading
@@ -46,6 +49,11 @@ JOBS_KEPT = 100  # finished jobs a pairing can still read or find by start_id, p
 WRONG_MAX = 5  # wrong session attempts within a minute before further wrong ones get 429
 LOOK_S = 1.0  # how often serve reads the pairing file
 STOP_WAIT_S = 5.0  # how long a stop call waits for the transfer to end before it answers "stopping"
+CONNECTIONS_MAX = 512  # connections at one time (and at most a quarter of the open files); see Server
+READ_POLL_S = 0.25  # how often a reader looks whether its connection was ended for the cap
+REQUEST_S = 10.0  # a request's head and body arrive within this, however slowly they come
+REQUEST_MAX = 16384  # bytes of a request's head and body
+CONSOLE_MAX = 10_000  # console lines that wait while the console is held (a selection on Windows); later ones are dropped
 BINARY = getattr(os, "O_BINARY", 0)
 # A plain model file in a model folder, the rule of _dl_plain (routes/generation/model_download_1.py) and
 # checks/model-sources.cjs, kept alike by tests/fixtures/model-file-names.json: a folder of generation/model_catalog.py's
@@ -87,6 +95,10 @@ def token(prefix: str = "") -> str:  # 128 random bits as 22 base64url character
 
 def mac(key: bytes, text: bytes) -> str:
     return hmac.new(key, text, hashlib.sha256).hexdigest()
+
+
+def signed(given: object, key: bytes, text: bytes) -> bool:  # a signature header as it came, any bytes: compared, never raised on
+    return hmac.compare_digest(str(given).encode("utf-8", "replace"), mac(key, text).encode("ascii"))
 
 
 def name_refusal(folder: object, name: object) -> str | None:
@@ -179,8 +191,9 @@ def hold(path: Path, wait_s: float) -> int | None:
             time.sleep(0.05)
 
 
-def read_doc(path: Path) -> dict | None:
-    """A JSON object from ``path`` (open, read, close); {} when there is no such file; None when it cannot be read."""
+def read_doc(path: Path, passing: bool = False) -> dict | None:
+    """A JSON object from ``path`` (open, read, close); {} when there is no such file; None when it cannot be read: its
+    content, or no right to read it. With ``passing``, any other fault of the system (no free file handle, ...) is raised."""
     for attempt in range(5):
         try:
             with open(path, "rb") as handle:
@@ -188,10 +201,13 @@ def read_doc(path: Path) -> dict | None:
             return doc if isinstance(doc, dict) else None
         except FileNotFoundError:
             return {}
-        except (OSError, ValueError) as exc:  # Windows: a file that is being replaced refuses an open for a moment
-            if os.name != "nt" or not isinstance(exc, PermissionError):
+        except (OSError, ValueError) as exc:
+            if os.name == "nt" and isinstance(exc, PermissionError):  # a file that is being replaced refuses an open for a moment
+                time.sleep(0.05 * (attempt + 1))
+            elif passing and isinstance(exc, OSError) and not isinstance(exc, (PermissionError, IsADirectoryError)):
+                raise
+            else:
                 return None
-            time.sleep(0.05 * (attempt + 1))
     return None
 
 
@@ -336,18 +352,28 @@ class Helper:
         offered = sum(1 for key, entry in self.entries.items() if isinstance(entry, dict) and offer_refusal(fetch, key, entry) is None)
         self.catalog = {"schema": catalog.get("schema"), "sha256": catalog_sha256(self.entries), "files": len(self.entries), "offered": offered}
         self.id, self.ledger, self.lock, self.secret = helper_id(state), Ledger(max_bytes, fetch), threading.RLock(), os.urandom(32)
-        self.used, self.wrong, self.sessions, self.pairings = {}, collections.deque(), {}, {}  # challenge used: until when
+        # Challenges used (until when), the times of the last wrong sessions (all the 429 rule needs), sessions, pairings.
+        self.used, self.wrong, self.sessions, self.pairings = {}, collections.deque(maxlen=WRONG_MAX + 1), {}, {}
         self.jobs, self.started, self.kept = {}, {}, collections.defaultdict(collections.deque)  # by id, (pairing, start_id)
         self.active: list[Job] = []  # transfers whose fetch() has not returned, revoked ones too
-        self.bindings = read_doc(state / "bindings.json")
+        self.bindings, self.passing = read_doc(state / "bindings.json"), False
         if self.bindings is None:
             raise SystemExit(f"{state / 'bindings.json'} cannot be read; serve does not start")
         self.look()
 
-    def look(self) -> None:
-        """Read the pairing file and act on what it says now: on every call, once a second, and under the lock of a start."""
+    def look(self) -> bool:
+        """Read the pairing file and act on what it says now: on every call, once a second, and under the lock of a start.
+        False when the system cannot read it for the moment (no free file handle and the like): nothing changes then."""
         with self.lock:
-            found = pairings_of(read_doc(self.state / "pairings.json"))
+            try:
+                found = pairings_of(read_doc(self.state / "pairings.json", passing=True))
+            except OSError as exc:  # a passing fault of the system, not of the file: no session ends, calls wait for it
+                if not self.passing:
+                    self.say(f"{stamp()} the pairing file cannot be read for the moment ({errno.errorcode.get(exc.errno, 'OSError')}): "
+                             "sessions stay, calls get 503 try_again until it can be read")
+                self.passing = True
+                return False
+            self.passing = False
             if found is None:
                 if self.pairings is not None:
                     self.say(f"{stamp()} the pairing file cannot be read: every session ended, nothing starts until it can be read")
@@ -361,6 +387,7 @@ class Helper:
                 del self.sessions[sid]
             for challenge in [c for c, until in self.used.items() if until < now]:
                 del self.used[challenge]
+            return True
 
     def revoked(self, pid: str) -> None:
         """A pairing gone from the file: its sessions end, its transfer stops, its job records go."""
@@ -387,15 +414,14 @@ class Helper:
         if not parts or not hmac.compare_digest(parts[3], mac(self.secret, f"{parts[1]}.{parts[2]}".encode())[:16]) \
                 or not 0 <= now - int(parts[2]) <= CHALLENGE_S:
             return answer(401, {"code": "challenge_expired"}), client
-        self.look()
+        if not self.look():
+            return answer(503, {"code": "try_again"}), client
         with self.lock:
             pid, entry = next(((pid, p) for pid, p in (self.pairings or {}).items() if p["name"] == client), (None, None))
             key = entry["key"].encode("ascii") if entry else b""
-            if not entry or not hmac.compare_digest(str(headers.get("x-cmh-signature", "")), mac(key, b"POST /v1/session\n" + body)):
+            if not entry or not signed(headers.get("x-cmh-signature"), key, b"POST /v1/session\n" + body):
                 self.wrong.append(now)  # checked after the signature: a correctly signed session never meets this count
-                while now - self.wrong[0] > 60:
-                    self.wrong.popleft()
-                many = len(self.wrong) > WRONG_MAX
+                many = len(self.wrong) > WRONG_MAX and now - self.wrong[0] <= 60
                 return answer(429 if many else 401, {"code": "too_many" if many else "not_paired"}), client
             if challenge in self.used:
                 return answer(401, {"code": "challenge_expired"}), client
@@ -494,8 +520,9 @@ class Helper:
 
     def start(self, session: dict, doc: dict) -> tuple[int, dict] | None:
         """Steps 2 to 10 of a start, under the lock (step 1, the session, is the caller's). None: the pairing is gone."""
-        self.look()
-        pid = session["pairing"]
+        new, pid = {"start_id": doc["start_id"], "recovered": False}, session["pairing"]  # an unknown start_id is a new start
+        if not self.look():
+            return 503, {"code": "try_again", **new}
         if pid not in (self.pairings or {}):
             return None
         job = self.started.get((pid, doc["start_id"]))
@@ -503,7 +530,6 @@ class Helper:
             if (job.key, job.sha256, job.bytes) != (doc["file"], doc["sha256"], doc["bytes"]):
                 return 409, {"code": "start_id_reused", "start_id": doc["start_id"]}
             return 200, job.doc(recovered=True)
-        new = {"start_id": doc["start_id"], "recovered": False}  # an unknown start_id is a new start, also after a restart
         refused = self.refusal(doc)
         if refused:
             return refused[0], {**refused[1], **new}
@@ -535,9 +561,9 @@ class Helper:
         return 202, job.doc(**new)
 
     def run(self, job: Job) -> None:
-        base, dest = self.where(job.entry)
         text, clean, code = "", True, None
         try:
+            base, dest = self.where(job.entry)
             clean = self.fetch.fetch(job.entry["url"], dest, job.bytes, job.sha256, base=base, stop=job.stop,
                                      progress=lambda count: setattr(job, "done_bytes", count),
                                      checking=lambda count: setattr(job, "checking_bytes", count),
@@ -580,13 +606,16 @@ class Helper:
                 job_path and method == ("POST" if job_path[2] else "GET")):
             return answer(404, {"code": "unknown_call"}), ("-", call, "")
         sid, seq, stopping, file = str(headers.get("x-cmh-session", "")), str(headers.get("x-cmh-seq", "")), None, ""
-        self.look()  # a revoke holds for the very next call
+        if sid not in self.sessions:  # only a session this run made reads the pairing file
+            return answer(401, {"code": "no_session"}), ("-", call, "")
+        if not self.look():  # a revoke holds for the very next call; nothing is used, not even the seq
+            return answer(503, {"code": "try_again"}), ("-", call, "")
         with self.lock:
             session = self.sessions.get(sid)
             if session and self.clock() - session["used"] > SESSION_IDLE_S:
                 session = self.sessions.pop(sid) and None
-            if not session or not SEQ.fullmatch(seq) or seq != str(session["seq"]) or not hmac.compare_digest(
-                    str(headers.get("x-cmh-signature", "")), mac(session["key"], f"{method} {path}\n{seq}\n".encode() + body)):
+            if not session or not SEQ.fullmatch(seq) or seq != str(session["seq"]) or not signed(
+                    headers.get("x-cmh-signature"), session["key"], f"{method} {path}\n{seq}\n".encode() + body):
                 return answer(401, {"code": "no_session"}), ("-", call, "")
             session["seq"], session["used"], client = session["seq"] + 1, self.clock(), session["client"]
             if path == "/v1/check":
@@ -634,6 +663,21 @@ def strict(body: bytes, required: set, optional: set = frozenset()) -> dict | No
     return doc if isinstance(doc, dict) and required <= doc.keys() <= required | set(optional) else None
 
 
+def open_files() -> int:
+    """The files this process may have open, first raised (within the system's hard limit) to what CONNECTIONS_MAX needs."""
+    try:
+        import resource
+    except ImportError:  # Windows: a socket is a handle, with no such limit
+        return 4 * CONNECTIONS_MAX
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    want = 4 * CONNECTIONS_MAX if hard == resource.RLIM_INFINITY else min(hard, 4 * CONNECTIONS_MAX)
+    if soft != resource.RLIM_INFINITY and soft < want:
+        with contextlib.suppress(OSError, ValueError):  # the system may refuse it (macOS beyond its own maximum)
+            resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
+            soft = want
+    return 4 * CONNECTIONS_MAX if soft == resource.RLIM_INFINITY else soft
+
+
 def answer(status: int, doc: dict, key: bytes | None = None, seq: str | None = None) -> tuple:
     """(status, body, headers): signed with ``key`` over the status, the seq of a call and the body; unsigned without."""
     body = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -643,22 +687,57 @@ def answer(status: int, doc: dict, key: bytes | None = None, seq: str | None = N
     return status, body, headers
 
 
+class Raw(io.RawIOBase):
+    """A connection's input as http.server reads it: a request's head and body come within REQUEST_S, however slowly, and
+    hold at most REQUEST_MAX bytes; else, or once the server has ended the connection for its cap (``kept`` is false), it
+    ends with no answer (a TimeoutError, which http.server takes so)."""
+
+    def __init__(self, sock: socket.socket, kept) -> None:  # noqa: ANN001 - kept(): whether the server still keeps it
+        self.sock, self.kept, self.until, self.left = sock, kept, time.monotonic() + REQUEST_S, REQUEST_MAX
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer) -> int:  # noqa: ANN001 - a writable buffer
+        while True:
+            wait = self.until - time.monotonic()
+            if wait <= 0 or self.left <= 0 or not self.kept():
+                raise TimeoutError("no whole request in time, or more bytes than a request has, or ended for the cap")
+            self.sock.settimeout(min(wait, READ_POLL_S))  # an end for the cap is seen within this on every system
+            try:
+                count = self.sock.recv_into(buffer, min(len(buffer), self.left))
+            except TimeoutError:
+                continue
+            self.left -= count
+            return count
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
-    server_version, sys_version, timeout = "continuo-model-helper", "", 15
+    server_version, sys_version, timeout = "continuo-model-helper", "", REQUEST_S
+
+    def setup(self) -> None:
+        super().setup()
+        self.rfile.close()  # read through Raw instead
+        conns = self.server.conns  # type: ignore[attr-defined]
+        self.rfile = io.BufferedReader(Raw(self.connection, lambda: conns.get(self.connection) is True), 4096)
 
     def log_message(self, *_args) -> None:  # the helper prints its own line per request, without raw input
         pass
 
     def reply(self) -> None:
-        helper, method = self.server.helper, self.command  # type: ignore[attr-defined]
-        length = self.headers.get("Content-Length", "0")
-        if not re.fullmatch(r"[0-9]{1,5}", length) or int(length) > BODY_MAX:
-            (status, body, headers), line = answer(413, {"code": "too_large"}), ("-", f"{method} ?", "")
-            self.close_connection = True
+        server, length = self.server, self.headers.get("Content-Length", "0")
+        body = self.rfile.read(int(length)) if re.fullmatch(r"[0-9]{1,9}", length) and int(length) <= BODY_MAX else None
+        if (body is not None and len(body) < int(length)) or not server.answering(self.connection):  # type: ignore[attr-defined]
+            return  # it ended, or was ended, before the request came whole: no answer, no line
+        if body is None:  # a length that is no number (400), or more than a body may have (413)
+            number = re.fullmatch(r"[0-9]+", length)
+            (status, body, headers), line = answer(413 if number else 400, {"code": "too_large" if number else "bad_request"}), \
+                ("-", f"{self.command} ?", "")
         else:
-            (status, body, headers), line = helper.handle(method, self.path, {k.lower(): v for k, v in self.headers.items()},
-                                                          self.rfile.read(int(length)))
-        helper.say(f"{stamp()} {line[0]} {line[1]} {line[2] or '-'} {json.loads(body).get('code') or status}")
+            (status, body, headers), line = server.helper.handle(  # type: ignore[attr-defined]
+                self.command, self.path, {k.lower(): v for k, v in self.headers.items()}, body)
+        server.helper.say(f"{stamp()} {line[0]} {line[1]} {line[2] or '-'} {json.loads(body).get('code') or status}")  # type: ignore[attr-defined]
+        self.connection.settimeout(REQUEST_S)  # the answer is written in a time of its own
         self.send_response(status)
         for name, value in {**headers, "Content-Length": str(len(body))}.items():
             self.send_header(name, value)
@@ -669,21 +748,69 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 class Server(http.server.ThreadingHTTPServer):
+    """One thread per connection, at most ``cap()`` connections. At the cap a new connection ends the oldest one that is
+    still sending its request (one being answered is never ended); one ended so counts until its thread is gone, up to
+    twice the cap. When no connection can be ended, the new one is closed with no thread."""
+
     daemon_threads = True
     allow_reuse_address = os.name != "nt"  # Windows: SO_REUSEADDR would let another program take the same port
 
     def __init__(self, helper: Helper, port: int) -> None:
-        self.helper = helper
+        # conns: True while it sends its request, False while it is answered, None once ended for the cap.
+        self.helper, self.slots, self.conns, self.ending, self.files = helper, threading.Lock(), {}, 0, open_files()
         super().__init__(("127.0.0.1", port), Handler)  # loopback only: Continuo comes through a tunnel the person sets up
+
+    def cap(self) -> int:  # a quarter of the open files the process may have, at most CONNECTIONS_MAX
+        return max(1, min(CONNECTIONS_MAX, self.files // 4))
 
     def server_bind(self) -> None:
         if os.name == "nt":
-            import socket
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
+    def get_request(self):  # noqa: ANN201 - (socket, address)
+        try:
+            return super().get_request()
+        except OSError as exc:  # no file handle or memory free: the connection still waits, so wait too rather than turn a core
+            if exc.errno in (errno.EMFILE, errno.ENFILE, errno.ENOBUFS, errno.ENOMEM):
+                time.sleep(0.1)
+            raise
+
+    def process_request(self, request, client_address) -> None:  # noqa: ANN001
+        cap = self.cap()
+        with self.slots:
+            live = len(self.conns) - self.ending
+            oldest = next((sock for sock, state in self.conns.items() if state is True), None) if live >= cap else None
+            refused = len(self.conns) >= 2 * cap or (live >= cap and oldest is None)
+            if not refused:
+                if oldest is not None:
+                    self.conns[oldest], self.ending = None, self.ending + 1
+                self.conns[request] = True
+        if refused:
+            return request.close()  # no thread for it
+        if oldest is not None:
+            with contextlib.suppress(OSError):
+                oldest.shutdown(socket.SHUT_RDWR)  # its thread reads the end (or looks within READ_POLL_S) and goes
+        return super().process_request(request, client_address)
+
+    def answering(self, sock: socket.socket) -> bool:
+        """True once a request has come whole: from then on its connection is not ended for the cap."""
+        with self.slots:
+            if self.conns.get(sock) is not True:
+                return False
+            self.conns[sock] = False
+            return True
+
+    def shutdown_request(self, request) -> None:  # noqa: ANN001
+        with self.slots:
+            if self.conns.pop(request, False) is None:
+                self.ending -= 1
+        super().shutdown_request(request)
+
     def handle_error(self, request, client_address) -> None:  # noqa: ANN001 - a fixed line, never the request's text
-        self.helper.say(f"{stamp()} a request ended with {sys.exc_info()[0].__name__}")
+        failed = sys.exc_info()[1]  # a connection's end, its time or its size is no fault of the helper's
+        if self.conns.get(request) is False and not isinstance(failed, (ConnectionError, TimeoutError)):
+            self.helper.say(f"{stamp()} a request ended with {type(failed).__name__}")
 
 
 def start_serve(args: argparse.Namespace, say=print) -> tuple[Server, Helper, int]:
@@ -707,17 +834,36 @@ def start_serve(args: argparse.Namespace, say=print) -> tuple[Server, Helper, in
     say(f"Continuo model helper {helper.id}\n  models   {helper.models}\n  listens  {host}:{port} (loopback only: reach it "
         f"through a tunnel, for example ssh -N -L 127.0.0.1:18190:127.0.0.1:{port})\n  catalog  {helper.catalog['sha256'][:8]}, "
         f"{helper.catalog['offered']} of {helper.catalog['files']} files offered\n  limit    {amount(args.max_bytes)} bytes "
-        f"written in this run\n  clients  {', '.join(names) or 'none yet (pair one with: pair --name <client>)'}\nCtrl+C ends it.")
+        f"written in this run; up to {server.cap()} connections at a time, each request within {REQUEST_S:g} s\n"
+        f"  clients  {', '.join(names) or 'none yet (pair one with: pair --name <client>)'}\nCtrl+C ends it.")
     return server, helper, lock
 
 
-def serve(args: argparse.Namespace) -> None:
-    notes: queue.SimpleQueue = queue.SimpleQueue()  # a paused console (a selection on Windows) holds no request or transfer
-    printer = threading.Thread(target=lambda: [print(text, flush=True) for text in iter(notes.get, None)], daemon=True)
+def console() -> tuple:
+    """(say, end) for serve: a thread of its own prints, so a paused console (a selection on Windows) holds no request or
+    transfer; while it is held, at most CONSOLE_MAX lines wait and later ones are dropped."""
+    notes: queue.Queue = queue.Queue(CONSOLE_MAX)  # deque(..., maxlen=0) below runs a loop and keeps nothing of it
+    printer = threading.Thread(target=lambda: collections.deque((print(text, flush=True) for text in iter(notes.get, None)), maxlen=0),
+                               daemon=True)
     printer.start()
-    server, helper, lock = start_serve(args, say=notes.put)
+
+    def say(text: str) -> None:
+        with contextlib.suppress(queue.Full):
+            notes.put_nowait(text)
+
+    def end() -> None:
+        with contextlib.suppress(queue.Full):
+            notes.put(None, timeout=5)
+        printer.join(5)
+    return say, end
+
+
+def serve(args: argparse.Namespace) -> None:
+    say, end = console()
+    server, helper, lock = start_serve(args, say=say)
     ended = threading.Event()  # the pairing file is read once a second
-    threading.Thread(target=lambda: [helper.look() for _ in iter(lambda: ended.wait(LOOK_S), True)], daemon=True).start()
+    threading.Thread(target=lambda: collections.deque((helper.look() for _ in iter(lambda: ended.wait(LOOK_S), True)), maxlen=0),
+                     daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -729,8 +875,7 @@ def serve(args: argparse.Namespace) -> None:
         ended.set()
         server.server_close()
         os.close(lock)
-        notes.put(None)
-        printer.join(5)
+        end()
 
 
 def size(text: str) -> int:

@@ -18,6 +18,8 @@ import importlib.util
 import json
 import os
 import stat
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -29,6 +31,7 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 HELPER_PATH = REPO / "tools" / "model-helper" / "continuo_model_helper.py"
+LAUNCH = REPO / "tests" / "backend" / "model_helper_launch.py"
 REAL_SOURCES = json.loads((REPO / "workflows" / "model-sources.json").read_text(encoding="utf-8"))
 ENGINE = "http://192.0.2.10:8188"
 LORA = "loras/krea2/krea2_general_edit_v2.safetensors"
@@ -324,6 +327,38 @@ class HelperCase(unittest.TestCase):
     def stop_all(self) -> None:
         for entry in list(self.running):
             self.stop_serve(entry[1])
+
+    def stand_in(self) -> tuple:
+        """Hugging Face's stand-in for a helper process, this test's source list in a file, and a pairing key."""
+        stand_in = HubServer()
+        self.addCleanup(stand_in.close)
+        stand_in.content[self.sources["models"][LORA]["url"].split("huggingface.co", 1)[1]] = self.data[LORA]
+        sources = self.tmp / "sources.json"
+        sources.write_text(json.dumps(self.sources), encoding="utf-8")
+        return stand_in, sources, self.pair()
+
+    def launched(self, stand_in: HubServer, sources: Path, hard_links: bool, open_files: int | None = None) -> subprocess.Popen:
+        """serve as a process of its own (tests/backend/model_helper_launch.py); ``open_files`` lowers its limit of open
+        files (POSIX). Its console lines gather in ``.lines``; the port is ``self.port``."""
+        env = {**os.environ, **({"CMH_TEST_OPEN_FILES": str(open_files)} if open_files else {})}
+        process = subprocess.Popen([sys.executable, "-u", str(LAUNCH), str(stand_in.port), str(sources), "1" if hard_links else "0", "serve",
+                                    "--models", str(self.models), "--state", str(self.state), "--port", "0"],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+        for line in process.stdout:
+            if line.strip().startswith("listens"):
+                self.port = int(line.split()[1].split(":")[1])
+                process.lines = [line]
+                process.drain = threading.Thread(target=lambda: process.lines.extend(process.stdout), daemon=True)
+                process.drain.start()
+                return process
+        process.wait(10)
+        raise AssertionError("the helper did not start")
+
+    @staticmethod
+    def ended(process: subprocess.Popen) -> None:
+        process.wait(20)
+        process.drain.join(10)
+        process.stdout.close()
 
     def client(self, name: str = "workstation", key: str | None = None, session: bool = True, **kwargs) -> Client:
         client = Client(self.port, name, key or self.pair(name), **kwargs)

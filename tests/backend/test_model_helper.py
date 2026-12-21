@@ -144,6 +144,7 @@ class ModelHelperServeTests(HelperCase):
         self.assertIn(f"Continuo model helper {helper.id}", banner)
         self.assertIn(f"catalog  {helper.catalog['sha256'][:8]}, 49 of 58 files offered", banner)
         self.assertIn("limit    100 000 000 000 bytes written in this run", banner)
+        self.assertRegex(banner, r"up to \d+ connections at a time, each request within 10 s")
         with mock.patch.object(self.H, "serve") as serve:
             self.H.main(["serve", "--models", str(self.models)])
         self.assertEqual((serve.call_args[0][0].port, serve.call_args[0][0].max_bytes), (8190, 100_000_000_000))
@@ -235,18 +236,25 @@ class ModelHelperServeTests(HelperCase):
             self.assertEqual(client.session(challenge=old)[1], {"code": "challenge_expired"})
         self.assertEqual(client.session(key=b"B" * 24)[:2], (401, {"code": "not_paired"}))
         self.assertEqual(Client(self.port, "nobody", key).session()[:2], (401, {"code": "not_paired"}))  # the same answer
+        body = json.dumps({"client": "workstation", "challenge": client.hello(), "client_nonce": nonce(), "catalog_sha256": "0" * 64,
+                           "engine": ENGINE}).encode()
+        status, out, _headers = client.send("POST", "/v1/session", body)  # no signature header at all
+        self.assertEqual((status, json.loads(out)), (401, {"code": "not_paired"}))
         self.assertEqual(client.session(more="x")[:2], (400, {"code": "bad_request"}))
         self.assertEqual(client.session(engine="file:///etc")[:2], (400, {"code": "bad_request"}))
         status, out, signed = client.session()
         self.assertEqual((status, signed, out["helper"], out["next_seq"]), (200, True, self.running[0][1].id, 1))
         self.assertEqual((out["catalog"]["files"], out["catalog"]["offered"]), (58, 49))
 
-    def test_wrong_sessions_are_slowed_down_but_a_correctly_signed_one_never_gets_429(self) -> None:
-        self.serve()
+    def test_more_than_five_wrong_sessions_in_a_minute_get_429_but_a_correctly_signed_one_never_does(self) -> None:
+        helper = self.serve()
         client = Client(self.port, "workstation", self.pair())
         codes = [client.session(key=b"C" * 24)[0] for _ in range(8)]
         self.assertEqual(codes, [401] * 5 + [429] * 3)
+        self.assertEqual(len(helper.wrong), self.H.WRONG_MAX + 1)  # however many come, only the last ones are kept
         self.assertEqual(client.session()[:1], (200,))
+        with mock.patch.object(helper, "clock", lambda: time.time() + 61):  # a minute later the count starts again
+            self.assertEqual(client.session(key=b"C" * 24)[0], 401)
 
     def test_a_pairing_is_bound_to_the_engine_of_its_first_session_and_the_models_folder_of_this_serve(self) -> None:
         helper = self.serve()
@@ -283,6 +291,9 @@ class ModelHelperServeTests(HelperCase):
         self.assertEqual(sum(1 for s in helper.sessions.values() if s["client"] == "workstation"), 8)
         with mock.patch.object(helper, "clock", lambda: time.time() + 901):
             self.assertEqual(more[1].call("POST", "/v1/check", {"files": [self.item(VAE)]})[0], 401)
+        laptop = self.client("laptop")  # "replaces" ends a session of its own pairing only
+        self.assertEqual(Client(self.port, "workstation", key).session(replaces=laptop.sid)[:1], (200,))
+        self.assertEqual(laptop.call("POST", "/v1/check", {"files": [self.item(VAE)]})[0], 200)
 
     def test_a_call_with_another_seq_session_or_signature_is_refused_unsigned_and_moves_nothing(self) -> None:
         self.serve()
@@ -298,6 +309,9 @@ class ModelHelperServeTests(HelperCase):
         client.skey, client.seq = good, 1
         self.assertEqual(client.call("POST", "/v1/check", body)[:1], (200,))
         self.assertEqual(client.call("POST", "/v1/check", body, seq=1)[0], 401)  # a call held back and sent again
+        status, out, _headers = client.send("POST", "/v1/check", json.dumps(body).encode(), {"X-CMH-Session": client.sid, "X-CMH-Seq": "2"})
+        self.assertEqual((status, json.loads(out)), (401, {"code": "no_session"}))  # no signature header at all
+        self.assertEqual(client.call("POST", "/v1/check", body, seq=2)[:1], (200,))  # and its seq was not used
         self.assertEqual(client.send("POST", "/v1/elsewhere")[:1], (404,))
         self.assertEqual(client.send("POST", "/v1/check", b"x" * 5000)[:1], (413,))
 
