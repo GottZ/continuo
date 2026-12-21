@@ -1566,6 +1566,7 @@ print(json.dumps(out))
   // 29. WP10: action bar without layout jump (A1), Recent opens in Image (A6)
   if (want('WP10')) await timed('WP10', require('./page-live/wp10.cjs')(PL))
   if (want('Import')) await timed('Import', require('./page-live/import.cjs')(PL))
+  if (want('ImageSavedJobs')) await timed('ImageSavedJobs', require('./page-live/image-saved-jobs.cjs')(PL))
   if (want('ImageKeep')) await timed('ImageKeep', require('./page-live/image-keep.cjs')(PL)) // lane img-persist: Image edits kept with the project
   if (want('EngineReasons')) await timed('EngineReasons', require('./page-live/engine-reasons.cjs')(PL)) // w39-p2-tester2: one true reason (no engine, missing files), never "in place" over a missing file
   if (want('ImageModels')) await timed('ImageModels', require('./page-live/image-models.cjs')(PL)) // lane img-models: only what rendered is offered

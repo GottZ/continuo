@@ -226,7 +226,7 @@ def test_every_insert_update_and_delete_of_a_job_row_by_any_writer_moves_the_cha
 def test_the_scope_filter_checks_each_context_once_not_each_job():
     from tests.backend.helpers import load_repository_plugin_api
     api = load_repository_plugin_api()
-    rows = [{"image_producer_job_id": f"imgjob_{n:032x}", "reason_code": "workflow-snapshot-mismatch", "reason": "r",
+    rows = [{"image_producer_job_id": f"imgjob_{n:032x}", "reason_code": "workflow-pin-unknown", "reason": "r",
              "created_at": 1.0, "context_id": "imgctx_" + ("a" if n % 2 else "b") * 32} for n in range(400)]
     checked = []
 

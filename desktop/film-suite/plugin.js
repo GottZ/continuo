@@ -57581,6 +57581,7 @@ var FIM_CSS = `
 .fim-kbd{font-size:var(--fw-fs,.75rem);font-weight:500;opacity:.75;padding-left:8px;border-left:1px solid currentColor}
 .fim-issue{font-size:var(--fw-fs,.75rem);color:var(--ui-red,#e75e78);overflow-wrap:anywhere}
 .fim-issue.is-waiting{color:var(--ui-text-secondary)}
+.fim-saved-jobs{flex:none;padding:4px 12px}
 .fim-label{margin:0;font-size:var(--fw-fs,.75rem);font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--fim-dim);white-space:nowrap}
 .fim-hint{font-size:var(--fw-fs,.75rem);color:var(--fim-dim);min-width:0;overflow:hidden;text-overflow:ellipsis}
 .fim-row{display:flex;align-items:center;gap:6px;min-width:0}
@@ -71221,8 +71222,8 @@ function markResent(jobs) {
   if (!map.size) return jobs;
   return jobs.map((job) => job && job.state === "failed" && job.module === "shoot" && map.has(job.jobId) ? { ...job, resentBy: map.get(job.jobId) || "pending" } : job);
 }
-var filmSuiteJobsQuery = (ownerScope) => ({
-  queryKey: [ID, "film-suite", "jobs", ownerScope],
+var filmSuiteJobsQuery = (ownerScope, contextEpoch2) => ({
+  queryKey: [ID, "film-suite", "jobs", ownerScope, contextEpoch2],
   queryFn: async () => {
     const payload = await rest("/jobs/list", {
       method: "POST",
@@ -71234,13 +71235,14 @@ var filmSuiteJobsQuery = (ownerScope) => ({
     }
     return {
       jobs: payload.jobs.map(normalizeListedJob).filter(Boolean),
+      imageUnreadable: payload.image_unreadable ?? (payload.sources?.image === "ok" ? null : void 0),
       sources: payload.sources && typeof payload.sources === "object" ? payload.sources : {}
     };
   }
 });
-function useFilmSuiteJobs(ownerScope, { visible = true, busy: busy2 = false } = {}) {
+function useFilmSuiteJobs(ownerScope, { visible = true, busy: busy2 = false, contextEpoch: contextEpoch2 = 0 } = {}) {
   const every = usePollInterval(FILM_SUITE_JOBS_POLL_MS, FILM_SUITE_JOBS_SAFETY_MS, { visible, busy: busy2 });
-  const query = useQuery3({ ...filmSuiteJobsQuery(ownerScope), refetchInterval: every == null ? false : every, enabled: Boolean(rest) });
+  const query = useQuery3({ ...filmSuiteJobsQuery(ownerScope, contextEpoch2), refetchInterval: every == null ? false : every, enabled: Boolean(rest) });
   const refetch = query.refetch;
   usePluginEvent("jobs.changed", (payload) => {
     if (payload.owner_scope && payload.owner_scope !== ownerScope) return;
@@ -89547,7 +89549,16 @@ function useImageState(ctx) {
   const [thumbs2, setThumbs] = useState({});
   const [contexts, setContexts] = useState([]);
   const [loadingContexts, setLoadingContexts] = useState(false);
-  const moduleState = context && context.modules && context.modules.image && typeof context.modules.image.message === "string" ? context.modules.image : null;
+  const image = context?.modules?.image;
+  const moduleState = typeof image?.message === "string" ? image : null;
+  const listedUnreadable = ctx.options.jobsImageUnreadable;
+  const savedJobs = listedUnreadable === void 0 ? image?.unreadable_jobs?.jobs : listedUnreadable?.jobs;
+  let savedJobsNotice = "";
+  if (image?.state !== "unavailable" && Array.isArray(savedJobs) && savedJobs.length) {
+    savedJobsNotice = "Saved picture jobs set aside";
+    if (savedJobs.every((job2) => job2?.reason_code === "workflow-pin-unknown")) savedJobsNotice += " · Unknown setup";
+    else if (savedJobs.every((job2) => job2?.reason_code === "job-schema")) savedJobsNotice += " · Newer Continuo version";
+  }
   const reloadContexts = useCallback(async () => {
     if (!ownerScope) {
       setContexts([]);
@@ -89921,6 +89932,7 @@ function useImageState(ctx) {
     issue,
     setIssue: setIssue2,
     busy: busy2,
+    savedJobsNotice,
     setBusy,
     varyRunning,
     setVaryRunning,
@@ -91698,6 +91710,7 @@ function useImageWorkbench(options = {}) {
     issue,
     setIssue: setIssue2,
     busy: busy2,
+    savedJobsNotice,
     setBusy,
     varyRunning,
     setVaryRunning,
@@ -92184,6 +92197,7 @@ function useImageWorkbench(options = {}) {
     setImageBasis,
     job,
     issue,
+    savedJobsNotice,
     busy: busy2,
     varyRunning,
     setVaryRunning,
@@ -94039,10 +94053,10 @@ function dependencyWaiting(text2) {
 
 // desktop/film-suite/src/image/module/film-suite-image-module.js
 var IMAGE_INSP_W = 300;
-function FilmSuiteImageModule({ visible, onOpenLarge, onOpenMedia, onOpenJobs, onWakeShoot }) {
+function FilmSuiteImageModule({ visible, jobsImageUnreadable, onOpenLarge, onOpenMedia, onOpenJobs, onWakeShoot }) {
   const [view, setView] = useState("result");
   const [compare2, setCompare] = useState(null);
-  const w = useImageWorkbench({ freePromptFirst: true, noTemplates: true, seedModes: true, surfaceVisible: visible, onReveal: (next) => {
+  const w = useImageWorkbench({ freePromptFirst: true, noTemplates: true, seedModes: true, surfaceVisible: visible, jobsImageUnreadable, onReveal: (next) => {
     setView((current2) => keepEditOnOpen(current2, next));
     setCompare(null);
   } });
@@ -95397,6 +95411,7 @@ function FilmSuiteImageModule({ visible, onOpenLarge, onOpenMedia, onOpenJobs, o
           }, "lora") : null,
           editOn || w.imageTarget.descriptor ? null : jsxs73(FwSection, { id: "sampling", testid: "fim-sampling", title: "Sampling", icon: "sliders", summary: `${sampling.steps} steps · CFG ${fimNumberText(sampling.cfg)}`, open: secOpen(samplingOpen), onToggle: secToggle(samplingOpen, setSamplingOpen), children: genRows.slice(0, 3) }, "sampling")
         ] }) }, "body"),
+        w.savedJobsNotice ? jsx87("div", { className: "fim-issue is-waiting fim-saved-jobs", role: "status", "data-testid": "fim-saved-jobs-notice", children: w.savedJobsNotice }, "saved-jobs") : null,
         jsxs73(InspectorFooter, { skin: "image", className: "fw-insp-f fw-insp-f-row", children: [
           jsx87("div", { className: cn30("fw-cue", !moreBelow && "is-gone"), "aria-hidden": "true", "data-testid": "fim-more" }, "cue"),
           jsx87("div", { className: "fw-sheetbtns", role: "group", "aria-label": "Open a side sheet", children: inspTabs.map((tab2) => jsx87(FwButton, { variant: "ghost", icon: { controls: "sliders", layers: "layers", history: "history" }[tab2.id], "aria-label": tab2.label, title: tab2.label, "data-testid": `fw-sheet-btn-${tab2.id}`, "aria-pressed": sheetValue === tab2.id, onClick: () => sheetValue === tab2.id ? setSheet("") : pickSheet(tab2.id) }, tab2.id)) }, "sb"),
@@ -135398,7 +135413,7 @@ function FilmSuiteWorkspace({ startOpen, chooser, decision, windowId }) {
     hasItem: (id) => Boolean(id) && feed.items.some((entry2) => entry2.id === id)
   };
   usePluginEventsSession();
-  const jobsQuery = useFilmSuiteJobs(ownerScope, { visible: !startOpen });
+  const jobsQuery = useFilmSuiteJobs(ownerScope, { visible: !startOpen, contextEpoch: context?.contextEpoch });
   const frameJobs = useValue48($frameJobs) || {};
   const listedJobs = jobsQuery.data ? markResent(jobsQuery.data.jobs) : [];
   const ownExport = new Set(Object.values(frameJobs).filter((j) => j && j.module === "export").map((j) => j.jobId));
@@ -135585,7 +135600,7 @@ function FilmSuiteWorkspace({ startOpen, chooser, decision, windowId }) {
             "data-testid": "film-suite-module",
             children: [
               mounted.script ? jsx187("div", { className: "fsp-slot", hidden: module !== "script", "data-slot": "script", children: jsx187(ScriptPage, { project, query: scriptQuery, onOpenProject: changeProject, visible: !startOpen && !inMedia && module === "script" }) }) : null,
-              mounted.image ? jsx187("div", { className: "fsp-slot", hidden: module !== "image", "data-slot": "image", children: jsx187(FilmSuiteImageModule, { visible: !startOpen && !inMedia && module === "image", onOpenLarge: openLarge, onUseInShoot: openingFrame, onOpenMedia: () => openMedia(null), onOpenJobs: () => setJobsOpen(true), onWakeShoot: wakeShoot }) }) : null,
+              mounted.image ? jsx187("div", { className: "fsp-slot", hidden: module !== "image", "data-slot": "image", children: jsx187(FilmSuiteImageModule, { visible: !startOpen && !inMedia && module === "image", jobsImageUnreadable: jobsQuery.data?.imageUnreadable, onOpenLarge: openLarge, onUseInShoot: openingFrame, onOpenMedia: () => openMedia(null), onOpenJobs: () => setJobsOpen(true), onWakeShoot: wakeShoot }) }) : null,
               mounted.shoot ? jsx187("div", { className: "fsp-slot", hidden: !shootSideOf(module), "data-slot": "shoot", children: jsx187(ShootPane, { tabRequest: shootTab, suite: shootSuite }) }) : null,
               mounted.timeline ? jsx187("div", { className: "fsp-slot", hidden: module !== "timeline", "data-slot": "timeline", children: jsx187(FilmSuiteTimelineModule, { visible: !startOpen && !inMedia && module === "timeline", project, ownerScope, onOpenMedia: (id, opts) => openMedia(id || null, opts), onOpenProject: changeProject }, project ? project.project_id : "none") }) : null
             ]

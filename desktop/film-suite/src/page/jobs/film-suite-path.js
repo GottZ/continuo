@@ -143,8 +143,8 @@ function markResent(jobs) {
   return jobs.map(job => (job && job.state === 'failed' && job.module === 'shoot' && map.has(job.jobId) ? { ...job, resentBy: map.get(job.jobId) || 'pending' } : job))
 }
 
-const filmSuiteJobsQuery = ownerScope => ({
-    queryKey: [ID, 'film-suite', 'jobs', ownerScope],
+const filmSuiteJobsQuery = (ownerScope, contextEpoch) => ({
+    queryKey: [ID, 'film-suite', 'jobs', ownerScope, contextEpoch],
     queryFn: async () => {
       const payload = await rest('/jobs/list', {
         method: 'POST',
@@ -156,14 +156,15 @@ const filmSuiteJobsQuery = ownerScope => ({
       }
       return {
         jobs: payload.jobs.map(normalizeListedJob).filter(Boolean),
+        imageUnreadable: payload.image_unreadable ?? (payload.sources?.image === 'ok' ? null : undefined),
         sources: payload.sources && typeof payload.sources === 'object' ? payload.sources : {}
       }
     }
 })
 
-function useFilmSuiteJobs(ownerScope, { visible = true, busy = false } = {}) {
+function useFilmSuiteJobs(ownerScope, { visible = true, busy = false, contextEpoch = 0 } = {}) {
   const every = usePollInterval(FILM_SUITE_JOBS_POLL_MS, FILM_SUITE_JOBS_SAFETY_MS, { visible, busy })
-  const query = useQuery({ ...filmSuiteJobsQuery(ownerScope), refetchInterval: every == null ? false : every, enabled: Boolean(rest) })
+  const query = useQuery({ ...filmSuiteJobsQuery(ownerScope, contextEpoch), refetchInterval: every == null ? false : every, enabled: Boolean(rest) })
   const refetch = query.refetch
   usePluginEvent('jobs.changed', payload => {
     if (payload.owner_scope && payload.owner_scope !== ownerScope) return
