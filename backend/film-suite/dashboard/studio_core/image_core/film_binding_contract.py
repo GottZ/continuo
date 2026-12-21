@@ -12,10 +12,16 @@ import importlib
 import importlib.util
 import math
 import re
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Callable
+
+# Also loaded by path without the dashboard package.
+_lazy_module_spec = importlib.util.spec_from_file_location(
+    "film_suite_lazy_module", Path(__file__).resolve().parents[2] / "lazy_module.py"
+)
+_lazy_module = importlib.util.module_from_spec(_lazy_module_spec)
+_lazy_module_spec.loader.exec_module(_lazy_module)
 
 
 BINDINGS_V1_SCHEMA = "studio.image-bindings/1"
@@ -67,14 +73,7 @@ def _load_producer_contract() -> Any:
         raise ImportError("accepted image producer contract unavailable")
     if Path(spec.origin).resolve() != accepted_path:
         raise ImportError("accepted image producer contract path mismatch")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    try:
-        spec.loader.exec_module(module)
-    except Exception:
-        sys.modules.pop(spec.name, None)
-        raise
-    return module
+    return _lazy_module.load(spec, check_origin=True)
 
 
 _producer_contract = _load_producer_contract()

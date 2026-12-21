@@ -11,14 +11,23 @@ Music lane frames (``record_start_frame``, ``source_in_frame``,
 """
 from __future__ import annotations
 
+import importlib.util
 from dataclasses import dataclass, field
 from fractions import Fraction
+from pathlib import Path
 from typing import Any, Mapping
 
 from .errors import ExportError
 from .resolver import MusicInfo, SoundInfo, SourceInfo, SourceResolver
 from . import colour
 from .timebase import is_drop_rate, rate_of
+
+# Also loaded by path without the dashboard package.
+_lazy_module_spec = importlib.util.spec_from_file_location(
+    "film_suite_lazy_module", Path(__file__).resolve().parents[1] / "lazy_module.py"
+)
+_lazy_module = importlib.util.module_from_spec(_lazy_module_spec)
+_lazy_module_spec.loader.exec_module(_lazy_module)
 
 SCHEMA = "studio.timeline/1"
 SCHEMAS = (SCHEMA, "studio.timeline/1.1", "studio.timeline/1.2")  # 1.2: clips may keep timing memory (read as plain clips)
@@ -31,17 +40,9 @@ TRANSITION_KINDS = ("dissolve", "dip_black", "dip_white")
 def speed_curve():
     """dashboard/timeline/speed_curve.py, the one record -> source mapping (lane w6-tempo). Loaded by
     path: this package is also loaded on its own (tests, the export route), outside ``dashboard``."""
-    import importlib.util
-    import sys
-    from pathlib import Path
     name = "film_suite_speed_curve"
-    if name not in sys.modules:
-        path = Path(__file__).resolve().parents[1] / "timeline" / "speed_curve.py"
-        spec = importlib.util.spec_from_file_location(name, path)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        spec.loader.exec_module(module)
-    return sys.modules[name]
+    path = Path(__file__).resolve().parents[1] / "timeline" / "speed_curve.py"
+    return _lazy_module.load(importlib.util.spec_from_file_location(name, path))
 
 
 @dataclass(frozen=True)

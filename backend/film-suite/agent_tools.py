@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import logging
 import sys
 import threading
 import typing
@@ -367,6 +368,27 @@ def _answer_failed(data: Any) -> bool:
     return False
 
 
+_logger = logging.getLogger("continuo.agent_tools")
+_plugin_root = Path(__file__).resolve().parent
+
+
+def _trace_failure(name: str, exc: Exception) -> dict[str, str]:
+    where = None
+    frame = exc.__traceback__
+    while frame is not None:
+        filename = frame.tb_frame.f_code.co_filename
+        try:
+            if Path(filename).is_absolute():
+                relative = Path(filename).resolve().relative_to(_plugin_root)
+                where = f"{relative.as_posix()}:{frame.tb_lineno}"
+        except (OSError, RuntimeError, ValueError):
+            pass
+        frame = frame.tb_next
+    # Do not let logging format the exception, traceback or request.
+    _logger.error("%s %s %s", name, type(exc).__name__, where or "unknown")
+    return {"where": where} if where is not None else {}
+
+
 def handlers_for(api: Any = None) -> dict[str, Any]:
     # Explicit api injection is for fixture parity; runtime resolves the host
     # facade at call time so Desktop mounting after tool registration cannot
@@ -375,6 +397,7 @@ def handlers_for(api: Any = None) -> dict[str, Any]:
     for name, method, path, _description in ROUTE_TOOLS:
         def make_handler(name: str, method: str, path: str):
             async def handle(args: dict[str, Any], **_kwargs: Any) -> str:
+                trace = None
                 try:
                     if type(args) is not dict:
                         return _json({"ok": False, "error": {"code": "invalid_agent_request", "message": "Tool arguments must be an object"}})
@@ -387,6 +410,15 @@ def handlers_for(api: Any = None) -> dict[str, Any]:
                         return _json({"ok": False, "error": {"code": "invalid_agent_request", "message": "render_spec is required: continuo_models_catalog answers one per Krea 2 row (family krea2, variants turbo and raw, submit.render_spec); send it with its seed, width and height"}})
                     target_api = api if api is not None else backend_api()
                     app, request_path, headers = _dispatch_target(target_api, method, path, use_host=api is None)
+
+                    async def trace_app(scope, receive, send):
+                        nonlocal trace
+                        try:
+                            await app(scope, receive, send)
+                        except Exception as exc:
+                            trace = _trace_failure(name, exc)
+                            raise
+
                     # The route runs in this task (in-process ASGI): what it sends or writes is Hermes'.
                     caller = getattr(target_api, "_FILM_CALLER", None)
                     token = caller.set("hermes") if caller is not None else None
@@ -395,7 +427,7 @@ def handlers_for(api: Any = None) -> dict[str, Any]:
                         scope_module = getattr(target_api, "_image_film_caller_scope_module", None)
                         marker = scope_module.trusted_agent_call() if scope_module is not None else nullcontext()
                         with marker:
-                            transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+                            transport = httpx.ASGITransport(app=trace_app, raise_app_exceptions=False)
                             async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1", trust_env=False, follow_redirects=False) as client:
                                 response = await client.request(
                                     method, request_path, headers=headers, params=args if method == "GET" else None,
@@ -407,13 +439,17 @@ def handlers_for(api: Any = None) -> dict[str, Any]:
                     try:
                         data = response.json()
                     except ValueError:
-                        return _json({"ok": False, "http_status": response.status_code, "error": {"code": "agent_backend_unavailable", "message": "Continuo returned a non-JSON response"}})
+                        return _json({"ok": False, "http_status": response.status_code, "error": {
+                            "code": "agent_backend_unavailable", "message": "Continuo returned a non-JSON response", **(trace or {}),
+                        }})
                     failed = _answer_failed(data)
                     return _json({"ok": bool(response.is_success and not failed), "http_status": response.status_code, "data": data})
-                except Exception:
-                    # Never include arbitrary provider exception text or request
-                    # bodies (which can carry paths and authentication data).
-                    return _json({"ok": False, "error": {"code": "agent_backend_unavailable", "message": "The Continuo backend is unavailable"}})
+                except Exception as exc:
+                    if trace is None:
+                        trace = _trace_failure(name, exc)
+                    return _json({"ok": False, "error": {
+                        "code": "agent_backend_unavailable", "message": "The Continuo backend is unavailable", **trace,
+                    }})
             return handle
         handlers[name] = make_handler(name, method, path)
     return handlers

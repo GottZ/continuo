@@ -17,11 +17,18 @@ import json
 import os
 import re
 import secrets
-import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator
+
+# Also loaded by path without the dashboard package.
+_lazy_module_spec = importlib.util.spec_from_file_location(
+    "film_suite_lazy_module", Path(__file__).resolve().parents[2] / "lazy_module.py"
+)
+_lazy_module = importlib.util.module_from_spec(_lazy_module_spec)
+_lazy_module_spec.loader.exec_module(_lazy_module)
+
 # These owner modules can also be loaded as isolated top-level packages.
 _migration_spec = importlib.util.spec_from_file_location(
     "film_suite_owner_migration", Path(__file__).resolve().parents[2] / "generation" / "legacy_plugin_migration.py"
@@ -302,12 +309,9 @@ class FilmBindingStore:
         spec = importlib.util.spec_from_file_location("_film_binding_store_path_boundary", path)
         if spec is None or spec.loader is None:
             raise FilmBindingStoreError("path-boundary-unavailable")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
         try:
-            spec.loader.exec_module(module)
+            module = _lazy_module.load(spec, check_origin=True)
         except Exception as exc:
-            sys.modules.pop(spec.name, None)
             raise FilmBindingStoreError("path-boundary-unavailable") from exc
         self._loaded_path_boundary = module
         return module

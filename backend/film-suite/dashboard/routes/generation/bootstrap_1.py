@@ -289,20 +289,16 @@ def _comfy_assets(target_id: str = "minimax-h3-t2v") -> tuple[Any, dict[str, Any
         )
         if manifest_spec is None or manifest_spec.loader is None:
             raise RuntimeError("The local workflow manifest module is unavailable.")
-        manifest_module = importlib.util.module_from_spec(manifest_spec)
-        sys.modules["film_suite_workflow_manifest"] = manifest_module
-        try:
-            manifest_spec.loader.exec_module(manifest_module)
-        finally:
-            sys.modules.pop("film_suite_workflow_manifest", None)
+        manifest_module = _lazy_module.load(manifest_spec, temporary=True)
 
         root = _comfy_workflow_root()
         _comfy_workflow_profile = manifest_module.load_workflow_manifest(
             target_id="minimax-h3-t2v",
             workflow_root=root,
         )
-        _comfy_graph = manifest_module.compile_base_graph(_comfy_workflow_profile)
+        graph = manifest_module.compile_base_graph(_comfy_workflow_profile)
         _comfy_sampling_v2_profile = manifest_module.project_sampling_v2(_comfy_workflow_profile)
+        _comfy_graph = graph
     if target_id == "minimax-h3-t2v-sampling-v2":
         return _comfy_sampling_v2_profile, _comfy_graph
     return _comfy_workflow_profile, _comfy_graph

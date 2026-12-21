@@ -10,10 +10,9 @@ Its tools all start with `continuo_`. Use this skill only for work in Continuo, 
 
 ## First: read suite state
 
-Call `continuo_suite_state` once before anything else. It names the open window, page (`start`, `script`, `music` = Audio,
-`image`, `shoot` = Video, `timeline` = Cut, `deliver`), the open project and the Media column. Every page tool works on
-what the artist sees, so the answer decides the tool family below. No connected window means the artist has no Continuo
-page open: say so, or use the route tools (they work on the project files without a page).
+Call `continuo_suite_state` first: window, page (`start`, `script`, `music` = Audio, `image`, `shoot` = Video,
+`timeline` = Cut, `deliver`), project and Media column. Page tools work on what the artist sees. No window:
+say so, or use route tools on the project files without a page.
 
 ## Intent → tools
 
@@ -33,7 +32,7 @@ page open: say so, or use the route tools (they work on the project files withou
 | The Cut: read, edit verbs, sound tracks, footage; a song or its IN-OUT into the cut (Use in Cut) | `continuo_timeline_*`, `continuo_use_in_cut` |
 | Deliver: check, export, show the package | `continuo_timeline_export*` |
 | Media: list, probe, marks, references, control layers, shot analysis | `continuo_media_*`, `continuo_references_read`, `continuo_reference_use`, `continuo_control_*`, `continuo_scene_*` |
-| Shots, elements and Previz: shot record (size, framing, lens, camera), characters/places/props with versions, a scene's previz set, shot cameras, figures, block a scene as an undoable proposal | `continuo_shot_plan_*`, `continuo_elements_*`, `continuo_previz_*` |
+| Shot record (size, framing, lens, camera), versioned characters/places/props, Previz sets/cameras/figures and undoable scene blocking | `continuo_shot_plan_*`, `continuo_elements_*`, `continuo_previz_*` |
 | Model files and values: which files fit each role of a target, and why not; each page's values per mode and target | `continuo_model_choices`, `continuo_controls` |
 | Jobs and the GPU line | `continuo_jobs_*`, `continuo_gpu_status` |
 | Where ComfyUI runs: read, test or set the address (this machine only) | `continuo_settings_*` |
@@ -101,14 +100,20 @@ actions), a new `revision` (script, cut, marks), a `job_id` whose poll reached a
 `pending`, `withdrawn`, `queued`, `running`, a missing answer or a timeout are not done: say what is still open.
 Generation (video, image, music, voice) runs on the artist's local GPU: submit only when the artist asked for it.
 
+## Deliver
+
+- Ready to deliver? `continuo_timeline_export_check` is preflight. Count `continuo_timeline_qc` only for a file
+  exported from this project at this revision. On a check-only request, offer an export; do not start one.
+- Show the exported file: `continuo_timeline_export_queue`, then `continuo_timeline_export_reveal` for the
+  finished job. Never search for exports in the shell.
+
 ## Consent
 
-The ComfyUI address is a Continuo setting (Hermes Settings › Plugins › Continuo). You may read it, test an address on
-this machine and set or clear one on this machine (`continuo_settings_test`, then `continuo_settings_write`). An address
-on another machine is refused for you: that machine would receive the artist's prompts and pictures, so the artist sets
-it on the settings page. The ComfyUI folder and the models folder (`comfy_root`, `comfy_models`) are settings there too:
-you may read them (`continuo_settings_read`), never set or clear them, because a folder is always the artist's to
-approve.
+ComfyUI available, or why can't I generate? `continuo_settings_read`, `continuo_settings_test`, then
+`continuo_target_health`; never probe in the shell. The address is in Hermes Settings › Plugins › Continuo.
+Test before setting or clearing the local address with `continuo_settings_write`. An address on another machine is refused for you:
+ it would receive the artist's prompts and pictures, so the artist sets it. The folders
+(`comfy_root`, `comfy_models`) are read-only for you; never set or clear them: a folder is always the artist's to approve.
 
 The artist picks folders, files, ratings, keeps and names. Never approve a folder, choose a file, rate or keep on the
 artist's behalf, and never claim an export was imported into another program. The one exception: when the artist asks

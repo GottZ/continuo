@@ -1,4 +1,11 @@
 from __future__ import annotations
+
+_lazy_module_spec = importlib.util.spec_from_file_location(
+    "film_suite_lazy_module", Path(__file__).with_name("lazy_module.py")
+)
+_lazy_module = importlib.util.module_from_spec(_lazy_module_spec)
+_lazy_module_spec.loader.exec_module(_lazy_module)
+
 # Paid providers (w20-cat, catalog rules 9/11): one optional loader for ``generation/paid/``. The local install
 # keeps paid/ and loads it as before; the catalog build omits it and every paid name below is a refusing stand-in.
 # The legacy Classic-FLUX core tool (removed upstream in migration v39) is probed inside paid/flux3_core.py; absent, ``flux3`` reports unavailable and its handlers fail only when invoked.

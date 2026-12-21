@@ -35,9 +35,15 @@ A part-1 frame never takes this path, so its chain stays byte for byte what it w
 from __future__ import annotations
 
 import importlib.util
-import sys
 from pathlib import Path
 from typing import Any, Mapping
+
+# Also loaded by path without the dashboard package.
+_lazy_module_spec = importlib.util.spec_from_file_location(
+    "film_suite_lazy_module", Path(__file__).resolve().parents[1] / "lazy_module.py"
+)
+_lazy_module = importlib.util.module_from_spec(_lazy_module_spec)
+_lazy_module_spec.loader.exec_module(_lazy_module)
 
 BORDER = 4
 _RANGE = "out_range=tv"
@@ -46,13 +52,8 @@ _RANGE = "out_range=tv"
 def frame_math():
     """dashboard/timeline/frame_math.py, the one place of the move's numbers (loaded by path, like speed_curve)."""
     name = "film_suite_frame_math"
-    if name not in sys.modules:
-        path = Path(__file__).resolve().parents[1] / "timeline" / "frame_math.py"
-        spec = importlib.util.spec_from_file_location(name, path)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        spec.loader.exec_module(module)
-    return sys.modules[name]
+    path = Path(__file__).resolve().parents[1] / "timeline" / "frame_math.py"
+    return _lazy_module.load(importlib.util.spec_from_file_location(name, path))
 
 
 def read_frame(raw: Any, item_id: str, invalid) -> dict[str, Any] | None:

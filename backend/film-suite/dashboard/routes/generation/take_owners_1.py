@@ -191,14 +191,8 @@ _AUDIO_FAULT_LOG = __import__("logging").getLogger("film_suite.audio")
 # (this one or another Hermes sharing the home) is never closed.
 
 def _take_owner_module() -> Any:
-    module = sys.modules.get("film_suite_take_owner")
-    if module is None:
-        # Executed in plugin_api's namespace: __file__ is dashboard/plugin_api.py.
-        spec = importlib.util.spec_from_file_location("film_suite_take_owner", Path(__file__).with_name("generation") / "take_owner.py")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules["film_suite_take_owner"] = module
-        spec.loader.exec_module(module)
-    return module
+    spec = importlib.util.spec_from_file_location("film_suite_take_owner", Path(__file__).with_name("generation") / "take_owner.py")
+    return _lazy_module.load(spec)
 
 
 def _take_owners(store: Any) -> Any:

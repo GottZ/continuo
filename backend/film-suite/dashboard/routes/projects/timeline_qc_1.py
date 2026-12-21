@@ -14,16 +14,10 @@ _QC_CACHE_MAX = 64
 
 
 def _qc_module() -> Any:
-    module = sys.modules.get(_QC_MODULE_NAME)
-    if module is not None:
-        return module
     spec = importlib.util.spec_from_file_location(_QC_MODULE_NAME, Path(__file__).with_name("review") / "file_qc.py")
     if spec is None or spec.loader is None:
         raise RuntimeError("The QC module is unavailable.")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[_QC_MODULE_NAME] = module
-    spec.loader.exec_module(module)
-    return module
+    return _lazy_module.load(spec)
 
 
 class TimelineQcRequest(_ProjectRequest):

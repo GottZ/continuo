@@ -13,6 +13,13 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
+# Also loaded by path without the dashboard package.
+_lazy_module_spec = importlib.util.spec_from_file_location(
+    "film_suite_lazy_module", Path(__file__).resolve().parents[2] / "lazy_module.py"
+)
+_lazy_module = importlib.util.module_from_spec(_lazy_module_spec)
+_lazy_module_spec.loader.exec_module(_lazy_module)
+
 try:
     contract = importlib.import_module("film_suite_generation.image_contract")
 except ImportError:  # pragma: no cover - direct isolated module loading
@@ -26,9 +33,7 @@ except ImportError:  # pragma: no cover - direct isolated module loading
         _spec = importlib.util.spec_from_file_location("_image_state_store_contract", _path)
         if _spec is None or _spec.loader is None:
             raise ImportError("image contract unavailable")
-        contract = importlib.util.module_from_spec(_spec)
-        sys.modules[_spec.name] = contract
-        _spec.loader.exec_module(contract)
+        contract = _lazy_module.load(_spec, check_origin=True)
 
 
 IMAGE_OWNER_CLAIM_SCHEMA = "studio.image-owner-claim/1"

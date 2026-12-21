@@ -12,21 +12,10 @@ from __future__ import annotations
 # agent tool (agent_tools.ROUTE_TOOLS) with the answer the page reads.
 
 def _audio_effects_load() -> Any:
-    existing = sys.modules.get("film_suite_audio_effects")
-    if existing is not None:
-        return existing
     spec = importlib.util.spec_from_file_location("film_suite_audio_effects", Path(__file__).with_name("generation") / "audio_effects.py")
     if spec is None or spec.loader is None:
         raise RuntimeError("The effects module is unavailable.")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["film_suite_audio_effects"] = module
-    try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        # A failed import must not leave a half module behind for the next caller.
-        sys.modules.pop("film_suite_audio_effects", None)
-        raise
-    return module
+    return _lazy_module.load(spec)
 
 
 _audio_effects_module = _audio_effects_load()
