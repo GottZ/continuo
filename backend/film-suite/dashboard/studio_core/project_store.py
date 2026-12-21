@@ -529,9 +529,21 @@ def _root_offline(root: str, exc: ProjectError) -> bool:
         return False
     if any(ch in root for ch in "\x00<>\"|?*"):
         return False
-    # Lane p13-prjb finding 5 (cold review p13-prj Minor 3): only a folder on a named drive can be offline (Resolve:
-    # media is offline when its VOLUME is missing). A rooted path without a drive (\\missing) or a folder below an
-    # existing file can never be a folder, so it stays refused as before p13-prj.
+    if os.name == "posix":
+        # A POSIX absolute path has no drive. Only a genuinely missing suffix of a local directory path is offline.
+        if exc.code != "project_not_found" or _local_path.remote_path_reason(root) is not None:
+            return False
+        path = Path(root)
+        try:
+            for prefix in (*reversed(path.parents), path):
+                if not stat.S_ISDIR(prefix.lstat().st_mode):
+                    return False  # an existing file or symlink is not an offline directory
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        return False
+    # On Windows a rooted path without an explicit drive is not a fully qualified local path.
     if not os.path.splitdrive(root)[0]:
         return False
     try:

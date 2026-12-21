@@ -1,10 +1,8 @@
-"""Lane p13-prjb finding 5 (cold review p13-prj Minor 3): ``_root_offline`` needs a drive letter.
+"""Offline approved roots must be absolute local directory paths.
 
-Contract (p13-prjb-task.md, 5): only an absolute path WITH a drive letter (``os.path.splitdrive(root)[0]`` non-empty)
-that does not lie below an existing file can be an offline folder. A rooted path without a drive (``\\missing``) and a
-missing folder under an existing file stay refused as before p13-prj; ``Z:/missing`` and a missing ``C:/.../gone``
-stay offline. Reference: Resolve marks media offline when its VOLUME is missing; a path that cannot be a folder is
-an error, not offline media.
+Windows needs an explicit drive: a rooted Windows path without a drive (``\\missing``) is not offline.
+POSIX has no drive letters; a network-style path is not a local POSIX path. A path under an existing file
+cannot be an offline folder on either platform.
 """
 from __future__ import annotations
 
@@ -59,10 +57,10 @@ def _not_found(api):
     return api.studio_core.ProjectError("project_not_found", "path does not exist")
 
 
-def test_a_rooted_path_without_a_drive_is_never_offline(_api, home, tmp_path):
+def test_a_path_without_a_local_absolute_root_is_never_offline(_api, home, tmp_path):
     root_offline = _api.studio_core.project_store._root_offline
     assert root_offline("\\missing", _not_found(_api)) is False
-    assert root_offline("/missing", _not_found(_api)) is False
+    assert root_offline("/missing" if os.name == "nt" else "//host/share", _not_found(_api)) is False
     opened = _open_with(_api, home, tmp_path / "a", "\\missing")
     assert "project" not in opened, opened
 

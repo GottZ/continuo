@@ -336,12 +336,16 @@ def test_a_write_announces_media_changed_for_the_project(studio):
 def test_a_role_in_an_offline_folder_is_kept_and_reported(studio):
     api, a, shared = studio["api"], studio["a"], studio["shared"]
     assert _write(api, a, "add", str(shared / "renders"))["ok"] is True
+    stored = {a["dir"] / name: (a["dir"] / name).read_bytes() for name in ("project.json", "media_roles.json")}
     unplugged = shared.with_name("shared-unplugged")
     shared.rename(unplugged)  # the drive holding the approved folder is gone for now
     try:
-        assert [w["status"] for w in _read(api, a)["work_folders"]] == ["offline"]
+        offline = _read(api, a)
+        assert offline["ok"] is True, offline
+        assert [w["status"] for w in offline["work_folders"]] == ["offline"]
         assert _listed(api, a)["summary"]["files_found"] == 35  # the project's own folder still lists
         assert _write(api, a, "add", str(shared / "keep"))["reason_code"] == "folder_missing"
+        assert all(path.read_bytes() == before for path, before in stored.items())
     finally:
         unplugged.rename(shared)
     assert [w["status"] for w in _read(api, a)["work_folders"]] == ["active"]
