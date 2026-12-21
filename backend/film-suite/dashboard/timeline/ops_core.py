@@ -873,14 +873,16 @@ def op_place_music(state, args, ctx):
     duration = _int(args["duration_frames"], "duration_frames", 1)
     from .ops_audio import _add_track, _gain  # noqa: PLC0415  (ops_audio imports this module)
     lane = next((t for t in timeline["tracks"] if t["kind"] == "music"), None)
-    if lane is not None and lane.get("music") is not None:
-        _unlocked(lane)["music"] = None
-    track = next((t for t in _audio_tracks(timeline) if t["role"] == "music"), None)
-    track = _unlocked(track if track is not None else _add_track(timeline, "music"))
-    # The song has one representation: a clip placed by Use in Cut (map_id) or, in a cut from before the song
-    # lane, the same song file placed as a plain sound (no map_id) is replaced, not refused as an overlap.
+    legacy = lane is not None and lane.get("music") is not None
     same = "file:" + args["track_sha256"]
-    old = {item["id"] for _t, item in _song_items(timeline) if _t is track and ("map_id" in item or item["source"]["ref"] == same)}
+    matches = [(track, item) for track, item in _song_items(timeline) if item["source"]["ref"] == same]
+    if len(matches) + int(legacy) > 1:
+        fail("song_ambiguous", "Song used more than once in Cut")
+    if legacy:
+        _unlocked(lane)["music"] = None
+    track = matches[0][0] if matches else next((t for t in _audio_tracks(timeline) if t["role"] == "music"), None)
+    track = _unlocked(track if track is not None else _add_track(timeline, "music"))
+    old = {item["id"] for _, item in matches}
     track["items"] = [item for item in track["items"] if item["id"] not in old]
     end = start + duration
     for item in track["items"]:

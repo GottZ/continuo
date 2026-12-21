@@ -41,6 +41,7 @@ ERRORS: dict[str, tuple[bool, str]] = {
     "not_found": (True, "No such id in the current timeline."),
     "locked": (False, "The artist locked the track."),
     "overlap": (False, "The overlay track holds a clip there; overwrite replaces it."),
+    "song_ambiguous": (False, "A file change needs one music clip id."),
     "not_on_storyline": (False, "Overwrite is for overlay tracks; the storyline takes insert or append."),
     "not_adjacent": (True, "Roll needs the clip directly after the left one."),
     "nothing_to_split": (True, "Frame not strictly inside a clip."),

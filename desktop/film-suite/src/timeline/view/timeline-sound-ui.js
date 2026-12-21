@@ -138,6 +138,14 @@ function SoundAdd({ model, edit, project, playhead }) {
   ] })
 }
 
+async function pickReplacementSound(project) {
+  const [path] = await pickPaths({ title: 'Replace sound file', filters: [{ name: 'Sound', extensions: AUDIO_EXTENSIONS }] })
+  if (!path) return null
+  const out = await rest('/projects/timeline/audio/add', { method: 'POST', body: { project_ref: musicProjectRef(project), paths: [path] }, timeoutMs: 300_000 })
+  if (out && out.audio && out.audio[0] && out.audio[0].ref) return out.audio[0].ref
+  throw new Error(out?.error?.message || out?.errors?.[0]?.message || 'Sound file unavailable')
+}
+
 /** Register sound files and place them (one apply): the agent's continuo_timeline_audio_add with place. */
 async function addSoundFiles(project, { paths, role, track, at, expectedRevision }) {
   const projectRef = musicProjectRef(project)
@@ -168,4 +176,4 @@ const SOUND_CSS = MUTE_SOLO_CSS + `
 .tlv-heads{position:relative;z-index:4}
 `
 
-export { AUDIO_EXTENSIONS, SOUND_CSS, SoundAdd, SoundHead, addSoundFiles, peaksCache, useSoundPeaks }
+export { AUDIO_EXTENSIONS, SOUND_CSS, SoundAdd, SoundHead, addSoundFiles, peaksCache, pickReplacementSound, useSoundPeaks }

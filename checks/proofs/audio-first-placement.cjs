@@ -51,8 +51,37 @@ async function checkDuration(range, expected) {
   assert.deepEqual(pages, ['timeline'])
   console.log('frames', expected, 'OK')
 }
+async function checkExisting(count) {
+  const dryRef = 'file:' + 'd'.repeat(64), pages = [], writes = []
+  const items = Array.from({ length: count }, (_, n) => ({ id: 'song' + n, source: { kind: 'media', ref: dryRef }, type: 'clip' }))
+  // A locked use is still a use; it cannot silently disappear from the match count.
+  const tracks = items.map((item, n) => ({ id: 'A' + (n + 1), kind: 'audio', role: 'music', locked: n > 0, items: [item] }))
+  const use = load(async (url, { body }) => {
+    if (url.endsWith('/read')) return { exists: true, revision: 5, state: { active: 'cut', timelines: [{ id: 'cut', rate: { num: 24, den: 1 }, tracks }] } }
+    if (url.endsWith('/audio/add')) { assert(!body.place); return { audio: [{ ref: wetRef, samples: 48000, sample_rate: 48000, channels: 2, name: 'fx.wav' }] } }
+    assert.equal(url, '/projects/timeline/apply')
+    writes.push(body)
+    return { revision: 6 }
+  }, page => pages.push(page))
+  const out = await use({ project_id: 'p' }, { file: true, effects: true, path: 'fx.wav', dryRef, wetRef })
+  if (count === 1) {
+    assert(out.ok && out.placed.revision === 6)
+    assert.deepEqual(pages, ['timeline'])
+    assert.equal(writes.length, 1)
+    assert.equal(writes[0].expected_revision, 5)
+    assert.deepEqual(writes[0].ops[0], { op: 'delete', clips: ['song0'] })
+    assert.equal(writes[0].ops[1].clip.source.ref, wetRef)
+    assert.equal(writes[0].ops[1].track, 'A1')
+  } else {
+    assert.deepEqual(out, { ok: false, reason: 'song_ambiguous' })
+    assert.deepEqual(writes, [])
+    assert.deepEqual(pages, [])
+  }
+  console.log(count, 'matching uses OK')
+}
 ;(async () => {
   for (const mode of ['wrong', 'first', 'conflict']) await check(mode)
+  for (const count of [1, 2]) await checkExisting(count)
   await checkDuration({ start: 0, end: 1 }, 24)
   await checkDuration(null, 32)
 })()

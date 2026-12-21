@@ -90,13 +90,14 @@ export function opPlaceMusic(state, args) {
   const sourceIn = int(pick('source_in_frame', 0), 'source_in_frame', 0)
   const duration = int(args.duration_frames, 'duration_frames', 1)
   const lane = timeline.tracks.find(t => t.kind === 'music')
-  if (lane && lane.music !== null && lane.music !== undefined) unlocked(lane).music = null
-  let track = audioTracks(timeline).find(t => t.role === 'music')
-  track = unlocked(track || addMusicTrack(timeline))
-  // One representation: a Use in Cut clip (map_id) or the same song file placed as a plain sound before the
-  // song lane is replaced, not refused as an overlap.
+  const legacy = Boolean(lane && lane.music != null)
   const same = 'file:' + args.track_sha256
-  const old = new Set(songItems(timeline).filter(([t, i]) => t === track && (has(i, 'map_id') || i.source.ref === same)).map(([, i]) => i.id))
+  const matches = songItems(timeline).filter(([, i]) => i.source.ref === same)
+  if (matches.length + Number(legacy) > 1) fail('song_ambiguous', 'Song used more than once in Cut')
+  if (legacy) unlocked(lane).music = null
+  let track = matches.length ? matches[0][0] : audioTracks(timeline).find(t => t.role === 'music')
+  track = unlocked(track || addMusicTrack(timeline))
+  const old = new Set(matches.map(([, i]) => i.id))
   track.items = track.items.filter(i => !old.has(i.id))
   const end = start + duration
   for (const item of track.items) if (item.record_start_frame < end && start < item.record_start_frame + item.duration_frames) fail('overlap', `the song would overlap ${item.id} on ${track.id}`)

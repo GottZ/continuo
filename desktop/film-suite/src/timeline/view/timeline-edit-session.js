@@ -187,9 +187,12 @@ function useTimelineEditSession(project, doc, refetch) {
    * One artist gesture = one apply. `ops` is a list or a function of the current document state
    * (keys compute their op on the document the previous write produced). Answers the revision or null.
    */
-  const commit = async (ops, label, { remote = false, onDone = null } = {}) => {
+  const commit = async (ops, label, { remote = false, onDone = null, expectedRevision = null } = {}) => {
     const out = await enqueue(async current => {
-      const list = typeof ops === 'function' ? ops(current.state) : ops
+      if (expectedRevision !== null && expectedRevision !== current.revision) {
+        throw Object.assign(new Error(CONFLICT_TEXT), { code: 'timeline_conflict' })
+      }
+      const list = typeof ops === 'function' ? await ops(current.state) : ops
       if (!list || !list.length) return null
       // remote: ops the route completes first (a take's media facts come from the resolver,
       // routes/projects/timeline_1.py _timeline_enrich); the backend validates, nothing previews.
@@ -218,8 +221,8 @@ function useTimelineEditSession(project, doc, refetch) {
           try {
             return { ...(await applyTimelineOps(project, { expectedRevision: current.revision, ops: list, label })), state: local.state }
           } catch (caught) {
-            if (!caught || caught.code !== 'timeline_conflict') throw caught
-            return again(caught) // never more than one retry: a second conflict is shown
+            if (expectedRevision !== null || !caught || caught.code !== 'timeline_conflict') throw caught
+            return again(caught) // Only unpinned gestures may retry against a different revision.
           }
         },
         done: written => {

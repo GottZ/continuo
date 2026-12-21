@@ -147,3 +147,15 @@ def test_fit_to_beats_follows_a_new_map_of_the_same_song_and_repins_it():
         ops.apply_op(state, {"op": "fit_to_beats", "clips": ["c1"], "grid": "downbeat", "map": _map(track="c" * 64, map_id="f" * 64)})
     assert caught.value.code == "music_map_mismatch" and str(caught.value) == "Song map changed"
 
+
+def test_use_in_cut_refuses_to_replace_multiple_uses_of_the_same_song():
+    state = _base()
+    for frame in (0, 40):
+        state, _ = ops.apply_op(state, {"op": "place_audio", "role": "music", "at_frame": frame, "clip": {
+            "source": {"kind": "media", "ref": "file:" + SHA},
+            "media_info": {"frames": 720, "sample_rate": 48000, "channels": 2}, "duration_frames": 24}})
+    before = copy.deepcopy(state)
+    with pytest.raises(schema.TimelineError) as caught:
+        ops.apply_op(state, PLACE)
+    assert caught.value.code == "song_ambiguous"
+    assert state == before
