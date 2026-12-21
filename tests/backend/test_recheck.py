@@ -28,10 +28,11 @@ def test_geometry_and_shared_layout_have_different_dependencies():
     from scripts import recheck
 
     inventory = ["page-live:core", "page-live:MaskB", "page-live:P9Video", "page-live:Layout",
-                 "page-live:R1", "page-live:R2A", "page-live:R2B"]
+                 "page-live:R1", "page-live:R2A", "page-live:R2B", "page-live:Relight", "page-live:Gen", "page-live:Comp"]
     assert recheck.select(inventory, [], ["checks/page-live/maskb.cjs"]) == ["page-live:MaskB"]
     assert recheck.select(inventory, ["page-live:MaskB"], ["desktop/film-suite/src/image/api/geometry-job.js"]) == [
-        "page-live:MaskB", "backend:tests/backend/test_image_geometry_jobs.py",
+        "page-live:MaskB", "page-live:Relight", "page-live:Gen", "page-live:Comp",
+        "backend:tests/backend/test_image_geometry_jobs.py",
     ]
     assert recheck.select(inventory, ["page-live:P9Video"], ["checks/page-live/layout.cjs"]) == [
         "page-live:P9Video", "page-live:Layout", "page-live:R1", "page-live:R2A", "page-live:R2B", "page-live:core",
@@ -71,6 +72,17 @@ def test_gate_inventory_requires_neither_node_nor_browser():
     assert {"page-live:core", "page-live:MaskB", "page-live:P9Video", "page-live:R2A",
             "checks/source-size.cjs"} <= set(jobs)
     assert "page-live:Seed" not in jobs
+
+    from scripts import recheck
+
+    # Each of these sections exercises the shared /image/geometry-job route.
+    geometry = ["page-live:MaskB", "page-live:Relight", "page-live:Gen", "page-live:Comp",
+                "backend:tests/backend/test_image_geometry_jobs.py"]
+    for paths in (["desktop/film-suite/src/image/api/geometry-job.js", "desktop/film-suite/plugin.js"],
+                  ["backend/film-suite/dashboard/generation/image_geometry_jobs.py"]):
+        assert recheck.select(jobs, ["page-live:MaskB"], paths) == geometry
+        with pytest.raises(ValueError, match="unknown job page-live:Relight"):
+            recheck.select([j for j in jobs if j != "page-live:Relight"], ["page-live:MaskB"], paths)
 
 
 def ui_rows():

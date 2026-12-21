@@ -24,6 +24,7 @@ REQUIRED_STEPS = {
     "page-live:core": ("Vocabulary/coverage", "C21/take-name"),
 }
 GEOMETRY = "backend:tests/backend/test_image_geometry_jobs.py"
+GEOMETRY_CHECKS = (MASK, "page-live:Relight", "page-live:Gen", "page-live:Comp", GEOMETRY)
 ZONE = "backend:tests/backend/test_gate_fixed_env.py"
 CACHE = "backend:tests/backend/test_gate_cache.py"
 BACKEND = {GEOMETRY, ZONE, CACHE}
@@ -44,8 +45,8 @@ IMPACT = {
     )),
     "checks/page-live/p9-video.cjs": (VIDEO,),
     "checks/page-live/layout.cjs": (VIDEO, *LAYOUT),
-    "backend/film-suite/dashboard/generation/image_geometry_jobs.py": (MASK, GEOMETRY),
-    "desktop/film-suite/src/image/api/geometry-job.js": (MASK, GEOMETRY),
+    "backend/film-suite/dashboard/generation/image_geometry_jobs.py": GEOMETRY_CHECKS,
+    "desktop/film-suite/src/image/api/geometry-job.js": GEOMETRY_CHECKS,
 }
 
 
