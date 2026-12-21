@@ -70,6 +70,36 @@ def process_started(pid: int) -> int | None:
                 return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
             finally:
                 kernel.CloseHandle(handle)
+        if sys.platform == "darwin":
+            import ctypes
+
+            native_pid = int(pid)
+            if not 1 <= native_pid <= 2_147_483_647:
+                return None
+
+            class _ProcBsdInfo(ctypes.Structure):
+                _fields_ = [("pbi_flags", ctypes.c_uint32), ("pbi_status", ctypes.c_uint32),
+                            ("pbi_xstatus", ctypes.c_uint32), ("pbi_pid", ctypes.c_uint32),
+                            ("pbi_ppid", ctypes.c_uint32), ("pbi_uid", ctypes.c_uint32),
+                            ("pbi_gid", ctypes.c_uint32), ("pbi_ruid", ctypes.c_uint32),
+                            ("pbi_rgid", ctypes.c_uint32), ("pbi_svuid", ctypes.c_uint32),
+                            ("pbi_svgid", ctypes.c_uint32), ("rfu_1", ctypes.c_uint32),
+                            ("pbi_comm", ctypes.c_char * 16), ("pbi_name", ctypes.c_char * 32),
+                            ("pbi_nfiles", ctypes.c_uint32), ("pbi_pgid", ctypes.c_uint32),
+                            ("pbi_pjobc", ctypes.c_uint32), ("e_tdev", ctypes.c_uint32),
+                            ("e_tpgid", ctypes.c_uint32), ("pbi_nice", ctypes.c_int32),
+                            ("pbi_start_tvsec", ctypes.c_uint64), ("pbi_start_tvusec", ctypes.c_uint64)]
+
+            libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+            libproc.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
+                                             ctypes.c_void_p, ctypes.c_int]
+            libproc.proc_pidinfo.restype = ctypes.c_int
+            info = _ProcBsdInfo()
+            size = ctypes.sizeof(info)
+            received = libproc.proc_pidinfo(native_pid, 3, 0, ctypes.byref(info), size)  # PROC_PIDTBSDINFO
+            if received != size or info.pbi_start_tvsec <= 0 or info.pbi_start_tvusec >= 1_000_000:
+                return None
+            return int(info.pbi_start_tvsec) * 1_000_000 + int(info.pbi_start_tvusec)
         stat = Path(f"/proc/{int(pid)}/stat").read_text(encoding="ascii", errors="replace")
         return int(stat.rsplit(")", 1)[1].split()[19])
     except Exception:  # noqa: BLE001 - unknown is an answer
@@ -127,6 +157,25 @@ def boot_time() -> float | None:
             kernel = ctypes.WinDLL("kernel32")
             kernel.GetTickCount64.restype = ctypes.c_uint64
             return time.time() - kernel.GetTickCount64() / 1000.0
+        if sys.platform == "darwin":
+            import ctypes
+
+            class _Timeval(ctypes.Structure):
+                _fields_ = [("tv_sec", ctypes.c_long), ("tv_usec", ctypes.c_int)]
+
+            libc = ctypes.CDLL(None, use_errno=True)
+            libc.sysctlbyname.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
+                                          ctypes.c_void_p, ctypes.c_size_t]
+            libc.sysctlbyname.restype = ctypes.c_int
+            value = _Timeval()
+            length = ctypes.c_size_t(ctypes.sizeof(value))
+            if libc.sysctlbyname(b"kern.boottime", ctypes.byref(value), ctypes.byref(length), None, 0) != 0:
+                return None
+            if length.value < ctypes.sizeof(value):
+                return None
+            if value.tv_sec <= 0 or value.tv_usec < 0 or value.tv_usec >= 1_000_000:
+                return None
+            return float(value.tv_sec) + float(value.tv_usec) / 1_000_000.0
         return time.time() - float(Path("/proc/uptime").read_text(encoding="ascii").split()[0])
     except Exception:  # noqa: BLE001
         return None
