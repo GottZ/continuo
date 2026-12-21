@@ -527,7 +527,7 @@ def _root_offline(root: str, exc: ProjectError) -> bool:
     """True when ``root`` is an absolute folder that cannot be reached now (missing, or its volume unplugged)."""
     if getattr(exc, "code", None) not in ("project_not_found", "project_unavailable") or not os.path.isabs(root):
         return False
-    if any(ch in root for ch in "\x00<>\"|?*"):
+    if os.name != "posix" and any(ch in root for ch in "\x00<>\"|?*"):
         return False
     if os.name == "posix":
         # A POSIX absolute path has no drive. Only a genuinely missing suffix of a local directory path is offline.

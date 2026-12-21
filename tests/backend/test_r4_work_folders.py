@@ -58,7 +58,7 @@ def _approve(api, project: dict, roots: list[Path]) -> None:
 
 
 @pytest.fixture()
-def studio(_api, monkeypatch, tmp_path):  # noqa: F811
+def studio(_api, monkeypatch, tmp_path, request):  # noqa: F811
     api = _api
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "la"))
     monkeypatch.setattr(api, "MEDIA_PROBE_CACHE", {})
@@ -72,7 +72,7 @@ def studio(_api, monkeypatch, tmp_path):  # noqa: F811
     ]
     for p in patches:
         p.start()
-    shared = tmp_path / "shared"
+    shared = tmp_path / getattr(request, "param", "shared")
     a = _make_project(api, tmp_path / "OneSecA", "A")
     b = _make_project(api, tmp_path / "B", "B")
     a_dir = a["dir"]
@@ -333,6 +333,7 @@ def test_a_write_announces_media_changed_for_the_project(studio):
     assert sent == []
 
 
+@pytest.mark.parametrize("studio", ["shared", "Plate?A"] if os.name == "posix" else ["shared"], indirect=True)
 def test_a_role_in_an_offline_folder_is_kept_and_reported(studio):
     api, a, shared = studio["api"], studio["a"], studio["shared"]
     assert _write(api, a, "add", str(shared / "renders"))["ok"] is True
