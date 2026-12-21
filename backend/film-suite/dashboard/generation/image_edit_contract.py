@@ -267,6 +267,7 @@ EDIT_TARGETS: dict[str, dict[str, Any]] = {
     QWEN_TARGET_ID: {
         "family": "qwen-image-2.1",
         "variant": "edit-pe-v3",
+        "negative_allowed": True,
         "preset": "turbo",
         "capability_manifest_sha256": "f851ab0da2a0d64a57a7359d8487c1236b30cfb7d327cdfe35be20264eff79a9",
         "api_graph_sha256": "85aa826d54b868f3cb6cabca239e1d4130e10de17fcd085e5738a15fa863028f",
@@ -506,7 +507,10 @@ def _apply_evidence(value: dict[str, Any], evidence: Mapping[str, Any]) -> None:
         for op, declared in (family.get("operations") or {}).items():
             if not isinstance(declared, dict) or not declared.get("available"):
                 continue
-            entry = evidence.get(declared.get("target_id"))
+            target_id = declared.get("target_id")
+            if EDIT_TARGETS.get(target_id, {}).get("negative_allowed"):
+                declared["negative_allowed"] = True
+            entry = evidence.get(target_id)
             if not isinstance(entry, Mapping) or entry.get("state") != "rendered":
                 declared["unrendered"] = "No render through the Suite on record"
             elif (entry.get("operations") or {}).get(op) == "failed" and declared.get("warning"):

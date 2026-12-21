@@ -116,3 +116,21 @@ def test_a_box_that_is_not_an_object_names_the_keys():
     # keys are named in ``hint`` (the agent's field in the same answer); the message names the box.
     named = caught.value.message + " | " + (caught.value.hint or "")
     assert "bbox" in named and "intent" in named and "Box 1" in caught.value.message, named
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_submit_may_omit_turbo_avoid_but_keeps_the_canonical_record(version):
+    from tests.backend.helpers import load_repository_plugin_api
+
+    req = load_repository_plugin_api().ImageProducerSubmitRequest
+    original = M.default_spec_v2(7, 1024, 1024) if version == 2 else M.default_spec(7, 1024, 1024)
+    wire = {key: value for key, value in original.items() if key != "negative"}
+    common = {"schema": "studio.image-producer-operation/1", "kind": "image_producer_submit",
+              "owner_scope": "film_owner:scratch", "operation_id": "imgop_" + "1" * 32,
+              "prompt": "A paper boat", "seed": 7, "width": 1024, "height": 1024}
+    assert req.model_validate({**common, "render_spec": wire}).render_spec == original
+    assert req.model_validate({**common, "render_spec": original}).render_spec == original
+    assert "negative" not in wire
+    for bad in ({**wire, "profile": "raw"}, {**wire, "negative": "lettering"}):
+        with pytest.raises(ValueError, match="render_spec.*negative"):
+            req.model_validate({**common, "render_spec": bad})

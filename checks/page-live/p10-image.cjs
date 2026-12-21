@@ -21,17 +21,23 @@ module.exports = PL => async () => {
   // The fake edit routes (installed before Edit opens, so the capabilities read is this one).
   await PL.page.evaluate(() => {
     const S = window.__fake
-    S.p10 = { calls: [], refused: [], records: {} }
+    S.p10 = { calls: [], refused: [], records: {}, createBody: null }
+    S.v2cat.omit_unsupported_negative = true
     const hex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, '0')).join('')
     const disc = (rgb) => { const c = document.createElement('canvas'); c.width = 600; c.height = 400; const g = c.getContext('2d'); g.fillStyle = `rgb(${rgb})`; g.beginPath(); g.arc(300, 200, 60, 0, Math.PI * 2); g.fill(); return c.toDataURL('image/png').split(',')[1] }
-    const op = (strength) => ({ available: true, strength })
+    const op = (strength, negative_allowed = false) => ({ available: true, strength, negative_allowed })
     const caps = { schema: 'studio.image-edit-capabilities/1', families: [
-      { family: 'qwen-image-2.1', label: 'Qwen-Image 2.1 Edit', operations: { fill: op(true), replace: op(true), remove: op(true), restyle: op(true), relight: op(false), outpaint: op(false) } },
+      { family: 'qwen-image-2.1', label: 'Qwen-Image 2.1 Edit', operations: { fill: op(true, true), replace: op(true, true), remove: op(true, true), restyle: op(true, true), relight: op(false, true), outpaint: op(false, true) } },
       { family: 'flux2-klein', label: 'FLUX.2 Klein Edit', operations: { fill: op(false), replace: op(false), remove: op(false), restyle: op(false), relight: op(false), outpaint: op(false) } }] }
     const view = rec => ({ schema: 'studio.image-edit-operation/1', kind: 'image_edit_status', owner_scope: rec.scope, edit_id: rec.id, operation_id: rec.op_id, operation: rec.operation, state: 'done',
       variants: rec.jobs.map((id, i) => ({ variant_index: i, seed: rec.seed + i, image_producer_job_id: id, state: 'done', raw_state: 'published', result: 'available' })) })
     const prev = window.fakeRest
     window.fakeRest = async (url, opts = {}) => {
+      if (url === '/projects/image-producer/submit') {
+        const spec = opts.body.render_spec
+        S.p10.createBody = structuredClone(spec)
+        return prev(url, { ...opts, body: { ...opts.body, render_spec: { ...spec, negative: spec.negative ?? '' } } })
+      }
       if (!url.startsWith('/image/edit') || url.startsWith('/image/edits/')) return prev(url, opts)
       if (url.startsWith('/image/edit/capabilities')) return JSON.parse(JSON.stringify(caps))
       if (url === '/image/edit' && opts.method === 'POST') {
@@ -55,6 +61,9 @@ module.exports = PL => async () => {
   await PL.page.fill(q('textarea[aria-label="Prompt"]'), 'a red apple on grey')
   await PL.page.click(q('[data-testid="fim-generate"]'))
   await wait(s => { const i = document.querySelector(s + '[data-testid="image-result"] img'); return i && i.naturalWidth === 600 }, IM, 15000)
+  const wireSpec = await PL.page.evaluate(() => window.__fake.p10.createBody)
+  PL.step(wireSpec?.profile === 'turbo' && wireSpec.cfg === 1 && !Object.hasOwn(wireSpec, 'negative'),
+    'Turbo submits CFG but omits Avoid: ' + JSON.stringify({ profile: wireSpec?.profile, cfg: wireSpec?.cfg, negativeOnWire: Object.hasOwn(wireSpec || {}, 'negative') }))
   await PL.page.click(q('[data-ws="edit"]'))
   await wait(s => Boolean(document.querySelector(s + '[data-testid="fw-emode-generate"]')), IM)
   await PL.page.click(q('[data-testid="fw-dock-tab-controls"]')).catch(() => {})
@@ -159,5 +168,55 @@ module.exports = PL => async () => {
     && a4 && !a4.ok && /Relight has no Strength/.test(reason(a4)) && n1 === n0,
   'P10IMAGE Hermes refusals name the reason: FLUX.2 Klein has no Strength, 1.5 is outside 0..1, Relight has no Strength; no request was sent ' + JSON.stringify({ a2: reason(a2), a3: reason(a3), a4: reason(a4), sent: n1 - n0 }))
   await PL.shot('p10-image-strength')
+
+  await pickOp('Fill'); await pickModel('qwen-image-2.1')
+  const avoid = PL.page.getByTestId('fw-gen-avoid')
+  const shown = await avoid.isVisible()
+  if (shown) await avoid.fill('lettering and logos')
+  await PL.page.click(q('[data-testid="fw-gen-run"]'))
+  await wait(n => window.__fake.p10.calls.length === n, n1 + 1)
+  const firstAvoid = await PL.page.evaluate(() => window.__fake.p10.calls.at(-1))
+  PL.step(shown && firstAvoid?.model?.family === 'qwen-image-2.1' && firstAvoid.negative === 'lettering and logos',
+    'Avoid on the capable Edit model is sent in the request: ' + JSON.stringify({ shown, negative: firstAvoid?.negative }))
+
+  const idleAfter = (calls, layers) => PL.page.waitForFunction(([calls, layers]) => {
+    const g = window.__fake.bridge.state.develop?.generative
+    return window.__fake.p10.calls.length === calls && g && !g.job && g.layers.length === layers && g.layers.every(l => l.ready)
+  }, [calls, layers])
+  await idleAfter(n1 + 1, 5)
+  const newLayer = (await gen()).layers.at(-1).id
+  await PL.shot('knobs-image-avoid-on')
+  await pickModel('flux2-klein')
+  const hidden = !await avoid.isVisible()
+  await PL.page.click(q('[data-testid="fw-gen-run"]'))
+  await idleAfter(n1 + 2, 6)
+  const offBody = await PL.page.evaluate(() => window.__fake.p10.calls.at(-1))
+  await PL.shot('knobs-image-avoid-off')
+  await pickModel('qwen-image-2.1')
+  PL.step(hidden && offBody?.model?.family === 'flux2-klein' && !Object.hasOwn(offBody, 'negative') && await avoid.inputValue() === 'lettering and logos',
+    'Switching away hides and omits Avoid; returning restores the draft')
+  await avoid.fill('draft must not leak into a replay')
+  const oldReplay = await agent('regenerate_layer', { layer: 1 })
+  await idleAfter(n1 + 3, 6)
+  const oldBody = await PL.page.evaluate(() => window.__fake.p10.calls.at(-1))
+  const newReplay = await agent('regenerate_layer', { layer: newLayer })
+  await idleAfter(n1 + 4, 6)
+  const newBody = await PL.page.evaluate(() => window.__fake.p10.calls.at(-1))
+  PL.step(oldReplay?.ok && oldBody?.operation === 'replace' && oldBody?.prompt === hand?.prompt && oldBody?.seed === hand?.seed && !Object.hasOwn(oldBody, 'negative')
+    && newReplay?.ok && newBody?.operation === 'fill' && newBody?.negative === 'lettering and logos',
+    'Regenerate keeps the recorded Avoid value, including its absence on an older layer: ' + JSON.stringify({ newLayer, oldOp: oldBody?.operation, oldNegative: oldBody?.negative, newOp: newBody?.operation, newNegative: newBody?.negative }))
+
+  await PL.page.click(q('[data-testid="fw-emode-crop"]'))
+  await PL.page.waitForSelector(q('[data-testid="fw-op-model"] select'))
+  await PL.page.selectOption(q('[data-testid="fw-op-model"] select'), 'qwen-image-2.1')
+  const outAvoid = PL.page.getByTestId('fw-op-avoid')
+  const outShown = await outAvoid.isVisible()
+  if (outShown) await outAvoid.fill('no lettering in the margin')
+  await PL.page.fill(q('[data-testid="fw-op-left"] input'), '32'); await PL.page.keyboard.press('Tab')
+  await PL.page.click(q('[data-testid="fw-op-run"]'))
+  await wait(n => window.__fake.p10.calls.length === n, n1 + 5)
+  const outBody = await PL.page.evaluate(() => window.__fake.p10.calls.at(-1))
+  PL.step(outShown && outBody?.operation === 'outpaint' && outBody.negative === 'no lettering in the margin',
+    'Avoid on the capable Outpaint model is sent in the request: ' + JSON.stringify({ outShown, negative: outBody?.negative }))
   PL.frame = null; PL.v2Mode = null
 }

@@ -6,7 +6,7 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "e6d387ed1e4ad8abab529c06f14067eceb545054c7fc2e56e5f47fbca8668928"
+      "sha256": "7b59ef2380328432229fb45c6e7e1237af5ca7a5b4a3bf81bbfacba94cd28e52"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
@@ -598,10 +598,10 @@
         "image_box_find.py": "11cd025795f981f326681e769b8c4f7470357926f4a0d33fa3b6ebd6a89c1f4e",
         "image_collect.py": "79ced37e944be8f7a98fd891c94acd179db7f6a8c3f7103bf5ad976a9e0e3eb7",
         "image_compose.py": "f720ba6cdb7a1ae25de46c05efd94361623559784a0082453bdaa3e1f391ce2f",
-        "image_contract.py": "1bcd36ae2c88abe4c5cd32b8ec5ddb2f6152da2c33d9a73f4fe1faeea1ea6656",
+        "image_contract.py": "0efb7c4d4c40d98faa318ca4b3dbe34e65f5dd6e1f2b061cdfdc455db505e6c6",
         "image_coordinator.py": "185ace4837c638991411da02f0a4b0355b15edee14603cddfac04983141996aa",
         "image_edit_capabilities.v1.json": "8ae6e387e3d9542c17491f3af738e8617daf8cbe562f0e25da9391b0b652d8f8",
-        "image_edit_contract.py": "c50883e3bd194f76090859b92ecb81790ea6d0763cb94c33c0b16a3dd762e79c",
+        "image_edit_contract.py": "eff1eaa0d7a929ac5f8fed58adcdf815b83516ebd07dd74b57e9826e42e9b354",
         "image_edit_service.py": "58fa6eb7d18e7f7882a89d3076155669d74aa2249ff2876766510f2e22d9ce35",
         "image_edits_store.py": "1d177b0f2e3f8fe53b7f6ebbc35dc78b361d0106cd5d7474e19310a588ab8f33",
         "image_export.py": "d462213f83e5b820ed0e67fd91ef9a5ac19d72fdf1cd45f10bc1220523af0e38",
@@ -620,7 +620,7 @@
         "krea2_create_adapter.py": "ade1aee3d448016d75ff16130a6ab9c435173e190c63715780b9f9a90ab4f11a",
         "krea2_edit_adapter.py": "edf086595f4f6cb0cfbd1ad8326a34929d3b4d113d2276d1b66fbe1939d726d5",
         "krea2_edit_workflow_adapter.py": "8ff5a43338ab420055e1a9f255b42dfde85c963f1542565c2cde80d71cf6311e",
-        "krea2_render_spec.py": "7a19fdca4c309f8c61b2e2ba18858111d7e108b92753edd1afab162624bb6c91",
+        "krea2_render_spec.py": "7e7fd942e62585db9731c264fb8f2517f221b971f108f52fa7810c016cc34556",
         "legacy_plugin_migration.py": "43251fb2e043cbedc07ff19a2bae9ba9a52aac91b90c449c88a181c31ff971d7",
         "lora_library.py": "8954ae8001fa44a1f6357c3f2a106dd43fdad1daf4cffa52e7562d2ff51f12e6",
         "model_availability.py": "a71f21f70f0c33fa1e477da199d1a97e2f9b1682991f901f9a8c7920af05eba3",
@@ -789,8 +789,8 @@
         "image/model_files_1.py": "457d4d4ee5df0ad20a00f65e376f9ca06fd324c98f5f3795c956152bd4426466",
         "image/preview_1.py": "8862d8f87c8e5a979d4350132757b9d8476b46a8c171bde0c73cd88a3695f8a7",
         "image/preview_bootstrap_1.py": "eab59c5888bcf3504638e980f211bad09795d9b591cfb41e5740802b7ae01597",
-        "image/producer_1.py": "f04161f3de78d1984dd4826e6848f60725f6a52705d30f9271487c7208f2c6cb",
-        "image/producer_models_1.py": "5956a37e8ca7bed826016290ae6fa94110057a06bf464144eb1a5da7ef1a748b",
+        "image/producer_1.py": "932734eb9e9bc01ee7fadc1878ccaffa0f50ea1d8c8a459421f0d94926bacbf0",
+        "image/producer_models_1.py": "e8fc35527a967ef3102ca3f5f8b99532f1e0d1043dbe4f727a3ef6e949f2ebf1",
         "image/source_catalog_1.py": "250e1c82bf4a8c663bff5aec01b76aba722c31ccb96b4f093fe5e8b753fdeca6",
         "image/upscale_1.py": "29f18e999ae5a29199a217f91a3eeb9424f4e52d0a65c62ed5bcd87d320ee77e",
         "image/workflow_1.py": "f0878b01666dad66b8b1ad733e598f6d23ebb9231a60b9288379ead0d936c0fd",

@@ -11,7 +11,7 @@
 import { rest } from "../../../shared/api/runtime.js";
 import { FwButton, FwNumber, FwSection, FwSelect } from "../../../shared/ui/primitives/slider.js";
 import { useEffect, useRef, useState } from "../../../shared/util/react.js";
-import { editB64, editErrText, editHex, editModelsFor, editSha256 } from "./use-image-generative.js";
+import { editB64, editErrText, editHex, editModelsFor, editSha256, editTakesAvoid } from "./use-image-generative.js";
 import { bridgeOperationId } from "../../workbench/parts/bridge-operations.js";
 import { compositeFramePng } from "../../develop/composite.js";
 import { outpaintCarry, outpaintCarryPending } from "../../develop/composite-carry.js";
@@ -62,6 +62,8 @@ const unb64 = s => { const bin = atob(s), out = new Uint8Array(bin.length); for 
 export function useImageOutpaint({ doc, dev = null, crop = null, shown = null, original = null, mode, scope, pictureJob, publish }) {
   const [margins, setMargins] = useState(ZERO)
   const [prompt, setPrompt] = useState('')
+  const [avoidByScope, setAvoidByScope] = useState({})
+  const avoidByModel = avoidByScope[scope] || {}
   const [variants, setVariants] = useState(1)
   const [seed, setSeed] = useState(0)
   const [models, setModels] = useState([])
@@ -93,6 +95,7 @@ export function useImageOutpaint({ doc, dev = null, crop = null, shown = null, o
     const n = Number.isInteger(req.variants) ? Math.max(1, Math.min(VARIANTS_MAX, req.variants)) : variants
     const sd = Number.isInteger(req.seed) ? req.seed : seed
     const fam = typeof req.model === 'string' && req.model ? req.model : model
+    const negative = editTakesAvoid(fam, 'outpaint') ? (avoidByModel[fam] || '').trim() : ''
     if (!doc || !scope || !pictureJob) return { ok: false, reason: why || 'Not ready' }
     if (busy) return { ok: false, reason: 'An edit is running' }
     const bad = outpaintCanvasWhy(m, W, H)
@@ -109,7 +112,7 @@ export function useImageOutpaint({ doc, dev = null, crop = null, shown = null, o
       const base = px && (crop || (original && px !== original())) ? await compositeFramePng(px, doc.w, doc.h, crop) : null
       const body = { schema: 'studio.image-edit-request/1', owner_scope: scope, operation_id: bridgeOperationId(req.bridgeActionId, () => 'imgop_' + editHex(16)) /* w47-q4 */, source: { image_producer_job_id: pictureJob },
         ...(typeof req.bridgeActionId === 'string' && req.bridgeActionId ? { bridge_action_id: req.bridgeActionId } : {}), // w45-s9: the agent's Outpaint names its action
-        operation: 'outpaint', prompt: text || null, variants: n, seed: sd, ...(fam ? { model: { family: fam } } : {}), options: { canvas: { ...m } }, ...(base ? { base: { png_b64: editB64(base.bytes), sha256: await editSha256(base.bytes) } } : {}) }
+        operation: 'outpaint', prompt: text || null, ...(negative ? { negative } : {}), variants: n, seed: sd, ...(fam ? { model: { family: fam } } : {}), options: { canvas: { ...m } }, ...(base ? { base: { png_b64: editB64(base.bytes), sha256: await editSha256(base.bytes) } } : {}) }
       let s = await rest('/image/edit', { method: 'POST', body, timeoutMs: 60_000 })
       if (seq !== seqRef.current) return { ok: false, reason: 'Replaced by a newer edit' }
       if (!s || !s.edit_id) throw new Error((s && s.error && s.error.message) || 'The edit was not accepted')
@@ -247,6 +250,7 @@ export function useImageOutpaint({ doc, dev = null, crop = null, shown = null, o
     ...SIDES.map(num),
     jsxs('div', { className: 'fw-prow', children: [jsx('span', { className: 'fw-lbl', children: 'Canvas' }, 'l'), jsx('span', { className: 'fw-num-t', 'data-testid': 'fw-op-size', children: `${W + margins.left + margins.right} × ${H + margins.top + margins.bottom} px` }, 'v')] }, 'size'),
     jsxs('label', { className: 'fw-gen-field', children: [jsx('span', { className: 'fw-lbl', children: 'Prompt' }, 'l'), jsx('textarea', { className: 'fw-gen-text', rows: 2, value: prompt, placeholder: 'optional', 'data-testid': 'fw-op-prompt', onChange: e => setPrompt(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !why) { e.preventDefault(); run() } e.stopPropagation() } }, 't')] }, 'p'),
+    editTakesAvoid(model, 'outpaint') ? jsxs('label', { className: 'fw-gen-field', children: [jsx('span', { className: 'fw-lbl', children: 'Avoid' }, 'l'), jsx('textarea', { className: 'fw-gen-text', rows: 2, value: avoidByModel[model] || '', maxLength: 2000, 'data-testid': 'fw-op-avoid', onChange: e => { const value = e.target.value; setAvoidByScope(old => ({ ...old, [scope]: { ...old[scope], [model]: value } })) }, onKeyDown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !why) { e.preventDefault(); run() } e.stopPropagation() } }, 't')] }, 'avoid') : null,
     jsxs('div', { className: 'fw-prow', children: [jsx('span', { className: 'fw-lbl', children: 'Variants' }, 'l'), jsx('div', { className: 'fw-pctl', children: jsx(FwNumber, { label: 'Variants', testid: 'fw-op-variants', value: variants, min: 1, max: VARIANTS_MAX, integer: true, onCommit: v => setVariants(Math.max(1, Math.min(VARIANTS_MAX, Math.round(v)))) }) }, 'c')] }, 'n'),
     jsxs('div', { className: 'fw-prow', children: [jsx('span', { className: 'fw-lbl', children: 'Seed' }, 'l'), jsx('div', { className: 'fw-pctl', children: jsx(FwNumber, { label: 'Seed', testid: 'fw-op-seed', value: seed, min: 0, max: 2 ** 31 - 1, integer: true, onCommit: v => setSeed(Math.max(0, Math.round(v))) }) }, 'c')] }, 'sd'),
     jsxs('div', { className: 'fw-btnrow fw-btnrow2', children: [

@@ -31,6 +31,7 @@ export function layerRead(raw) {
   if (!id) return null
   const variant = Number.isInteger(raw.variant) && raw.variant >= 0 && raw.variant < variants ? raw.variant : 0
   const out = { id, edit: raw.edit, op, variants, variant, on: raw.on !== false, prompt: clean(raw.prompt, 400) }
+  if (typeof raw.negative === 'string' && raw.negative.length <= 2000 && raw.negative.trim()) out.negative = raw.negative
   const target = clean(raw.target, 200)
   if (target) out.target = target
   const area = clean(raw.area, 60)

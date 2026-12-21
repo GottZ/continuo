@@ -131,12 +131,13 @@ class ImageProducerSubmitRequest(_ProjectRequest):
             raise ValueError("a basis must name context, work and revision together")
         if self.render_spec is not None:
             # w24-models: shape here; whether ComfyUI can load the files is the submit's named refusal.
-            spec = _image_contract_module().validate_render_spec(self.render_spec, check_files=False)
+            spec = _image_contract_module().validate_submit_render_spec(self.render_spec)
             if (spec["seed"], spec["width"], spec["height"]) != (self.seed, self.width, self.height):
                 raise ValueError("render_spec seed and size must match request")
             if spec.get("schema") == "studio.krea2-render-spec/2" and spec["batch_index"] != 0:
                 # A run is requested as a whole; its members are backend facts.
                 raise ValueError("render_spec batch_index must be 0 in a request")
+            self.render_spec = spec
         return self
 
     @property

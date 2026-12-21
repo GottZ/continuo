@@ -222,6 +222,11 @@ def default_render_spec(seed: int, width: int, height: int) -> dict[str, Any]:
     return default_spec(seed, width, height)
 
 
+def validate_submit_render_spec(value: dict[str, Any]) -> dict[str, Any]:
+    from .krea2_render_spec import validate_submit_spec
+    return validate_submit_spec(value)
+
+
 def validate_render_spec(value: Any, *, check_files: bool = True) -> dict[str, Any]:
     from .krea2_render_spec import validate_spec
     return validate_spec(value, check_files=check_files)
