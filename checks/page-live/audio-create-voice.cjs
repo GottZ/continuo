@@ -7,7 +7,7 @@
 // raw ABC only under "Edit notes"; Stages in words; Length with unit and "Model length"; footer place + time.
 // Item 3: Bars, Sections and the chord row over the YuE2 takes from the note plan. Every step is red on 9bc9514f.
 // The YuE2 note plan is the one YuE2 wrote on the bench (wave 17, take mtake_856f3b220877, seed 831054), copied here.
-module.exports = PL => async () => {
+module.exports = (PL, stopOnly = false) => async () => {
   const page = PL.page
   const SH = '[data-slot="shoot"] '
   const AU = SH + '[data-testid="fmu-create"] '
@@ -48,7 +48,21 @@ module.exports = PL => async () => {
         if (b.expected_revision !== V.state.revision) return { error: { code: 'voice_state_conflict', message: 'changed' } }
         V.writes.push(JSON.parse(JSON.stringify(b.state))); V.state = { ...b.state, revision: V.state.revision + 1 }; return { schema: 'studio.voice-project/1', ...JSON.parse(JSON.stringify(V.state)) }
       }
-      if (url === '/voice/takes') return { takes: [], revision: V.state.revision }
+      if (url === '/jobs/list' && V.voiceTakes) {
+        const t = V.voiceTakes.find(t => t.studio_job_id)
+        return { schema: 'studio.jobs-list/1', owner_scope: b.owner_scope, jobs: [{
+          module: 'shoot', job_id: t.studio_job_id, raw_state: t.state, state: t.state, label: 'Voice take',
+          audio_stop: { family: 'voice', take_id: t.studio_job_id }
+        }], sources: { image: 'ok', shoot: 'ok' } }
+      }
+      if (url === '/voice/takes') return { takes: V.voiceTakes || [], revision: V.state.revision }
+      if (url === '/voice/stop' || url === '/music/gen/stop') {
+        const takes = url === '/voice/stop' ? V.voiceTakes : V.takes
+        const t = takes.find(t => (t.take_id || t.studio_job_id || t.request_id) === b.take_id)
+        if (!t || !['waiting', 'running'].includes(t.state) || b.project_ref.project_id !== 'prj_' + '8'.repeat(32)) throw new Error('Wrong take or project')
+        Object.assign(t, { state: 'cancelled', progress: null, error: 'The take was stopped' })
+        return { state: 'cancelled', engine_stopped: true, message: 'The take was stopped' }
+      }
       if (url === '/voice/generate') { V.generated.push(b); return { line_id: b.line_id, target_id: b.target_id, batch: 'b1', planned: [], warnings: [] } }
       if (url === '/voice/history/read') return { entries: [] }
       if (url === '/voice/history/add') return { entry: { by: 'artist', text: b.text, at: 1 } }
@@ -81,6 +95,59 @@ module.exports = PL => async () => {
     await page.waitForSelector(AU + '[data-testid="aud"][data-state="ready"]', { timeout: 6000 })
     await page.waitForFunction(() => window.__v18.calls.some(c => c.url === '/voice/state/read'), null, { timeout: 6000 })
     await page.waitForSelector(AU + '[data-testid="aud-model"] option[value="omnivoice-clone-v1"]', { state: 'attached', timeout: 6000 })
+  }
+  if (stopOnly) {
+    const denied = []
+    const blockEngine = async route => { denied.push(route.request().url()); await route.abort() }
+    const engine = /^https?:\/\/[^/]+:(8188|8000)(?:\/|$)/
+    await page.route(engine, blockEngine)
+    try {
+      await boot({ width: 1456, height: 900 }, `
+        const V = window.__v18;
+        V.state.lines = [{ id: 'line_000000000001', character: 'Fisher', text: 'The tide is turning.', direction: '' }];
+        V.voiceTakes = [
+          { line_id: V.state.lines[0].id, request_id: 'voice-' + '1'.repeat(32), state: 'waiting', seed: 1 },
+          { line_id: V.state.lines[0].id, studio_job_id: 'studio:00000000-0000-4000-8000-000000000002', state: 'running', progress: .4, seed: 2 }
+        ];
+        V.takes[0] = { ...V.takes[0], state: 'running', seconds: null, file: null, progress: .4 };`)
+      const stopIn = async (testid, path, state) => {
+        const row = page.locator(AU + `[data-testid="${testid}"][data-state="${state}"]`)
+        await row.waitFor({ timeout: 6000 })
+        const stop = row.getByRole('button', { name: /^Stop Take/ })
+        const id = await row.getAttribute('data-id')
+        const visible = await stop.isVisible()
+        PL.step(visible, `AudioStop: ${path} has Stop in its existing ${state} row`)
+        if (!visible) return
+        const box = await row.boundingBox(), button = await stop.boundingBox()
+        PL.step(button.height >= 24 && button.x >= box.x && button.x + button.width <= box.x + box.width &&
+          button.y >= box.y && button.y + button.height <= box.y + box.height, `AudioStop: ${path} Stop fits its row`)
+        if (PL.SHOTS) await page.screenshot({ path: `${PL.SHOTS}/audio-stop-${testid}-before.png` })
+        await stop.focus()
+        await stop.press('Enter')
+        const cancelled = page.locator(AU + `[data-testid="${testid}"][data-id="${id}"][data-state="cancelled"]`)
+        await cancelled.waitFor({ timeout: 6000 })
+        const sent = await page.evaluate(path => window.__v18.calls.filter(c => c.url === path), path)
+        PL.step(sent.length === 1 && sent[0].body.project_ref.project_id === PROJECT.project_id && sent[0].body.take_id === id &&
+          !(await cancelled.getByRole('button', { name: /^Stop Take/ }).count()), `AudioStop: ${path} stops only ${id} and clears its action`)
+        if (PL.SHOTS) await page.screenshot({ path: `${PL.SHOTS}/audio-stop-${testid}-after.png` })
+      }
+      await stopIn('aud-take', '/voice/stop', 'waiting')
+      PL.step(await page.locator(AU + '[data-testid="aud-take"][data-state="running"]').count() === 1,
+        'AudioStop: the other voice take is still running')
+      await page.selectOption(AU + '[data-testid="aud-model"]', 'sa3-small-music-v1')
+      await stopIn('mus-take', '/music/gen/stop', 'running')
+      PL.step(await page.locator(AU + '[data-testid="mus-take"][data-state="ready"]').count() === 1,
+        'AudioStop: the completed music take stays ready')
+      await page.getByTestId('film-suite-jobs-toggle').click()
+      const job = page.locator('[data-testid="film-suite-job"][data-job-id="studio:00000000-0000-4000-8000-000000000002"]')
+      await job.locator('[data-testid="film-suite-job-cancel"]').click({ timeout: 6000 })
+      await page.waitForSelector('[data-testid="film-suite-job"][data-state="cancelled"][data-job-id="studio:00000000-0000-4000-8000-000000000002"]', { timeout: 6000 })
+      const voiceStops = await page.evaluate(() => window.__v18.calls.filter(c => c.url === '/voice/stop'))
+      PL.step(voiceStops.length === 2 && voiceStops[1].body.take_id === 'studio:00000000-0000-4000-8000-000000000002',
+        'AudioStop: Jobs stops the existing voice job by its ledger ID')
+      PL.step(denied.length === 0, 'AudioStop: no request to a protected engine port')
+    } finally { await page.unroute(engine, blockEngine); PL.frame = null }
+    return
   }
   const facts = () => page.evaluate(s => {
     const q = sel => document.querySelector(s + sel), all = sel => [...document.querySelectorAll(s + sel)]

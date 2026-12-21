@@ -1,10 +1,15 @@
 """Stop one audio take through its real worker and one of two stand-in engines."""
+import asyncio
+import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
 import pytest
+from fastapi import FastAPI
+from starlette.testclient import TestClient
 
 from tests.backend.helpers import load_repository_plugin_api
+from tests.backend.test_agent_route_tools import load_tools
 from tests.backend.test_job_stays_on_its_engine import engines  # noqa: F401
 
 
@@ -111,6 +116,9 @@ def test_stop_only_the_owned_take(api, engines, monkeypatch, tmp_path, family, w
             elif when != "waiting":
                 assert arrived.wait(5), a.requests
             a.prompts["foreign-a"] = foreign
+            if when == "running":
+                job = next(row for row in api._video_jobs_for_scope_before_line(pid, 20) if row.get("audio_stop"))
+                assert job["audio_stop"] == {"family": family, "take_id": tid if family == "music" else job["job_id"]}
             if when == "away":
                 a.offline = True
             monkeypatch.setenv("FILM_SUITE_COMFY_URL", b.origin)
@@ -118,6 +126,24 @@ def test_stop_only_the_owned_take(api, engines, monkeypatch, tmp_path, family, w
             def request_stop():
                 requesting.set()
                 return stop(tid)
+            if when == "waiting":
+                route = "/music/gen/stop" if family == "music" else "/voice/stop"
+                tool = "continuo_music_gen_stop" if family == "music" else "continuo_voice_stop"
+                other = tmp_path / "other-project"
+                other.mkdir()
+                foreign_id = project.create_project(other, name="Other")["project"]["project_id"]
+                app = FastAPI()
+                app.include_router(api.router)
+                with TestClient(app) as client:
+                    response = client.post(route, json={"project_ref": {"project_id": foreign_id}, "take_id": tid})
+                    assert response.status_code == 422 and response.json()["error"]["code"] == "take_unknown", response.text
+                    response = client.post(route, json={"project_ref": ref, "take_id": tid, "prompt_id": "foreign-a"})
+                    assert response.status_code == 422 and "detail" in response.json(), response.text
+                    response = client.post(route, json={"project_ref": ref, "take_id": tid})
+                    assert response.status_code == 200 and response.json()["state"] == "cancelled", response.text
+                handler = load_tools().handlers_for(api)[tool]
+                result = json.loads(asyncio.run(handler({"project_ref": ref, "take_id": tid})))
+                assert result["ok"] and result["data"] == response.json(), result
             future = pool.submit(request_stop)
             assert requesting.wait(5)
             if when == "sending":
@@ -149,6 +175,8 @@ def test_stop_only_the_owned_take(api, engines, monkeypatch, tmp_path, family, w
             expected = [] if when in ("waiting", "finished", "collecting") else ["/api/jobs/first-1/cancel"]
             assert [p for p in a.paths("POST") if p != "/prompt"] == ([] if when == "away" else expected)
             assert b.requests == []
+            if when == "waiting":
+                assert a.requests == []
             if when == "away":
                 assert ("GET", "/system_stats") in a.requests
             assert a.prompts["foreign-a"] == foreign and b.prompts == {"foreign-b": foreign}

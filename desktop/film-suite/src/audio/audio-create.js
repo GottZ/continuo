@@ -17,11 +17,12 @@ import { useMediaMarks, writeMediaMarks } from "../media/feed/media-marks.js";
 import { imageOwnerScope } from "../image/builder-model/status-poll-limit.js";
 import { AUDIO_CSS } from "./audio-css.js";
 import { MusicCreate } from "./music-create.js";
+import { AudioTakeStopButton } from './audio-take-stop.js';
 import { MUSIC_CREATE_CSS } from "./music-create-css.js";
 // w18-acre2 (owner decision Q3): the Audio Edit tool row, imported read-only; Create shows its View group only.
 import { AUDIO_TOOLROW_CSS, AudioToolRow } from "../music/view/audio-tool-row.js";
 import { readMusicTargets } from "./voice-api.js";
-import { EMPTY_STATE, addHistory, generateLine, importTake, importVoices, readHistory, readTakeWords, recutTake, joinDirection, listTakes, matchLevel, newLineId, newVoiceId, readVoiceState, readVoiceTargets, setTake, splitDirection, takeSoundUrl, takeToCut, transcribeVoice, voiceProjectRef, writeVoiceState } from "./voice-api.js";
+import { EMPTY_STATE, addHistory, generateLine, importTake, importVoices, readHistory, readTakeWords, recutTake, joinDirection, listTakes, matchLevel, stopAudioTake, newLineId, newVoiceId, readVoiceState, readVoiceTargets, setTake, splitDirection, takeSoundUrl, takeToCut, transcribeVoice, voiceProjectRef, writeVoiceState } from "./voice-api.js";
 
 const SECTION_TITLE = { delivery: 'Delivery', pauses: 'Pauses', performance: 'Performance' }
 // w18-amapc item 5 (AUD-142; board 2c: every section head has its icon): Delivery sliders, Pauses clock; Performance (not
@@ -38,7 +39,7 @@ const SOUND_FILTER = [{ name: 'Sound', extensions: SOUND_EXT }]
 const clock = s => { const v = Math.max(0, Number(s) || 0); const m = Math.floor(v / 60); return `${m}:${(v - m * 60).toFixed(3).padStart(6, '0')}` }
 const lufsText = l => (l && Number.isFinite(Number(l.integrated_lufs)) ? `${Number(l.integrated_lufs).toFixed(1)} LUFS` : '')
 const gainText = g => (Number(g) ? `${Number(g) > 0 ? '+' : ''}${Number(g).toFixed(1)} dB` : '')
-const takeStateText = { waiting: 'Waiting', running: 'Running', ready: 'Ready', failed: 'Failed' }
+const takeStateText = { waiting: 'Waiting', running: 'Running', ready: 'Ready', failed: 'Failed', cancelled: 'Cancelled' }
 const hhmm = t => { const d = new Date((Number(t) || 0) * 1000); return Number(t) ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '' }
 
 /** The words of a line as the artist wrote them; {cue:x} shown as a cue. */
@@ -74,8 +75,9 @@ function ControlField({ control, values, onChange, onReset }) {
 }
 
 /** One take row: label, the waveform on the shared time, its facts. */
-function TakeRow({ take, index, scale, gridStep, ownerScope, marks, selected, onSelect, onPlay, playing }) {
+function TakeRow({ take, index, scale, gridStep, ownerScope, marks, selected, onSelect, onPlay, onStop, playing }) {
   const ready = take.state === 'ready'
+  const stoppable = onStop && Boolean(take.studio_job_id || take.request_id) && (take.state === 'waiting' || take.state === 'running')
   const width = ready && take.seconds ? Math.min(100, (take.seconds / scale) * 100) : 100
   const kept = Boolean(take.kept || (marks[take.studio_job_id] && marks[take.studio_job_id].kept))
   const pct = Math.round((take.progress || 0) * 100)
@@ -88,7 +90,7 @@ function TakeRow({ take, index, scale, gridStep, ownerScope, marks, selected, on
         : null
   return jsxs('div', {
     className: cn('aud-row', 'is-take', selected && 'is-selected', take.state === 'failed' && 'is-failed'),
-    role: 'button', tabIndex: 0, 'data-testid': 'aud-take', 'data-state': take.state, 'data-selected': selected ? 'true' : 'false', 'data-kept': kept ? 'true' : 'false', 'data-id': take.studio_job_id || take.request_id || '',
+    role: stoppable ? 'group' : 'button', tabIndex: 0, 'data-testid': 'aud-take', 'data-state': take.state, 'data-selected': selected ? 'true' : 'false', 'data-kept': kept ? 'true' : 'false', 'data-id': take.studio_job_id || take.request_id || '',
     title: take.error || (ready ? `Take ${index + 1} · click selects, double-click or Space plays` : undefined),
     onClick: () => onSelect(take), onDoubleClick: () => ready && onPlay(take),
     onKeyDown: e => { if (e.key === 'Enter') onSelect(take); if (e.key === ' ' && ready) { e.preventDefault(); onPlay(take) } },
@@ -98,7 +100,7 @@ function TakeRow({ take, index, scale, gridStep, ownerScope, marks, selected, on
       jsxs('span', { className: 'aud-facts', 'data-testid': 'aud-take-facts', children: [
         ready ? jsx('b', { children: `${Number(take.seconds || 0).toFixed(1)} s` }) : jsx('b', { children: takeStateText[take.state] || take.state }),
         ready ? jsx('span', { children: lufsText(take.loudness) }) : null,
-        ready ? jsx('span', { children: gainText(take.gain_db) || `seed ${take.seed}` }) : take.state === 'failed' ? jsx('span', { className: 'aud-err', children: 'see Take' }) : jsx('span', { children: `seed ${take.seed}` })
+        stoppable ? jsx(AudioTakeStopButton, { index, stop: () => onStop(take) }) : ready ? jsx('span', { children: gainText(take.gain_db) || `seed ${take.seed}` }) : take.state === 'failed' ? jsx('span', { className: 'aud-err', children: 'see Take' }) : jsx('span', { children: `seed ${take.seed}` })
       ] })
     ]
   })
@@ -222,6 +224,15 @@ function AudioCreate({ visible = true, project: given = null, lead = null }) {
     return () => clearInterval(timer)
   }, [active, visible, refreshTakes])
   usePluginEvent('media.changed', payload => { if (!payload || !payload.owner_scope || payload.owner_scope === ownerScope) void refreshTakes() })
+
+  const stopTake = async take => {
+    setNote('')
+    try {
+      const answer = await stopAudioTake('voice', ref, take.studio_job_id || take.request_id)
+      if (answer.state !== 'cancelled' || !answer.engine_stopped) setNote(answer.message)
+    } catch (error) { setNote(error.message) }
+    await refreshTakes()
+  }
 
   const save = async change => {
     if (!ref) return null
@@ -408,7 +419,7 @@ function AudioCreate({ visible = true, project: given = null, lead = null }) {
       : jsxs('div', { 'data-testid': 'aud-takes', 'data-zoom': zoom, style: zoom > 1 ? { width: `${zoom * 100}%` } : undefined, children: [
           jsxs('div', { className: 'aud-ruler', children: [jsx('span', {}), jsx('span', { className: 'aud-ticks', 'data-testid': 'aud-ruler', children: ticks }), jsx('span', {})] }),
           hideWords ? null : wordsRow,
-          takes.map((take, i) => jsx(TakeRow, { take, index: i, scale, gridStep: step, ownerScope, marks: markItems, selected: Boolean(take.selected), onSelect: selectTake, onPlay: play, playing: playing.id === take.studio_job_id }, take.studio_job_id || take.request_id)),
+          takes.map((take, i) => jsx(TakeRow, { take, index: i, scale, gridStep: step, ownerScope, marks: markItems, selected: Boolean(take.selected), onSelect: selectTake, onPlay: play, onStop: ref ? stopTake : null, playing: playing.id === take.studio_job_id }, take.studio_job_id || take.request_id)),
           takes.length ? null : jsx('div', { className: 'aud-empty', 'data-testid': 'aud-no-takes', children: null }),
           drop
         ] })

@@ -145,6 +145,7 @@ provides_tools:
   - continuo_music_evidence_import
   - continuo_music_evidence_read
   - continuo_music_gen_generate
+  - continuo_music_gen_stop
   - continuo_music_gen_takes
   - continuo_music_gen_targets
   - continuo_music_interpretation_read
@@ -253,6 +254,7 @@ provides_tools:
   - continuo_video_upscale
   - continuo_video_upscale_settings
   - continuo_voice_generate
+  - continuo_voice_stop
   - continuo_voice_history_add
   - continuo_voice_history_read
   - continuo_voice_import

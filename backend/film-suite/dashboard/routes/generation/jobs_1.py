@@ -229,8 +229,16 @@ def _video_jobs_for_scope(project_id: str | None, limit: int) -> list[dict[str, 
                 raw, reason_code = "failed", "output_missing"
         facts = _h3_public_facts(record.studio_job_id) if _h3_is_take(record) else None
         motion = {key: facts[key] for key in ("motion_activity", "frozen") if key in facts} if facts else {}
+        audio_stop = None
+        connection_id = getattr(record, "connection_id", None)
+        if project_id and connection_id == _VOICE_CONNECTION and record.client_request_id.startswith("voice-"):
+            audio_stop = {"family": "voice", "take_id": record.studio_job_id}
+        if project_id and connection_id == _MUSIC_GEN_CONNECTION and record.client_request_id.startswith("music-"):
+            audio_stop = {"family": "music", "take_id": record.client_request_id.removeprefix("music-")}
         listed.append({
             **motion,
+            **({"audio_stop": audio_stop} if audio_stop else {}),
+            **({"reason_text": _AUDIO_STOP_LOST} if audio_stop and raw == "cancelled" and record.reason_code in ("unreachable", "unknown") else {}),
             "module": "shoot",
             "job_id": record.studio_job_id,
             "state": _VIDEO_JOB_STATE_VIEW.get(raw, "queued"),

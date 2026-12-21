@@ -216,6 +216,7 @@ _load_route_area("media/control_1.py", globals())
 # Audio page, Create: speak one line (lane fs-voice).
 _load_route_area("generation/take_owners_1.py", globals())  # Audio take rows: owners, dead-process rows close, unmapped errors (lane w45-s6)
 _load_route_area("voice/voice_1.py", globals())
+_load_route_area("voice/stop_1.py", globals())
 _load_route_area("generation/h3_controls_1.py", globals())  # H3 inspector controls + Generate x N (lane w2-h3ctl)
 _load_route_area("image/box_1.py", globals())
 _load_route_area("audio/stems_1.py", globals())  # Audio page stems (lane w3-audio)

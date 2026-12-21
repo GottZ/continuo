@@ -89,6 +89,7 @@ tests/backend/fixtures/qwen-image-pe-v3/*.json text eol=lf
 backend/film-suite/dashboard/generation/image_workflow_contract.py text eol=lf
 backend/film-suite/dashboard/generation/image_workflow_runtime.py text eol=lf
 backend/film-suite/dashboard/routes/image/workflow_1.py text eol=lf
+backend/film-suite/dashboard/routes/voice/stop_1.py text eol=lf
 checks/*.cjs text eol=lf
 checks/page-live/*.cjs text eol=lf
 # Pinned catalog Create targets (Anima, Klein T2I, Ideogram 4, MOSS, FLUX.3).

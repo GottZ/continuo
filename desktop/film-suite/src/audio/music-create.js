@@ -14,13 +14,14 @@ import { HISTORY_ROW_CSS, HistoryRow } from "../shared/ui/components/history-row
 import { jsx, jsxs } from "react/jsx-runtime";
 import { SoundWave } from "../media/view/media-sound.js";
 import { mediaStreamUrl } from "../shared/ui/thumbnails/media-stream-url.js";
-import { generateMusic, listMusicTakes } from "./voice-api.js";
+import { AudioTakeStopButton } from './audio-take-stop.js';
+import { generateMusic, listMusicTakes, stopAudioTake } from "./voice-api.js";
 
 const MUSIC_TAKES_MAX = 4 // the backend's limit per request (routes/music/generate_1.py _MUSIC_GEN_TAKES_MAX)
 const LONG_TEXT = 600 // a text control this long or longer is a section of its own (prompt, style, lyrics, notes)
 const clock = s => { const v = Math.max(0, Number(s) || 0); const m = Math.floor(v / 60); return `${m}:${(v - m * 60).toFixed(3).padStart(6, '0')}` }
 const minus = n => String(n).replace('-', '−')
-const stateWord = { waiting: 'Waiting', running: 'Running', ready: 'Ready', failed: 'Failed' }
+const stateWord = { waiting: 'Waiting', running: 'Running', ready: 'Ready', failed: 'Failed', cancelled: 'Cancelled' }
 
 // --- ABC (the notes YuE2 writes and sings) -----------------------------------------------------------------------------
 const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
@@ -132,8 +133,9 @@ function PlanLanes({ plan, scale, laneW, hide = new Set() }) {
  * w18-acre2 (owner review, board 2d): the selected take keeps the sound colour (selection is the row's neutral fill);
  * the caption is the loudness alone, the peak goes into its tooltip. A notes-only take (YuE2 stage 1) draws its melody
  * as the Notes lane's dashes across its row (Logic: a MIDI region shows its notes), head "Take n · Notes", meta "Notes only". */
-function TakeLane({ take, index, scale, ownerScope, selected, onSelect, onPlay }) {
+function TakeLane({ take, index, scale, ownerScope, selected, onSelect, onPlay, onStop }) {
   const ready = take.state === 'ready'
+  const stoppable = onStop && (take.state === 'waiting' || take.state === 'running')
   const pct = Math.round((Number(take.progress) || 0) * 100)
   const lufs = take.loudness && Number.isFinite(Number(take.loudness.integrated_lufs)) ? `${minus(Number(take.loudness.integrated_lufs).toFixed(1))} LUFS` : ''
   const peak = take.peak != null ? `peak ${Number(take.peak).toFixed(2)}` : ''
@@ -150,7 +152,7 @@ function TakeLane({ take, index, scale, ownerScope, selected, onSelect, onPlay }
     dashes = plan.notes.filter(n => n.t < scale - 1e-6).map((n, i) => jsx('span', { className: 'mus-note', 'data-midi': n.midi, style: { left: `${(n.t / scale) * 100}%`, width: `${Math.max(0.2, (n.d / scale) * 100 - 0.15)}%`, top: `calc(20px + ${y(n.midi) * 0.24}px)` } }, `n${i}`))
   }
   return jsxs('div', {
-    className: cn('mus-row', selected && 'is-selected', take.state === 'failed' && 'is-failed', notesOnly && 'is-notes-take'), role: 'button', tabIndex: 0,
+    className: cn('mus-row', selected && 'is-selected', take.state === 'failed' && 'is-failed', notesOnly && 'is-notes-take'), role: stoppable ? 'group' : 'button', tabIndex: 0,
     'data-testid': 'mus-take', 'data-state': take.state, 'data-id': take.take_id, 'data-selected': selected ? 'true' : 'false',
     onClick: () => onSelect(take), onDoubleClick: () => ready && onPlay(take),
     onKeyDown: e => { if (e.key === 'Enter') onSelect(take); if (e.key === ' ' && ready) { e.preventDefault(); onPlay(take) } },
@@ -159,6 +161,7 @@ function TakeLane({ take, index, scale, ownerScope, selected, onSelect, onPlay }
       jsxs('span', { className: 'mus-lane', children: [
         ready && take.studio_job_id ? jsx('span', { style: { position: 'absolute', left: 0, top: 0, bottom: 0, width: `${width}%` }, children: jsx(SoundWave, { source: { owner_scope: ownerScope, studio_job_id: take.studio_job_id }, testid: 'mus-take-wave' }) }) : null,
         ...dashes,
+        stoppable ? jsx('span', { className: 'mus-stop', children: jsx(AudioTakeStopButton, { index, stop: () => onStop(take) }) }) : null,
         take.state === 'running' ? jsx('span', { className: 'mus-fill', style: { width: `${pct}%` } }) : null,
         jsx('span', { className: 'mus-cap', 'data-testid': 'mus-take-cap', title: ready && !notesOnly ? [lufs, peak].filter(Boolean).join(' · ') || undefined : undefined, children: notesOnly ? 'Notes only' : ready ? lufs : '' })
       ] })
@@ -280,6 +283,15 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
   }, [active, visible, refresh])
   usePluginEvent('media.changed', payload => { if (!payload || !payload.owner_scope || payload.owner_scope === ownerScope) void refresh() })
 
+  const stopTake = async take => {
+    setNote('')
+    try {
+      const answer = await stopAudioTake('music', projectRef, take.take_id)
+      if (answer.state !== 'cancelled' || !answer.engine_stopped) setNote(answer.message)
+    } catch (error) { setNote(error.message) }
+    await refresh()
+  }
+
   const mine = takes.filter(t => t.target_id === target.id)
   const ready = mine.filter(t => t.state === 'ready')
   const focused = mine.find(t => t.take_id === focusId) || ready[ready.length - 1] || mine[mine.length - 1] || null
@@ -360,7 +372,7 @@ function MusicCreate({ target, modelRow, projectRef, ownerScope, lead, visible =
   const sheet = jsxs('div', { className: 'mus-sheet', 'data-testid': 'mus-sheet', ref: sheetRef, 'data-zoom': zoom, style: zoom > 1 ? { width: `${zoom * 100}%` } : undefined, children: [
     jsxs('div', { className: 'mus-ruler', children: [jsx('span', {}), jsx('span', { className: 'mus-ticks', 'data-testid': 'mus-ruler', children: ticks })] }),
     ...(plan && laneW ? PlanLanes({ plan, scale, laneW, hide: hideLanes }) : []),
-    ...mine.map((take, i) => jsx(TakeLane, { take, index: i, scale, ownerScope, selected: focused === take, onSelect: t => setFocusId(t.take_id), onPlay: play }, take.take_id))
+    ...mine.map((take, i) => jsx(TakeLane, { take, index: i, scale, ownerScope, selected: focused === take, onSelect: t => setFocusId(t.take_id), onPlay: play, onStop: projectRef ? stopTake : null }, take.take_id))
   ] })
 
   // --- inspector -----------------------------------------------------------------------------------------------------

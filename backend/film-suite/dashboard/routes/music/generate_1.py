@@ -65,6 +65,10 @@ class MusicGenGenerateRequest(MusicGenProjectRequest):
     request_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
 
 
+class MusicGenStopRequest(MusicGenProjectRequest):
+    take_id: str = Field(pattern=_MUSIC_GEN_TAKE_ID)
+
+
 class MusicGenTakesRequest(MusicGenProjectRequest):
     take_ids: list[str] | None = Field(default=None, min_length=1, max_length=64)
 
@@ -488,6 +492,15 @@ def _music_gen_stop(reference: ProjectReference, take_id: str) -> dict[str, Any]
             _audio_cancel_row(_comfy_store(), item["studio_job_id"], reason)
 
     return item["stop"].stop(stopped, terminal)
+
+
+@router.post("/music/gen/stop")
+async def music_gen_stop(request: MusicGenStopRequest):
+    """Stop one music take in this project, or report its existing terminal state."""
+    try:
+        return await asyncio.to_thread(_music_gen_stop, request.project_ref, request.take_id)
+    except Exception as exc:  # noqa: BLE001
+        return _music_gen_error(exc)
 
 
 @router.post("/music/gen/generate")

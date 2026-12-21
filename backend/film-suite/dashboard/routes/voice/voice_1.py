@@ -484,7 +484,6 @@ def _voice_run_started(item: dict[str, Any], plan: dict[str, Any], record: Any, 
 # Lane w45-s8 item 3: the worker flag and the failed starts (generation/take_owners_1.py _take_worker).
 _VOICE_WORKER: dict[str, bool] = {"active": False}
 _VOICE_FAILED: dict[str, dict[str, Any]] = {}
-_VOICE_STOPPED: dict[str, dict[str, Any]] = {}
 
 
 def _voice_worker() -> None:
@@ -580,47 +579,6 @@ def _voice_generate_batch(request: VoiceGenerateRequest, receipt: Any = None) ->
 def _voice_comfy() -> Any:
     """The configured local engine (comfy_endpoint); the preview reader's client id, so its % reaches the take."""
     return _voice_runner_module.ComfyHTTP(client_id=_comfyui_preview_module.PREVIEW_CLIENT_ID, progress=_voice_progress)
-
-
-def _voice_stop(reference: ProjectReference, take_id: str) -> dict[str, Any]:
-    _directory, project_id, _roots = _voice_project(reference)
-    store = _comfy_store()
-
-    def terminal() -> dict[str, Any]:
-        with _VOICE_QUEUE_LOCK:
-            prior = _VOICE_STOPPED.get(take_id)
-        if prior and prior["project_id"] == project_id:
-            return _audio_stop_receipt("cancelled", prior["reason"])
-        try:
-            row = store.get_by_client_request_id(take_id) if take_id.startswith("voice-") else store.get_job(take_id)
-        except _comfy_job_store_module.JobNotFoundError:
-            row = None
-        if row is None or row.request.get("project_id") != project_id or row.connection_id != _VOICE_CONNECTION:
-            raise _voice_store_module.VoiceStoreError("take_unknown", "That take is not in this project")
-        if not row.is_terminal:
-            return {"state": "not_stopped", "message": "This process does not own the take"}
-        return _audio_stop_receipt(row.state, row.reason_code)
-
-    with _VOICE_QUEUE_LOCK:
-        item = next((entry for entry in _VOICE_QUEUE if entry["project_id"] == project_id
-                     and take_id in (entry["client_request_id"], entry["studio_job_id"])), None)
-    if item is None:
-        return terminal()
-
-    def stopped(reason: str) -> None:
-        if item.get("studio_job_id"):
-            _audio_cancel_row(store, item["studio_job_id"], reason)
-            _VOICE_PROGRESS.pop(item["studio_job_id"], None)
-        else:
-            with _VOICE_QUEUE_LOCK:
-                _VOICE_STOPPED[item["client_request_id"]] = {
-                    **{k: item[k] for k in ("project_id", "line_id", "target_id", "seed", "client_request_id")},
-                    "state": "cancelled", "reason": reason, "error": _audio_stop_receipt("cancelled", reason)["message"],
-                }
-                for key in list(_VOICE_STOPPED)[:-_VOICE_REQUESTS_KEEP]:
-                    _VOICE_STOPPED.pop(key)
-
-    return item["stop"].stop(stopped, terminal)
 
 
 @router.post("/voice/generate")

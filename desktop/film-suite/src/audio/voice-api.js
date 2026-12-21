@@ -142,4 +142,9 @@ async function generateMusic(ref, targetId, values, count) {
   return call('/music/gen/generate', { project_ref: ref, target_id: targetId, values, count }, 'The music could not be started.', 30_000)
 }
 
-export { generateMusic, listMusicTakes, readMusicTargets }
+function stopAudioTake(family, ref, id) {
+  const path = family === 'music' ? '/music/gen/stop' : '/voice/stop'
+  return call(path, { project_ref: ref, take_id: id }, 'The take could not be stopped.', 120_000)
+}
+
+export { generateMusic, listMusicTakes, readMusicTargets, stopAudioTake }
