@@ -112,7 +112,7 @@ Generation (video, image, music, voice) runs on the artist's local GPU: submit o
 ComfyUI available, or why can't I generate? `continuo_settings_read`, `continuo_settings_test`, then
 `continuo_target_health`; never probe in the shell. The address is in Hermes Settings › Plugins › Continuo.
 Test before setting or clearing the local address with `continuo_settings_write`. An address on another machine is refused for you:
- it would receive the artist's prompts and pictures, so the artist sets it. The folders
+it would receive the artist's prompts and pictures, so the artist sets it. The folders
 (`comfy_root`, `comfy_models`) are read-only for you; never set or clear them: a folder is always the artist's to approve.
 
 The artist picks folders, files, ratings, keeps and names. Never approve a folder, choose a file, rate or keep on the

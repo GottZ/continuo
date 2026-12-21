@@ -73845,6 +73845,9 @@ function ModelDownloadDialog({ familyId, familyLabel, downloads, onClose }) {
     file.task && file.task.state === "running" ? jsx41("div", { className: "fmd-bar", role: "progressbar", "aria-label": `${file.name} progress`, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": modelDlPct(file.task.done_bytes, file.bytes), children: jsx41("i", { style: { width: `${modelDlPct(file.task.done_bytes, file.bytes)}%` } }) }, "b") : null
   ] }, file.key);
   const startReason = !info ? "Nothing to load" : info.off;
+  const once = (act) => (event) => {
+    if (!(event && event.detail > 1)) act();
+  };
   const checkNote = info && info.check === "sha256" ? "Each file is put in place only with the size and sha256 on record" : "";
   return jsx41(Dialog, { open: true, onOpenChange: (next) => {
     if (!next) onClose();
@@ -73862,14 +73865,14 @@ function ModelDownloadDialog({ familyId, familyLabel, downloads, onClose }) {
     downloads.issue ? jsx41("p", { className: "fmd-note is-err", role: "alert", "data-testid": "fim-dl-issue", children: downloads.issue }, "i") : null,
     checkNote ? jsx41("p", { className: "fmd-note", "data-testid": "fim-dl-check", children: checkNote }, "c") : null,
     jsxs35(DialogFooter, { children: [
-      active.length ? jsx41(FwButton, { variant: "secondary", "data-testid": "fim-dl-stop", disabled: downloads.busy, onClick: () => downloads.stop(active.map((file) => file.key)), children: "Stop" }, "s") : null,
-      jsx41(FwButton, { variant: active.length || !loadable.length ? "primary" : "secondary", "data-testid": "fim-dl-close", onClick: onClose, children: active.length || finished.length || files2.some((file) => file.task) ? "Close" : "Cancel" }, "x"),
+      active.length ? jsx41(FwButton, { variant: "secondary", "data-testid": "fim-dl-stop", disabled: downloads.busy, onClick: once(() => downloads.stop(active.map((file) => file.key))), children: "Stop" }, "s") : null,
+      jsx41(FwButton, { variant: active.length || !loadable.length ? "primary" : "secondary", "data-testid": "fim-dl-close", onClick: once(onClose), children: active.length || finished.length || files2.some((file) => file.task) ? "Close" : "Cancel" }, "x"),
       active.length || !loadable.length ? null : jsx41(FwButton, {
         variant: "primary",
         "data-testid": "fim-dl-start",
         disabled: Boolean(startReason) || downloads.busy,
         disabledReason: startReason ? `Download · ${startReason}` : downloads.busy ? "Download · Starting" : "",
-        onClick: () => downloads.start(familyId, loadable.map((file) => file.key)),
+        onClick: once(() => downloads.start(familyId, loadable.map((file) => file.key))),
         children: `Download ${modelDlGb(info.bytes)}`
       }, "go")
     ] }, "foot")

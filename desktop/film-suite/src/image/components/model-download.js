@@ -160,6 +160,8 @@ function ModelDownloadDialog({ familyId, familyLabel, downloads, onClose }) {
       ? jsx('div', { className: 'fmd-bar', role: 'progressbar', 'aria-label': `${file.name} progress`, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': modelDlPct(file.task.done_bytes, file.bytes), children: jsx('i', { style: { width: `${modelDlPct(file.task.done_bytes, file.bytes)}%` } }) }, 'b') : null
   ] }, file.key)
   const startReason = !info ? 'Nothing to load' : info.off
+  // Start gives its place to Stop and Close: the second click of a double click belongs to the button that was there.
+  const once = act => event => { if (!(event && event.detail > 1)) act() }
   const checkNote = info && info.check === 'sha256' ? 'Each file is put in place only with the size and sha256 on record' : ''
   return jsx(Dialog, { open: true, onOpenChange: next => { if (!next) onClose() }, children:
     jsxs(DialogContent, { className: 'fmd', 'data-testid': 'fim-dl-dialog', 'data-family': familyId, fitContent: true, children: [
@@ -176,10 +178,10 @@ function ModelDownloadDialog({ familyId, familyLabel, downloads, onClose }) {
       downloads.issue ? jsx('p', { className: 'fmd-note is-err', role: 'alert', 'data-testid': 'fim-dl-issue', children: downloads.issue }, 'i') : null,
       checkNote ? jsx('p', { className: 'fmd-note', 'data-testid': 'fim-dl-check', children: checkNote }, 'c') : null,
       jsxs(DialogFooter, { children: [
-        active.length ? jsx(FwButton, { variant: 'secondary', 'data-testid': 'fim-dl-stop', disabled: downloads.busy, onClick: () => downloads.stop(active.map(file => file.key)), children: 'Stop' }, 's') : null,
-        jsx(FwButton, { variant: active.length || !loadable.length ? 'primary' : 'secondary', 'data-testid': 'fim-dl-close', onClick: onClose, children: active.length || finished.length || files.some(file => file.task) ? 'Close' : 'Cancel' }, 'x'),
+        active.length ? jsx(FwButton, { variant: 'secondary', 'data-testid': 'fim-dl-stop', disabled: downloads.busy, onClick: once(() => downloads.stop(active.map(file => file.key))), children: 'Stop' }, 's') : null,
+        jsx(FwButton, { variant: active.length || !loadable.length ? 'primary' : 'secondary', 'data-testid': 'fim-dl-close', onClick: once(onClose), children: active.length || finished.length || files.some(file => file.task) ? 'Close' : 'Cancel' }, 'x'),
         active.length || !loadable.length ? null : jsx(FwButton, { variant: 'primary', 'data-testid': 'fim-dl-start', disabled: Boolean(startReason) || downloads.busy, disabledReason: startReason ? `Download · ${startReason}` : downloads.busy ? 'Download · Starting' : '',
-          onClick: () => downloads.start(familyId, loadable.map(file => file.key)), children: `Download ${modelDlGb(info.bytes)}` }, 'go')
+          onClick: once(() => downloads.start(familyId, loadable.map(file => file.key))), children: `Download ${modelDlGb(info.bytes)}` }, 'go')
       ] }, 'foot')
     ] }) })
 }

@@ -6,7 +6,7 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "b8b6a064425dcc5e79f278954330075c88d9453c5704e83bb30e1df0c1d6dd7d"
+      "sha256": "e7df331a00e873f6d66c97ccbef0f79bc04f4630692c210cbc4526bcf4f59073"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
@@ -66,7 +66,7 @@
     "skill_continuo": {
       "repository_path": "backend/film-suite/skills/continuo/SKILL.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/continuo/SKILL.md",
-      "sha256": "f8843c2387d6e68962739c15d3f4f19fcc0997ed0642f72bcb7e24d91bb10939"
+      "sha256": "cf563f8c974f55c476b2666931e41c444ec96f6f7f5a6378b647ce55ec54594d"
     },
     "skill_image_prompts": {
       "repository_path": "backend/film-suite/skills/image-prompts/SKILL.md",

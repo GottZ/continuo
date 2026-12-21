@@ -222,6 +222,30 @@ void runSuite('model-download', async check => {
       assert.deepEqual(m.errors, [])
     } finally { await m.close() }
   })
+  for (const [side, share] of [['left', 0.2], ['right', 0.8]]) {
+    await check(`a double click on the ${side} of Download neither stops the download nor closes the dialog`, async () => {
+      const m = await opened()
+      try {
+        await (await unavailableRow(m)).click()
+        const start = m.page.getByTestId('fim-dl-start')
+        const row = m.page.locator(`[data-testid="fim-dl-file"][data-key="${MAIN}"]`)
+        await start.waitFor()
+        const box = await start.boundingBox()
+        await m.page.mouse.move(box.x + box.width * share, box.y + box.height / 2)
+        await m.page.mouse.down(); await m.page.mouse.up()
+        // The fast engine: Stop and Close stand where Download was before the second click comes.
+        await start.waitFor({ state: 'detached' })
+        await m.page.mouse.down({ clickCount: 2 }); await m.page.mouse.up({ clickCount: 2 })
+        await m.page.waitForTimeout(300)
+        assert.equal(await row.getAttribute('data-state', { timeout: 1000 }), 'running')
+        assert.equal((await posts(m, '/models/download/start')).length, 1)
+        assert.equal((await posts(m, '/models/download/stop')).length, 0)
+        // A click of its own still works.
+        await m.page.getByTestId('fim-dl-stop').click()
+        await m.page.locator(`[data-testid="fim-dl-file"][data-key="${MAIN}"][data-state="stopped"]`).waitFor()
+      } finally { await m.close() }
+    })
+  }
   await check('a double click starts each file once', async () => {
     const m = await opened()
     try {
