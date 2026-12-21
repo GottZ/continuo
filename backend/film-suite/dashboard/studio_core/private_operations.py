@@ -1279,14 +1279,14 @@ class PrivateOperations:
             finally:
                 self._release_delivery_lock(state)
 
-    def saved_path_for_receipt(self, op: OperationHandle) -> str:
+    def saved_path_for_receipt(self, op: OperationHandle, *, hash_file: Callable[[Path], str] | None = None) -> str:
         state = self._state_for_handle(op)
         with state.mutex:
             payload = self._read_record(state.record_path)
             if payload.get("phase") != "ready":
                 raise PrivateOperationError("ready private record is unavailable")
             digest = DownloadDigest(payload.get("output_sha256"), int(payload.get("output_bytes")))
-            _verify_output(state.destination, digest)
+            _verify_output(state.destination, digest, hash_file=hash_file)
             return str(state.destination)
 
     def published_output(self, op: OperationHandle) -> tuple[str, str, int]:
@@ -1378,14 +1378,14 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _verify_output(path: Path, digest: DownloadDigest) -> None:
+def _verify_output(path: Path, digest: DownloadDigest, *, hash_file: Callable[[Path], str] | None = None) -> None:
     if not path.is_file() or path.is_symlink():
         raise PrivateOperationError("output identity is unavailable", code="output_invalid")
     try:
         size = path.stat().st_size
     except OSError as exc:
         raise PrivateOperationError("output identity is unavailable", code="output_invalid") from exc
-    if size != digest.bytes_written or _sha256_file(path) != digest.sha256:
+    if size != digest.bytes_written or (hash_file or _sha256_file)(path) != digest.sha256:
         raise PrivateOperationError("output identity does not match", code="output_invalid")
 
 

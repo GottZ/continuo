@@ -5,10 +5,10 @@ opened: a clip ran ffmpeg for one frame per request, and a picture travelled to 
 as base64 in JSON) to be shrunk there. Here each preview is made once, kept under the machine's records
 (``<records>/hermes/film-suite/thumbs``) and read back on every later look, also after a restart.
 
-* Key (``content_key``): what the source holds and how it is drawn, never where it lies. A picture take names the
-  sha256 its ledger recorded for the published file; a clip or a folder file names its size, its modified time and
-  the sha256 of its first and last 64 KiB (``fingerprint``). A replaced file gets a new preview; a renamed or moved
-  project keeps its previews.
+* Key (``content_key``): what the source holds and how it is drawn, never where it lies. Pictures and clips whose
+  resolver checks a whole-file digest use that digest. Other clips and folder files name their size, modified time
+  and the sha256 of their first and last 64 KiB (``fingerprint``). A replaced file gets a new preview; a renamed or
+  moved project keeps its previews.
 * Bounded: at most ``MAX_BYTES`` on disk. A preview not looked at for ``MAX_IDLE_SECONDS`` is removed, and when the
   folder is full the least recently looked at go first. A deleted take is never looked at again, so its preview goes.
 * Made off the route's own threads (``submit``): at most ``workers`` previews are made at once on the cache's own
@@ -34,6 +34,7 @@ import hashlib
 import importlib.util
 import os
 import secrets
+import stat as stat_module
 import threading
 import time
 from collections import OrderedDict, deque
@@ -96,6 +97,76 @@ def _valid_key(key: Any) -> bool:
 _FINGERPRINTS: "OrderedDict[Tuple[str, int, int], str]" = OrderedDict()
 _FINGERPRINTS_MAX = 20_000
 _FINGERPRINTS_LOCK = threading.Lock()
+
+# The full digest is a fact about a particular observed file version, not approval to serve a take.
+_CLIP_DIGESTS: OrderedDict[tuple, str] = OrderedDict()
+_CLIP_DIGESTS_MAX = 20_000
+
+if os.name == "nt":
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    class _FileBasicInfo(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_int64) for name in ("created", "accessed", "written", "changed")] + [
+            ("attributes", wintypes.DWORD)]
+
+    class _FileIdInfo(ctypes.Structure):
+        _fields_ = [("volume", ctypes.c_uint64), ("file_id", ctypes.c_ubyte * 16)]
+
+    _file_info = ctypes.WinDLL("kernel32", use_last_error=True).GetFileInformationByHandleEx
+    _file_info.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    _file_info.restype = wintypes.BOOL
+
+
+def _clip_stamp(handle: Any) -> tuple:
+    fd = handle.fileno()
+    info = os.fstat(fd)
+    if not stat_module.S_ISREG(info.st_mode):
+        raise OSError("clip is not a regular file")
+    if os.name == "nt":
+        native = msvcrt.get_osfhandle(fd)
+        file_id, basic = _FileIdInfo(), _FileBasicInfo()
+        # Windows st_ctime is creation time; use the handle's actual change time and file ID instead.
+        for info_class, result in ((18, file_id), (0, basic)):  # FileIdInfo, FileBasicInfo
+            if not _file_info(native, info_class, ctypes.byref(result), ctypes.sizeof(result)):
+                raise OSError("clip file version is unavailable")
+        if not any(file_id.file_id) or not basic.changed:
+            raise OSError("clip file version is unavailable")
+        return (file_id.volume, bytes(file_id.file_id), info.st_size, basic.created, basic.written, basic.changed)
+    if not info.st_ino:
+        raise OSError("clip file version is unavailable")
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def clip_version(path: Path) -> tuple:
+    with path.open("rb") as handle:
+        return _clip_stamp(handle)
+
+
+def _hash_clip(handle: Any) -> str:
+    return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def clip_digest(path: Path) -> tuple[str, tuple]:
+    """Return the whole-file digest and its observed version. Warm access reads handle metadata, not media bytes."""
+    with path.open("rb") as handle:
+        version = _clip_stamp(handle)
+        key = (os.path.normcase(str(path)), version)
+        with _FINGERPRINTS_LOCK:
+            known = _CLIP_DIGESTS.get(key)
+            if known is not None:
+                _CLIP_DIGESTS.move_to_end(key)
+                return known, version
+        digest = _hash_clip(handle)
+        if _clip_stamp(handle) != version:
+            raise SourceChanged("the clip changed while it was verified")
+    with _FINGERPRINTS_LOCK:
+        _CLIP_DIGESTS[key] = digest
+        _CLIP_DIGESTS.move_to_end(key)
+        while len(_CLIP_DIGESTS) > _CLIP_DIGESTS_MAX:
+            _CLIP_DIGESTS.popitem(last=False)
+    return digest, version
 
 
 def _memo_key(source: Path, info: os.stat_result) -> tuple:

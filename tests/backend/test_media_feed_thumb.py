@@ -300,13 +300,228 @@ class MediaFeedThumbTests(unittest.TestCase):
             again = self.thumb(job_id)
         self.assertEqual(again.status_code, 200, again.text)
 
+    def test_warm_clip_respects_current_project_approval(self) -> None:
+        path, _record = self.clip()
+        recipe = path.with_suffix(".flux3.json")
+        recipe.write_text(json.dumps({"job_id": _CLIP_ID}), encoding="utf-8")
+        project = self.root / "project"
+        project.mkdir()
+        manifest = {"approved_roots": [str(path.parent)]}
+        project_store = mock.Mock()
+        project_store.read_project.return_value = manifest
+        project_store.read_shoot_state.return_value = {"state": {"jobs": [
+            {"id": _CLIP_ID, "status": "ready", "savedPath": str(path)},
+        ]}}
+        missing = self.api._comfy_job_store_module.JobNotFoundError
+        with mock.patch.object(self.api, "_shoot_take_ledger", side_effect=missing), \
+                mock.patch.object(self.api, "_project_reference_directory", return_value=project), \
+                mock.patch.object(self.api, "_project_store_factory", return_value=project_store), \
+                mock.patch.object(self.api, "_take_removed", return_value=False), \
+                mock.patch.object(self.api, "_video_poster_jpeg", return_value=_JPEG) as frame:
+            first = self.thumb(_CLIP_ID)
+            self.assertEqual(first.status_code, 200, first.text)
+            project_reads = project_store.read_project.call_count
+            manifest["approved_roots"] = []
+            refused = self.thumb(_CLIP_ID)
+            self.assertIn(refused.status_code, (404, 409), refused.text)
+            self.assertNotIn("data_base64", refused.json())
+            self.assertEqual(project_store.read_project.call_count, project_reads + 1)
+            manifest["approved_roots"] = [str(path.parent)]
+            restored = self.thumb(_CLIP_ID)
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertEqual(restored.json()["data_base64"], first.json()["data_base64"])
+        frame.assert_called_once()
+        self.assertEqual(project_store.read_project.call_count, project_reads + 2)
+
+    def test_warm_clip_respects_current_recipe_identity(self) -> None:
+        path, _record = self.clip()
+        recipe = path.with_suffix(".flux3.json")
+        project_store = mock.Mock()
+        project_store.read_project.return_value = {"approved_roots": []}
+        other_id = _CLIP_ID[:-1] + "2"
+        project_store.read_shoot_state.return_value = {"state": {"jobs": [
+            {"id": item_id, "status": "ready", "savedPath": str(path)} for item_id in (_CLIP_ID, other_id)
+        ]}}
+        recipe.write_text(json.dumps({"job_id": _CLIP_ID}), encoding="utf-8")
+        missing = self.api._comfy_job_store_module.JobNotFoundError
+        with mock.patch.object(self.api, "_shoot_take_ledger", side_effect=missing), \
+                mock.patch.object(self.api, "_project_reference_directory", return_value=self.root), \
+                mock.patch.object(self.api, "_project_store_factory", return_value=project_store), \
+                mock.patch.object(self.api, "_take_removed", return_value=False), \
+                mock.patch.object(self.api, "_video_poster_jpeg", side_effect=_drawn_from) as frame:
+            first = self.thumb(_CLIP_ID)
+            self.assertEqual(first.status_code, 200, first.text)
+            path.write_bytes(b"new synthetic clip bytes" * 8192)
+            recipe.write_text(json.dumps({"job_id": other_id}), encoding="utf-8")
+            current = self.thumb(other_id)
+            self.assertEqual(current.status_code, 200, current.text)
+            self.assertNotEqual(first.json()["data_base64"], current.json()["data_base64"])
+            refused = self.thumb(_CLIP_ID)
+        self.assertIn(refused.status_code, (404, 409), refused.text)
+        self.assertNotIn("data_base64", refused.json())
+        self.assertEqual(frame.call_count, 2)
+
+    def test_recipe_only_clip_reuses_verified_jpeg_after_current_resolution(self) -> None:
+        data = b"synthetic recipe clip" * 32768
+        path, _record = self.clip(data)
+        path.with_suffix(".flux3.json").write_text(json.dumps({
+            "job_id": _CLIP_ID, "published_file_sha256": hashlib.sha256(data).hexdigest(),
+        }), encoding="utf-8")
+        project = self.root / "project"
+        project.mkdir()
+        project_store = mock.Mock()
+        project_store.read_project.return_value = {"approved_roots": [str(path.parent)]}
+        project_store.read_shoot_state.return_value = {"state": {"jobs": []}}
+        cache_module = self.api._thumb_cache_module
+        with mock.patch.object(self.api, "_shoot_take_ledger", side_effect=self.api._comfy_job_store_module.JobNotFoundError), \
+                mock.patch.object(self.api, "_project_reference_directory", return_value=project), \
+                mock.patch.object(self.api, "_project_store_factory", return_value=project_store), \
+                mock.patch.object(self.api, "_take_removed", return_value=False), \
+                mock.patch.object(cache_module, "_hash_clip", wraps=cache_module._hash_clip) as full_hash, \
+                mock.patch.object(self.api, "_video_poster_jpeg", return_value=_JPEG) as frame:
+            first = self.thumb(_CLIP_ID)
+            self.assertEqual(first.status_code, 200, first.text)
+            reads = project_store.read_project.call_count
+            again = self.thumb(_CLIP_ID)
+            self.assertEqual(again.status_code, 200, again.text)
+            self.assertEqual(again.json()["data_base64"], first.json()["data_base64"])
+            self.assertEqual(project_store.read_project.call_count, reads + 1)
+            full_hash.assert_called_once()
+            frame.assert_called_once()
+
+    def test_warm_receipt_rechecks_binding_without_reading_or_rendering_video(self) -> None:
+        # Larger than the bounded fingerprint; a full read cannot pass as an edge read.
+        data = b"synthetic receipt clip" * 32768
+        path, record = self.clip(data)
+        record.row_contract = 4
+        receipt_data = {"phase": "ready", "output_sha256": hashlib.sha256(data).hexdigest(), "output_bytes": len(data)}
+        ops = mock.Mock()
+        ops._state_for_handle.return_value = SimpleNamespace(destination=path, record_path=self.root / "receipt",
+                                                             mutex=threading.Lock())
+        ops._read_record.return_value = receipt_data
+        ops.saved_path_for_receipt.side_effect = lambda *a, **kw: self.api.PrivateOperations.saved_path_for_receipt(ops, *a, **kw)
+        store = mock.Mock()
+        mismatch = RuntimeError("use V4 row")
+        mismatch.reason_code = "project_scope_mismatch"
+        store.get_job.side_effect = mismatch
+        cache_module = self.api._thumb_cache_module
+        with mock.patch.object(self.api, "_comfy_store", return_value=store), \
+                mock.patch.object(self.api, "_read_ledger_row", return_value=record) as row, \
+                mock.patch.object(self.api, "_private_ops", return_value=ops), \
+                mock.patch.object(self.api, "_take_removed", return_value=False), \
+                mock.patch.object(self.api, "_run", side_effect=AssertionError("no ffmpeg")) as ffmpeg, \
+                mock.patch.object(cache_module, "_hash_clip", wraps=cache_module._hash_clip) as full_hash, \
+                mock.patch.object(self.api._private_operations_module, "_sha256_file",
+                                  side_effect=AssertionError("no uncached full hash")) as direct_hash, \
+                mock.patch.object(cache_module, "_edges", wraps=cache_module._edges) as edges, \
+                mock.patch.object(self.api, "_video_poster_jpeg", return_value=_JPEG) as frame:
+            first = self.thumb(_CLIP_ID)
+            self.assertEqual(first.status_code, 200, first.text)
+            full_hash.assert_called_once()
+            reads, edge_reads = row.call_count, edges.call_count
+            receipts = ops._read_record.call_count
+            with mock.patch.object(self.cache, "submit", wraps=self.cache.submit) as submit:
+                again = self.thumb(_CLIP_ID)
+            self.assertEqual(again.status_code, 200, again.text)
+            self.assertEqual(again.json()["data_base64"], first.json()["data_base64"])
+            self.assertEqual(row.call_count, reads + 1)
+            self.assertEqual(ops._read_record.call_count, receipts + 1)
+            self.assertEqual(edges.call_count, edge_reads)
+            full_hash.assert_called_once()
+            frame.assert_called_once()
+            submit.assert_not_called()
+            ffmpeg.assert_not_called()
+            direct_hash.assert_not_called()
+
+            # A different current receipt cannot authorize the old JPEG even when the file has not moved.
+            receipt_data["output_sha256"] = hashlib.sha256(b"a different synthetic receipt").hexdigest()
+            refused = self.thumb(_CLIP_ID)
+            self.assertEqual(refused.status_code, 409, refused.text)
+            self.assertNotIn("data_base64", refused.json())
+            full_hash.assert_called_once()
+            receipt_data["output_sha256"] = hashlib.sha256(data).hexdigest()
+            self.restart()
+            cache_module._CLIP_DIGESTS.clear()  # as in a fresh process, only the kept JPEG is still on disk
+            reopened = self.thumb(_CLIP_ID)
+            self.assertEqual(reopened.status_code, 200, reopened.text)
+            self.assertEqual(reopened.json()["data_base64"], first.json()["data_base64"])
+            self.assertEqual(full_hash.call_count, 2, "prove the first observed version, reuse the JPEG")
+            frame.assert_called_once()
+            # A changed file version must be checked afresh against the current receipt, not the memoized digest.
+            path.write_bytes(b"!" + data[1:])
+            changed = self.thumb(_CLIP_ID)
+            self.assertEqual(changed.status_code, 409, changed.text)
+            self.assertNotIn("data_base64", changed.json())
+            self.assertEqual(full_hash.call_count, 3)
+            frame.assert_called_once()
+
+    def test_clip_shared_job_requires_current_authorization_for_each_reader(self) -> None:
+        _path, record = self.clip()
+        revoked, drawing, joined, release = (threading.Event() for _ in range(4))
+        missing = self.api._comfy_job_store_module.JobNotFoundError
+
+        def resolve(*_args, **_kwargs):
+            if revoked.is_set():
+                raise missing()
+            return record
+
+        def draw(*_args):
+            drawing.set()
+            if not release.wait(5):
+                raise AssertionError("fixture did not release its frame")
+            return _JPEG
+
+        jobs, results = [], []
+        submit = self.cache.submit
+
+        def track_submit(key, render):
+            future = submit(key, render)
+            jobs.append(future)
+            if len(jobs) == 2:
+                joined.set()
+            return future
+
+        with mock.patch.object(self.api, "_shoot_take", side_effect=resolve), \
+                mock.patch.object(self.api, "_take_removed", return_value=False), \
+                mock.patch.object(self.api, "_video_poster_jpeg", side_effect=draw) as frame, \
+                mock.patch.object(self.cache, "submit", side_effect=track_submit):
+            readers = [threading.Thread(target=lambda: results.append(self.thumb(_CLIP_ID))) for _ in range(2)]
+            readers[0].start()
+            try:
+                self.assertTrue(drawing.wait(5))
+                readers[1].start()
+                self.assertTrue(joined.wait(5))
+                self.assertIs(jobs[0], jobs[1])
+                revoked.set()
+                refused = self.thumb(_CLIP_ID)
+                self.assertEqual(len(jobs), 2, "the refused request did not join the authorized job")
+            finally:
+                release.set()
+                for reader in readers:
+                    if reader.ident is not None:
+                        reader.join(10)
+            self.assertEqual(len(results), 2)
+            for response in (*results, refused):
+                self.assertIn(response.status_code, (404, 409), response.text)
+                self.assertNotIn("data_base64", response.json())
+            revoked.clear()
+            restored = self.thumb(_CLIP_ID)
+            self.assertEqual(restored.status_code, 200, restored.text)
+            self.assertEqual(base64.b64decode(restored.json()["data_base64"]), _JPEG)
+            frame.assert_called_once()
+
     def test_a_clip_removed_after_its_first_look_answers_like_unknown(self) -> None:
         _path, record = self.clip()
-        with self.shoot(record), mock.patch.object(self.api, "_video_poster_jpeg", return_value=_JPEG):
-            self.assertEqual(self.thumb(_CLIP_ID).status_code, 200)
+        with self.shoot(record), mock.patch.object(self.api, "_video_poster_jpeg", return_value=_JPEG) as frame:
+            first = self.thumb(_CLIP_ID)
+            self.assertEqual(first.status_code, 200)
             reads = self.ledger.reads
-            self.assertEqual(self.thumb(_CLIP_ID).status_code, 200)
-            self.assertEqual(self.ledger.reads, reads, "a look at the kept preview reads no ledger")
+            again = self.thumb(_CLIP_ID)
+            self.assertEqual(again.status_code, 200)
+            self.assertEqual(again.json()["data_base64"], first.json()["data_base64"])
+            self.assertEqual(self.ledger.reads, reads + 1, "a kept clip needs exactly one current ledger lookup")
+            frame.assert_called_once()
+            reads = self.ledger.reads
             with mock.patch.object(self.api, "_take_removed", return_value=True):  # Delete marked it removed
                 removed = self.thumb(_CLIP_ID)
         self.assertEqual(removed.status_code, 404, "the resolver's take-delete check refuses it, as /media/feed/poster")

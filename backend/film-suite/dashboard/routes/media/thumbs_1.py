@@ -57,10 +57,8 @@ _thumb_cache_before_reload = globals().get("_THUMB_CACHE")
 if _thumb_cache_before_reload is not None and hasattr(_thumb_cache_before_reload, "close"):
     _thumb_cache_before_reload.close()
 _THUMB_CACHE = _thumb_cache_module.ThumbCache(_thumb_folder)
-# What an owner-checked read of a take found in this process, per (scope, take id): a picture's recorded sha256, a
-# clip's file. A take keeps its file under its id, so a look at a kept preview skips the ledger read (one picture's
-# read holds the Image root's lock for tens of milliseconds, and a grid asks for all of them at once). Drawing a new
-# preview always reads the take again (owner, removed, the receipt's sha256), and a removed clip is refused on every look.
+# Picture digest memo (one picture's read holds the Image root's lock). A clip's remembered path is only a
+# retry hint for a moved take, never a source or permission: every clip request resolves its take afresh.
 _THUMB_SOURCES: "collections.OrderedDict[tuple[str, str], str]" = collections.OrderedDict()
 _THUMB_SOURCES_LOCK = _thread.allocate_lock()
 # Per scope: one ledger read for all its pictures at a time, and when the last one ran.
@@ -155,9 +153,9 @@ def _thumb_learn_pictures(owner_scope: str) -> None:
                 continue
 
 
-def _thumb_take_source(owner_scope: str, item_id: str, size: int) -> tuple[str, Any]:
-    """(key, render) of one take of the scope's feed. A picture's key is the sha256 its ledger recorded for the
-    published file; a clip's is its file's content fingerprint. Neither names a path."""
+def _thumb_take_source(owner_scope: str, item_id: str, size: int) -> tuple[str, Any, Any]:
+    """Key and draw callback, plus a clip's source check. Verified media uses its digest; other clips use their
+    bounded fingerprint. The content key is independent of the take's current authority and names no path."""
     suffix = owner_scope[len("film_owner:"):]
     project_id = None if suffix == "scratch" else suffix
     if item_id.startswith("imgjob_"):
@@ -173,29 +171,47 @@ def _thumb_take_source(owner_scope: str, item_id: str, size: int) -> tuple[str, 
             digest = _thumb_picture_digest(jobs, states, item_id)
             _thumb_learn(owner_scope, item_id, digest)
         return (_thumb_cache_module.content_key("sha256:" + digest, f"picture:{size}"),
-                lambda: _thumb_picture_jpeg(owner_scope, item_id, size, digest))
+                lambda: _thumb_picture_jpeg(owner_scope, item_id, size, digest), None)
     known = _thumb_known(owner_scope, item_id)
-    if known is not None and not _take_removed(item_id, owner_scope):
-        try:
-            identity = _thumb_cache_module.fingerprint(Path(known))
-            return (_thumb_cache_module.content_key(identity, f"clip-poster:{size}"),
-                    lambda: _thumb_clip_jpeg(owner_scope, item_id, size, known, identity))
-        except OSError:  # moved or gone: read the take again
-            pass
-    _thumb_learn(owner_scope, item_id, None)
+    proofs: dict[Path, tuple[str, tuple]] = {}
+
+    def clip_digest(path: Path) -> str:
+        digest, version = proofs[path] = _thumb_cache_module.clip_digest(path)
+        return digest
+
     try:
-        record = _shoot_take(item_id, project_id)
-    except Exception:  # noqa: BLE001 - unknown, removed or unreadable: not found, as /media/feed/poster
+        record = _shoot_take(item_id, project_id, clip_digest=clip_digest)
+    except Exception:  # noqa: BLE001 - resolve before any access to a cached frame, even on failure
+        if known is not None and not _take_removed(item_id, owner_scope):
+            raise _ThumbRefused(409, "thumb_unavailable", "No preview could be made for this item.") from None
         raise _thumb_unknown() from None
-    if getattr(record, "project_id", None) != project_id:
+    if getattr(record, "project_id", None) != project_id or record.studio_job_id != item_id:
         raise _thumb_unknown()
     if record.state != "ready" or not record.published_path:
         raise _ThumbRefused(409, "thumb_not_ready", "The clip has no finished file yet.")
     clip = Path(record.published_path)
-    identity = _thumb_cache_module.fingerprint(clip)
+    if known is not None and os.path.normcase(str(clip)) != os.path.normcase(known):
+        raise _thumb_cache_module.SourceChanged("the take names another file now")
+    proof = proofs.get(clip)
+    identity = "sha256:" + proof[0] if proof else _thumb_cache_module.fingerprint(clip)
+
+    def check(expected_path: Path | None = None) -> None:
+        if expected_path is not None and clip != expected_path:
+            raise _thumb_cache_module.SourceChanged("the take moved while its frame waited")
+        try:
+            same = (_thumb_cache_module.clip_version(clip) == proof[1] if proof else
+                    _thumb_cache_module.fingerprint(clip) == identity)
+        except OSError:
+            same = False
+        if not same:
+            raise _thumb_cache_module.SourceChanged("the clip changed after resolution")
+
+    if proof:
+        check()
     _thumb_learn(owner_scope, item_id, str(clip))
     # The frame and width /media/feed/poster answers, so the kept preview and the page's old read look the same.
-    return _thumb_cache_module.content_key(identity, f"clip-poster:{size}"), lambda: _thumb_held_frame(clip, identity, size)
+    key = _thumb_cache_module.content_key(identity, f"clip-poster:{size}")
+    return key, lambda: _thumb_clip_jpeg(owner_scope, item_id, size, clip, key), check
 
 
 def _thumb_held_frame(clip: Path, identity: str, size: int) -> bytes:
@@ -204,17 +220,21 @@ def _thumb_held_frame(clip: Path, identity: str, size: int) -> bytes:
         return _video_poster_jpeg(str(clip), size)
 
 
-def _thumb_clip_jpeg(owner_scope: str, item_id: str, size: int, known: str, identity: str) -> bytes:
-    """A remembered clip's poster frame, drawn only after its resolver found the take again (as /media/feed/poster)
-    and still names the remembered file."""
-    suffix = owner_scope[len("film_owner:"):]
-    project_id = None if suffix == "scratch" else suffix
-    record = _shoot_take(item_id, project_id)
-    if getattr(record, "project_id", None) != project_id or record.state != "ready" or not record.published_path:
-        raise RecipeError("thumbnail unavailable")
-    if os.path.normcase(str(record.published_path)) != os.path.normcase(known):
-        raise _thumb_cache_module.SourceChanged("the take names another file now")
-    return _thumb_held_frame(Path(known), identity, size)
+def _thumb_clip_jpeg(owner_scope: str, item_id: str, size: int, clip: Path, key: str) -> bytes:
+    """Recheck a queued draw and never keep bytes of a different version under its key."""
+    try:
+        current_key, _, check = _thumb_take_source(owner_scope, item_id, size)
+    except (_ThumbRefused, OSError):
+        raise _thumb_cache_module.SourceChanged("the take is no longer available") from None
+    if key != current_key:
+        raise _thumb_cache_module.SourceChanged("the take changed while its frame waited")
+    # The render path belongs to this job; even equal bytes from a new path do not let it read the old path.
+    check(clip)
+    fingerprint = _thumb_cache_module.fingerprint(clip)
+    check()
+    body = _thumb_held_frame(clip, fingerprint, size)
+    check()
+    return body
 
 
 def _thumb_pending(ask_again_ms: int) -> JSONResponse:
@@ -228,13 +248,17 @@ async def media_feed_thumb(request: MediaFeedThumbRequest):
     """One small JPEG of a finished take of this scope's Media feed, kept on disk once made. A take of another
     scope answers like an unknown one; its path never leaves this function."""
     try:
-        key, render = await asyncio.to_thread(_thumb_take_source, request.owner_scope, request.item_id, request.size)
+        key, render, check = await asyncio.to_thread(_thumb_take_source, request.owner_scope, request.item_id, request.size)
     except _ThumbRefused as refused:
         return _media_feed_error(refused.status, refused.code, refused.message)
+    except _thumb_cache_module.SourceChanged:
+        _thumb_learn(request.owner_scope, request.item_id, None)
+        return _thumb_pending(THUMB_ASK_AGAIN_MS)
     except Exception:  # noqa: BLE001 - the ledger or the file could not be read: the page reads the take its old way
         return _media_feed_error(409, "thumb_unavailable", "No preview could be made for this item.")
     body = await asyncio.to_thread(_THUMB_CACHE.lookup, key)
-    if body is None and not _THUMB_CACHE.failed_recently(key):
+    waited = body is None and not _THUMB_CACHE.failed_recently(key)
+    if waited:
         # Waited for on the loop, not on a worker thread: a grid of misses never holds the threads other routes use.
         # shield: a request that gives up leaves the job queued; it counts as waited for until the request leaves.
         job = _THUMB_CACHE.submit(key, render)
@@ -253,6 +277,21 @@ async def media_feed_thumb(request: MediaFeedThumbRequest):
             _THUMB_CACHE.leave(key, job)
     if body is None:
         return _media_feed_error(409, "thumb_unavailable", "No preview could be made for this item.")
+    if check is not None:
+        try:
+            if waited:  # A shared job is a source of bytes, not its original request's authorization.
+                current_key, _, check = await asyncio.to_thread(
+                    _thumb_take_source, request.owner_scope, request.item_id, request.size)
+                if current_key != key:
+                    raise _thumb_cache_module.SourceChanged("the take changed while its frame waited")
+            await asyncio.to_thread(check)
+        except _ThumbRefused as refused:
+            return _media_feed_error(refused.status, refused.code, refused.message)
+        except _thumb_cache_module.SourceChanged:
+            _thumb_learn(request.owner_scope, request.item_id, None)
+            return _thumb_pending(THUMB_ASK_AGAIN_MS)
+        except Exception:  # noqa: BLE001 - resolve and verify before sending bytes
+            return _media_feed_error(409, "thumb_unavailable", "No preview could be made for this item.")
     return {"schema": _MEDIA_FEED_SCHEMA, "mime_type": "image/jpeg", "data_base64": base64.b64encode(body).decode("ascii")}
 
 

@@ -1700,8 +1700,10 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # Then only thumbs_1.py: the clip drawn while its file is held, the picture checked against its key, the folder
     # picture drawn from the file the cache holds, 202 thumb_pending for a preview still waiting. 2266 -> 2272;
     # dd324040.. -> 6b2ddb36..
+    # Clip thumbnails recheck current take authority before cache use. Shared resolver defaults and HTTP surface
+    # are unchanged; only the clip resolution/draw/response declarations changed. 2272 unchanged.
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '6b2ddb36fb8384af5dd849dc667db6a45d5c1553bfac210f3aeca848895fd4ce'
+        '0094c2ca1adb704000ba087098e5e520ad35e7ef48692fddb4f90ec7ad4552db'
     )
 
 

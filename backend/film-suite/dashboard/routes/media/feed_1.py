@@ -512,23 +512,22 @@ def _media_feed_error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
 
 
-def _shoot_take(studio_job_id: str, project_id: str | None = None) -> Any:
-    """One Shoot take by id with its finished file as ``published_path``, either contract (Contract 3 carries the
-    path; a V4 row's file is the one its operation record published, re-verified by size and sha256, else None).
-    A ledger row wins; with a ``project_id`` an id the ledger lacks resolves from the project (``_project_take``)."""
+def _shoot_take(studio_job_id: str, project_id: str | None = None, *, clip_digest=None) -> Any:
+    """Resolve the ledger's take and verified published path, or a project's take if the ledger has no such id."""
+    digest_arg = {"clip_digest": clip_digest} if clip_digest is not None else {}
     try:
-        return _shoot_take_ledger(studio_job_id)
+        return _shoot_take_ledger(studio_job_id, **digest_arg)
     except _comfy_job_store_module.JobNotFoundError:
         if project_id is None:
             raise
-    return _project_take(studio_job_id, project_id)
+    return _project_take(studio_job_id, project_id, **digest_arg)
 
 
 _PROJECT_TAKE_RECIPE_MAX = 1 << 20
 _TAKE_SHA: dict[tuple[str, int, int], str] = {}  # sha256 per (path, size, mtime): hashed once, never per frame/poster
 
 
-def _project_take(studio_job_id: str, project_id: str) -> Any:
+def _project_take(studio_job_id: str, project_id: str, *, clip_digest=None) -> Any:
     """p8-cut/b (CUT-104/VID-106; project decision 2, last line): the Video state's ready row (savedPath inside the project or an
     approved folder, its recipe naming the id), or no row: the recipe alone. Sidecar self_id = sha256. Else not_found."""
     missing = _comfy_job_store_module.JobNotFoundError
@@ -542,7 +541,7 @@ def _project_take(studio_job_id: str, project_id: str) -> Any:
         raise missing() from None
     row = next((job for job in jobs if isinstance(job, dict) and job.get("id") == studio_job_id), None) if isinstance(jobs, list) else None
     if row is None:
-        return _recipe_take(studio_job_id, project_id, roots)
+        return _recipe_take(studio_job_id, project_id, roots, clip_digest=clip_digest)
     saved = row.get("savedPath")
     try:
         path = Path(saved).resolve(strict=True)
@@ -551,7 +550,7 @@ def _project_take(studio_job_id: str, project_id: str) -> Any:
                 or not recipe.is_file() or recipe.stat().st_size > _PROJECT_TAKE_RECIPE_MAX):
             raise missing()
         named = json.loads(_win_io.read_text(recipe, encoding="utf-8"))
-        if not isinstance(named, dict) or named.get("job_id") != studio_job_id or not _take_sidecar_ok(path):
+        if not isinstance(named, dict) or named.get("job_id") != studio_job_id or not _take_sidecar_ok(path, clip_digest):
             raise missing()
     except Exception:  # noqa: BLE001 - unreadable file, recipe or sidecar, or refused: unknown
         raise missing() from None
@@ -566,11 +565,12 @@ def _take_sha256(path: Path) -> str:
     return _TAKE_SHA[key]
 
 
-def _take_sidecar_ok(path: Path) -> bool:
-    return not (car := _h3_mctx_module.sidecar_path(path)).exists() or _h3_mctx_module.read_header(car).get("self_id") == _take_sha256(path)
+def _take_sidecar_ok(path: Path, clip_digest=None) -> bool:
+    return (not (car := _h3_mctx_module.sidecar_path(path)).exists()
+            or _h3_mctx_module.read_header(car).get("self_id") == (clip_digest or _take_sha256)(path))
 
 
-def _recipe_take(studio_job_id: str, project_id: str, roots: list[Path]) -> Any:
+def _recipe_take(studio_job_id: str, project_id: str, roots: list[Path], *, clip_digest=None) -> Any:
     """p8-cutb: a recipe in output/ or an approved folder (depth 1, max 500, size cap) naming the id + sha256 of <stem>.mp4."""
     try:
         scan = ([out.resolve()] if (out := roots[0] / "output").is_dir() and out.resolve().is_relative_to(roots[0]) else []) + roots[1:]
@@ -587,8 +587,8 @@ def _recipe_take(studio_job_id: str, project_id: str, roots: list[Path]) -> Any:
                 node = stack.pop()
                 shas |= {node["published_file_sha256"]} if isinstance(node, dict) and isinstance(node.get("published_file_sha256"), str) else set()
                 stack += list(node.values()) if isinstance(node, dict) else node if isinstance(node, list) else []
-            if (isinstance(named, dict) and named.get("job_id") == studio_job_id and len(shas) == 1 and _take_sha256(path) in shas
-                    and _take_sidecar_ok(path)):
+            if (isinstance(named, dict) and named.get("job_id") == studio_job_id and len(shas) == 1
+                    and (clip_digest or _take_sha256)(path) in shas and _take_sidecar_ok(path, clip_digest)):
                 return SimpleNamespace(studio_job_id=studio_job_id, project_id=project_id, row_contract=4, state="ready",
                                        published_path=str(path), request={"project_id": project_id})
         except Exception:  # noqa: BLE001 - unreadable recipe or file: the next recipe
@@ -596,7 +596,7 @@ def _recipe_take(studio_job_id: str, project_id: str, roots: list[Path]) -> Any:
     raise _comfy_job_store_module.JobNotFoundError()
 
 
-def _shoot_take_ledger(studio_job_id: str) -> Any:
+def _shoot_take_ledger(studio_job_id: str, *, clip_digest=None) -> Any:
     """The ledger part of ``_shoot_take`` (base behaviour): Contract 3 by get_job, Contract 4 by its row."""
     try:
         return _comfy_store().get_job(studio_job_id)
@@ -610,7 +610,8 @@ def _shoot_take_ledger(studio_job_id: str) -> Any:
     if row.state == "ready":
         try:
             ops = _private_ops()
-            path = ops.saved_path_for_receipt(ops.load_for_job(row))
+            digest_arg = {"hash_file": clip_digest} if clip_digest is not None else {}
+            path = ops.saved_path_for_receipt(ops.load_for_job(row), **digest_arg)
         except (PrivateOperationError, OSError, ValueError):
             path = None
     return SimpleNamespace(studio_job_id=row.studio_job_id, project_id=row.project_id, row_contract=4,
@@ -637,7 +638,6 @@ async def media_feed_poster(request: MediaFeedPosterRequest):
     except Exception:  # noqa: BLE001 - finite plugin boundary
         return _media_feed_error(409, "poster_unavailable", "No frame could be read from this clip.")
     return {"schema": _MEDIA_FEED_SCHEMA, "mime_type": "image/jpeg", "data_base64": base64.b64encode(jpeg).decode("ascii")}
-
 
 
 # --- Media marks: rating, reject, clip keep, tags ---------------------------
