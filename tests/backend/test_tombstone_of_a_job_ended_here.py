@@ -392,6 +392,27 @@ def test_a_cancel_that_ends_an_image_job_here_tells_its_engine_and_prompt(engine
     assert store.engine_of(job_id) == a.origin and b.paths() == []
 
 
+def test_after_a_retry_by_an_older_version_no_tombstone_names_the_engine_of_an_earlier_attempt(engines, tmp_path):
+    """Attempt 1 went to A. After a downgrade, an older version retried the job and posted it to B, the address in use;
+    it notes no engine, so the engine columns still name A for attempt 1. A is gone. The cancel goes to B and ends the
+    job there: nothing is kept to stop on A, whose attempt this is not."""
+    a, b = engines("a"), engines("b")
+    side = _image_side(tmp_path)
+    store, coordinator = side[0], side[1]
+    job_id = asyncio.run(coordinator.submit("t-7", _snapshot(), client_request_id="t-7"))["image_producer_job_id"]
+    store.transition(job_id, "failed", reason="provider-failed")
+    store.retry(job_id, "older-writer-retry")  # the older version's ledger steps, without an engine binding
+    store.mark_submitting(job_id)
+    store.record_submission_attempt(job_id)
+    store.bind_provider_prompt(job_id, "b-1")
+    a.close()
+    _move_to(b)
+    told: list[tuple[str, str]] = []
+    cancelled = asyncio.run(coordinator.cancel(job_id, ended_here=lambda engine, prompt: told.append((engine, prompt))))
+    assert (cancelled["attempt"], cancelled["state"], told) == (2, "cancelled", [])
+    assert [r for r in b.requests if r[1] != "/system_stats"] == [("POST", "/api/jobs/b-1/cancel")]
+
+
 @pytest.mark.parametrize("case", ["answers", "broken", "unchanged", "local", "malformed"])
 def test_a_cancel_that_does_not_end_an_image_job_here_tells_nothing(engines, tmp_path, case):
     """The engine takes the cancel, answers it with an error, or is the address in use and gone (the job waits, as
