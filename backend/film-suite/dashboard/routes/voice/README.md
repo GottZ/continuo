@@ -1,6 +1,6 @@
 # voice routes
 
-Audio page, Create (speak one line; lane fs-voice). One unit, `voice_1.py`, loaded last by `dashboard/plugin_api.py`; declarations execute in its public namespace.
+Audio page, Create (speak one line; lane fs-voice). `voice_1.py` and `stop_1.py` are loaded in order by `dashboard/plugin_api.py`; declarations execute in its public namespace.
 
 The domain lives in `dashboard/voice/` (targets.py: pinned graphs + health; store.py: voices/characters/lines/takes; runner.py: one take; asr.py: local faster-whisper).
 

@@ -38,6 +38,7 @@ const MUSIC_CREATE_CSS = `
 .mus-head{position:sticky;left:0;z-index:1;background:inherit}
 .mus-row.is-notes-take .mus-note{background:var(--fw-t2)}
 .mus-lane .fsp-snd-wave{position:absolute;inset:18px 0 4px 0;color:inherit;background:transparent}
+.mus-stop{position:absolute;right:8px;top:50%;transform:translateY(-50%);z-index:1}
 .mus-cap{position:absolute;left:4px;top:1px;line-height:var(--fw-lh,1rem);color:var(--fw-t3);font-size:var(--fw-fs-meta,.6875rem);white-space:nowrap}
 .mus-fill{position:absolute;left:0;top:0;bottom:0;background:color-mix(in srgb,var(--fw-t2) 14%,transparent)}
 .mus-row.is-failed .mus-lane{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--fw-err) 18%,transparent) 6px 8px)}

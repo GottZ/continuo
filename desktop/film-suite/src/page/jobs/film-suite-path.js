@@ -72,6 +72,7 @@ function normalizeListedJob(raw) {
     targetId: typeof raw.target_id === 'string' ? raw.target_id : null,
     jobId: raw.job_id,
     state,
+    audioStop: ['voice', 'music'].includes(raw.audio_stop?.family) && typeof raw.audio_stop.take_id === 'string' ? raw.audio_stop : null,
     rawState: typeof raw.raw_state === 'string' ? raw.raw_state : state,
     // Lane w46-a7 (VID-172): a take waiting in the backend's video line carries its place (1 = starts next).
     position: raw.raw_state === 'waiting' && Number.isInteger(raw.position) && raw.position > 0 ? raw.position : null,
@@ -102,7 +103,8 @@ function normalizeListedJob(raw) {
     // the backend's reason_text as its error: shown as the reason, never re-guessed ("It did not finish.").
     // Lane w20-dlv: a Deliver job's error is the export's own finite message (export_jobs: "App closed while rendering",
     // "Segment c5 failed."), so it is the reason too, never re-guessed.
-    reason: (raw.raw_state === 'refused' || raw.module === 'export') && typeof raw.error === 'string' && raw.error ? raw.error : null,
+    reason: raw.audio_stop && state === 'cancelled' && typeof raw.reason_text === 'string' ? raw.reason_text
+      : (raw.raw_state === 'refused' || raw.module === 'export') && typeof raw.error === 'string' && raw.error ? raw.error : null,
     by: raw.by === 'hermes' ? 'hermes' : 'artist',
     // lane p12-shl (GEM-053): the failure's finite code (backend REASON_CODES / REFUSAL_REASON_CODES), or null.
     reasonCode: typeof raw.reason_code === 'string' && /^[a-z_]{2,40}$/.test(raw.reason_code) ? raw.reason_code : null,
@@ -349,7 +351,7 @@ function FilmSuiteJobRow({ job, now, onCancel, moduleLabel = JOB_MODULE_LABEL, c
   else if (job.resentBy) status = job.resentBy === 'pending' ? 'Failed · new take waiting in Video' : 'Failed · retried as a new take'
   else if (uncollected) status = 'Done · not loaded'
   else if (job.state === 'done') status = jobDoneText(job, now, relativeTime)
-  else if (job.state === 'cancelled') status = 'Cancelled'
+  else if (job.state === 'cancelled') status = job.audioStop && job.reason ? `Cancelled · ${job.reason}` : 'Cancelled'
   // w24-rest: a refusal names its reason after its own word.
   else if (job.state === 'refused') status = `${vocab.word} · ${failureLine(job.reasonCode, job) || (job.reason ? reasonSentence(job.reason) : job.error ? plainFailure(job.error) : 'Not sent.')}`
   // lane p12-shl (GEM-053): a named code names the reason (what happened), never "Error" or a guess.

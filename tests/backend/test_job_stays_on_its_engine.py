@@ -87,6 +87,9 @@ class _Engine:
                 engine.requests.append(("GET", self.path))
                 if engine.on_request is not None:
                     engine.on_request("GET", self.path)
+                if getattr(engine, "offline", False):
+                    self.close_connection = True
+                    return None
                 if engine.broken:
                     return self._json({}, 500)
                 path, _, _query = self.path.partition("?")
@@ -125,6 +128,8 @@ class _Engine:
                         return None
                     return self._json({"prompt_id": pid, "number": len(engine.prompts), "node_errors": {}})
                 if self.path.startswith("/api/jobs/") and self.path.endswith("/cancel"):
+                    if getattr(engine, "remove_cancelled", False):
+                        engine.prompts.pop(self.path.split("/")[3], None)
                     return self._json({"cancelled": True})
                 if self.path == "/free":
                     return self._json({})

@@ -146,6 +146,7 @@ def run_take(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
     timeout: float = TAKE_TIMEOUT_SECONDS,
+    commit: Callable[[], None] = lambda: None,
 ) -> dict[str, Any]:
     """One take, blocking.  Returns {seconds, loudness, took_seconds}; failures mark the row failed."""
     started = clock()
@@ -184,11 +185,15 @@ def run_take(
         if save_path.exists():
             raise VoiceRunError("A file of that name is already there")
         temporary = save_path.with_name(f".{save_path.name}.{uuid.uuid4().hex}.tmp")
-        temporary.write_bytes(data)
-        _win_io.replace(temporary, save_path)
-        facts = measure(save_path)
-        if not facts.get("seconds"):
-            raise VoiceRunError("The take is empty")
+        try:
+            temporary.write_bytes(data)
+            facts = measure(temporary)
+            if not facts.get("seconds"):
+                raise VoiceRunError("The take is empty")
+            commit()
+            _win_io.replace(temporary, save_path)
+        finally:
+            temporary.unlink(missing_ok=True)
         store.set_output_identity(studio_job_id, {"filename": save_path.name, "prompt_id": prompt_id})
         store.transition(studio_job_id, "ready")
         lease = store.acquire_publication_lease(studio_job_id, "fs-voice", lease_seconds=120)

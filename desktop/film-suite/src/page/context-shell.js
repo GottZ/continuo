@@ -1,4 +1,5 @@
 // Migrated declarations: original text and comments preserved.
+import { stopAudioTake, voiceProjectRef } from "../audio/voice-api.js";
 import { $shootControlRequest } from "../media/control/media-control.js";
 import { imageOwnerScope } from "../image/builder-model/status-poll-limit.js";
 import { useOpeningFrameAction } from "../image/components/fim-model-header.js";
@@ -437,10 +438,13 @@ function FilmSuiteWorkspace({ startOpen, chooser, decision, windowId }) {
   const heldShootJob = job => (Array.isArray(shootWorkState.jobs) ? shootWorkState.jobs : []).find(j => j && j.id === job.jobId) || null
   // Lane w46-a7 (VID-172): a take waiting in the backend's line (Hermes', another window's, an earlier session's) stops too.
   const waitingShootRow = job => job.module === 'shoot' && job.rawState === 'waiting' && typeof job.jobId === 'string' && job.jobId.startsWith('studio:')
-  const canStop = useCallback(job => job.module === 'image' || job.module === 'export' || (job.module === 'shoot' && (canCancelJob(heldShootJob(job)) || waitingShootRow(job))), [])
+  const canStop = useCallback(job => Boolean(job.audioStop) || job.module === 'image' || job.module === 'export' || (job.module === 'shoot' && (canCancelJob(heldShootJob(job)) || waitingShootRow(job))), [])
   const cancelJob = useCallback(async job => {
     try {
-      if (job.module === 'image' && ownerScope) {
+      if (job.audioStop) {
+        const ref = voiceProjectRef(project)
+        if (ref) await stopAudioTake(job.audioStop.family, ref, job.audioStop.take_id)
+      } else if (job.module === 'image' && ownerScope) {
         await rest('/projects/image-producer/cancel', { method: 'POST', body: { schema: 'studio.image-producer-operation/1', kind: 'image_producer_cancel', owner_scope: ownerScope, image_producer_job_id: job.jobId }, timeoutMs: 30_000 })
       } else if (job.module === 'export' && typeof job.cancel === 'function') {
         await job.cancel()

@@ -92,7 +92,7 @@ def test_route_surface_matches_c599f7f():
         ['POST', '/generation/take/upscale'], ['POST', '/generation/take/upscale/settings'],
         # Audio page, Create: voices, lines, speak a line x N, takes, loudness, add to cut.
         ['POST', '/voice/state/read'], ['POST', '/voice/state/write'], ['POST', '/voice/import'],
-        ['POST', '/voice/transcribe'], ['POST', '/voice/targets'], ['POST', '/voice/generate'],
+        ['POST', '/voice/transcribe'], ['POST', '/voice/targets'], ['POST', '/voice/generate'], ['POST', '/voice/stop'],
         ['POST', '/voice/takes'], ['POST', '/voice/take/set'], ['POST', '/voice/match'],
         ['POST', '/voice/take/sound'], ['POST', '/voice/take/to-cut'],
         # Deliver: check before render (offline / rate / VFR) and the render queue.
@@ -153,7 +153,7 @@ def test_route_surface_matches_c599f7f():
         # Hermes' changes under review in the sheet (SCR-071): read / accept; agent tool continuo_script_review.
         ['POST', '/projects/script/review'],
         # Local music generation (AUD-068/069/073): targets, generate, takes; agent tools continuo_music_gen_*.
-        ['POST', '/music/gen/targets'], ['POST', '/music/gen/generate'], ['POST', '/music/gen/takes'],
+        ['POST', '/music/gen/targets'], ['POST', '/music/gen/generate'], ['POST', '/music/gen/takes'], ['POST', '/music/gen/stop'],
         # Dependency readiness on a fresh machine (BCK-007/AUD-050/IMG-100); agent tool continuo_dependencies.
         ['GET', '/dependencies'],
         # Use in Cut (CUT-071): the Audio page's button as one route; agent tool continuo_use_in_cut.
@@ -219,8 +219,8 @@ def test_api_is_thin_area_composition():
 def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     """Exact additive admission freeze, not an exemption from declaration identity.
 
-    Keep all original HTTP routes and both new routes, with all 533 declarations
-    frozen byte-for-AST, including the sent-prompt receipt and workflow policy.
+    Keep the declared HTTP surface and the ordered route declarations pinned,
+    including the sent-prompt receipt and workflow policy.
     Historical Turbo/Raw body equivalence guards unchanged producer semantics.
     """
     dashboard = repository_root() / 'backend/film-suite/dashboard'
@@ -268,13 +268,14 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # The stop of a prompt whose job ended here (follow-up of #56) adds _VQ_ENDED_TABLE, _VQ_ENDED_CLAIM_SECONDS,
     # _vq_ended_keep, _vq_ended_live, _vq_ended_any and _vq_ended_pass in generation/video_line_engine_1.py; the cancel
     # routes of takes and image jobs write its tombstone, and the tombstone watcher looks at it.
-    assert len(declarations) == 2459
+    # Audio stop shares one take lifecycle and replaces the separate music/voice prompt watchers.
+    assert len(declarations) == 2474
     # The sha256 of the same declarations in canonical form: every AST node with its field names and values, so a
     # changed body, signature, default, constant, decorator or docstring changes it, a comment does not. The value pins
     # the route code itself, not only its size. After an intended change take the new value from this test's failure
     # and name the declarations whose bodies changed in the commit message; the history of earlier values is in git.
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '52fee757a1a2456b0e5ddca0b554501234a9ae8a266d69aa27abee43e18ee10c'
+        'bb96987a08d27e8a9007b36eb13f365b93fa63e2a6e478562098af934656924e'
     )
 
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 # PreviewAudio = ComfyUI temp only).  The pattern is the voice routes (voice/voice_1.py): generate
 # answers at once with take ids, takes run one after another on one worker thread, facts are measured
 # on the stored file.  GPU rule: each submit waits until GET /queue is 0/0 (the artist's jobs run
-# first; nothing is ever cancelled, interrupted or reordered).  A finished take is one row of the Shoot
+# first; another job is never cancelled, interrupted or reordered).  A finished take is one row of the Shoot
 # ledger published as a FLAC in the project's output folder (Music/<target>/...) with its recipe
 # sidecar, so Media lists it as a sound.  Every route is an agent tool (agent_tools.ROUTE_TOOLS).
 
@@ -63,6 +63,10 @@ class MusicGenGenerateRequest(MusicGenProjectRequest):
     # Lane w21-rel (AUD-145; reference: /generation submit client_request_id, /projects/timeline/apply request_id):
     # a caller-stable id; the same id with the same request answers the batch it made, never a second one.
     request_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
+
+
+class MusicGenStopRequest(MusicGenProjectRequest):
+    take_id: str = Field(pattern=_MUSIC_GEN_TAKE_ID)
 
 
 class MusicGenTakesRequest(MusicGenProjectRequest):
@@ -337,14 +341,14 @@ def _music_gen_generate(request: MusicGenGenerateRequest) -> dict[str, Any]:
         for take in planned:
             _MUSIC_GEN_QUEUE.append({"take_id": take["take_id"], "project_id": project_id, "directory": directory, "output": str(output),
                                      "project_name": project_name, "target": target, "values": rows[take["take_id"]]["values"],
-                                     "stages": stages, "state": "waiting", "by": by})
+                                     "stages": stages, "state": "waiting", "by": by, "stop": _AudioTakeStop()})
     _music_gen_wake_worker()
     return {**answer, "replayed": False}
 
 
 def _music_gen_set(project_id: str, take_id: str, **fields: Any) -> None:
     def put(body: dict[str, Any]) -> None:
-        if take_id in body["takes"]:
+        if take_id in body["takes"] and body["takes"][take_id]["state"] != "cancelled":
             body["takes"][take_id].update(fields)
     try:
         _music_gen_update(project_id, put)
@@ -354,6 +358,9 @@ def _music_gen_set(project_id: str, take_id: str, **fields: Any) -> None:
 
 def _music_gen_run_one(item: dict[str, Any]) -> None:
     target, values, project_id, take_id = item["target"], item["values"], item["project_id"], item["take_id"]
+    stop = item["stop"]
+    if stop.reason:
+        return
     manifest = target["manifest"]
     audio = any(manifest["graphs"][s]["output"]["kind"] == "audio" for s in item["stages"])
     folder = Path(item["output"]) / "Music" / _music_gen_runner.safe_name(manifest["engine_label"], 24)
@@ -364,14 +371,20 @@ def _music_gen_run_one(item: dict[str, Any]) -> None:
     args = {"prompt": _music_gen_prompt_text(manifest, values), "seed": values.get("seed"),
             **{k: v for k, v in values.items() if k not in ("prompt", "seed") and isinstance(v, (str, int, float, bool))}}
     try:
+        stop.guard()
         if audio:
             generation_request = generation.GenerationRequest(
                 client_request_id=f"music-{take_id}", provider_id="comfyui-local", target_id=manifest["id"], args=args,
                 save_to=str(save_path), approved_roots=[str(folder)], project_id=project_id)
             # Lane w45-s6 item 3: this process owns the row before it exists; rows of a dead process close first.
             _take_admit(store, _MUSIC_GEN_CONNECTION, generation_request.client_request_id)
-            record = store.create_or_get_job(generation_request, connection_id=_MUSIC_GEN_CONNECTION, frozen_destination=str(folder),
-                                             requested_basename=name)
+            def create() -> Any:
+                row = store.create_or_get_job(generation_request, connection_id=_MUSIC_GEN_CONNECTION, frozen_destination=str(folder),
+                                              requested_basename=name)
+                item["studio_job_id"] = row.studio_job_id
+                return row
+
+            record = stop.claim(create)
             _job_authors_note([record.studio_job_id], item.get("by") or "artist")  # w45-s10 item 4: the take's author
             _music_gen_set(project_id, take_id, studio_job_id=record.studio_job_id)
 
@@ -385,12 +398,13 @@ def _music_gen_run_one(item: dict[str, Any]) -> None:
                            stage=None if stage == "waiting_for_engine" else stage, notes=facts.get("notes") or values.get("notes") or None,
                            plan=facts.get("plan") or values.get("plan") or None)
 
-        comfy = _MusicGenWatch(_music_gen_comfy())
+        stop.guard()
+        comfy = _AudioTakeWatch(_music_gen_comfy(), stop)
         preflight = (lambda: _music_gen_preflight(manifest, comfy)) if _music_gen_needs_engine(manifest) else (lambda: None)
         facts = _music_gen_runner.run_take(
             target=target, stages=item["stages"], values=values, compile_graph=_music_gen_targets.compile_graph,
             expected_seconds=_music_gen_targets.expected_seconds, save_path=save_path, comfy=comfy,
-            ffmpeg=FFMPEG_PATH, loudness=_music_gen_loudness, on_stage=on_stage, sleep=_music_gen_sleep, preflight=preflight,
+            ffmpeg=FFMPEG_PATH, loudness=_music_gen_loudness, on_stage=on_stage, sleep=_music_gen_sleep, preflight=preflight, commit=stop.commit,
             on_progress=lambda value: _MUSIC_GEN_PROGRESS.__setitem__(take_id, value) if value is not None else _MUSIC_GEN_PROGRESS.pop(take_id, None))
         stored_values = dict(values)
         for key in ("notes", "plan"):
@@ -413,7 +427,9 @@ def _music_gen_run_one(item: dict[str, Any]) -> None:
         _music_gen_set(project_id, take_id, state="ready", stage=None, facts=public, recipe=recipe, notes=facts.get("notes") or values.get("notes") or None,
                        plan=facts.get("plan") or values.get("plan") or None)
     except Exception as exc:  # noqa: BLE001 - recorded on the take
-        if record is not None:
+        if stop.reason:
+            _audio_cancel_row(store, item.get("studio_job_id"), stop.reason)
+        elif record is not None:
             try:
                 store.transition(record.studio_job_id, "failed", reason_code="unknown")
             except Exception:  # noqa: BLE001
@@ -435,7 +451,8 @@ _MUSIC_GEN_WORKER: dict[str, bool] = {"active": False}
 
 
 def _music_gen_worker() -> None:
-    _take_worker(_MUSIC_GEN_QUEUE, _MUSIC_GEN_QUEUE_LOCK, _MUSIC_GEN_WORKER, _music_gen_run_one, _music_gen_start_failed)
+    _take_worker(_MUSIC_GEN_QUEUE, _MUSIC_GEN_QUEUE_LOCK, _MUSIC_GEN_WORKER,
+                 lambda item: _audio_run_take(item, _music_gen_run_one), _music_gen_start_failed)
 
 
 def _music_gen_start_failed(item: dict[str, Any], exc: BaseException) -> None:
@@ -448,22 +465,42 @@ def _music_gen_wake_worker() -> None:
     _take_wake(_MUSIC_GEN_QUEUE_LOCK, _MUSIC_GEN_WORKER, _MUSIC_GEN_THREADS, _music_gen_worker, "fs-music-takes")
 
 
-class _MusicGenWatch:
-    """The ComfyUI side with the preview hub watching our own prompt (for the take's %)."""
+def _music_gen_stop(reference: ProjectReference, take_id: str) -> dict[str, Any]:
+    _directory, project_id, _roots, _name = _music_gen_project(reference)
 
-    def __init__(self, inner: Any) -> None:
-        self._inner = inner
+    def terminal() -> dict[str, Any]:
+        take = _music_gen_read(project_id)["takes"].get(take_id)
+        if take is None:
+            raise _MusicGenError("take_unknown", "That take is not in this project")
+        if take["state"] in ("waiting", "running"):
+            return {"state": "not_stopped", "message": "This process does not own the take"}
+        return _audio_stop_receipt(take["state"], take.get("stop_reason"))
 
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
+    with _MUSIC_GEN_QUEUE_LOCK:
+        item = next((entry for entry in _MUSIC_GEN_QUEUE
+                     if entry["project_id"] == project_id and entry["take_id"] == take_id), None)
+    if item is None:
+        return terminal()
 
-    def submit(self, graph: Mapping[str, Any]) -> str:
-        prompt_id = self._inner.submit(graph)
-        try:
-            _image_preview_hub().watch(prompt_id)
-        except Exception:  # noqa: BLE001 - progress is optional
-            pass
-        return prompt_id
+    def stopped(reason: str) -> None:
+        def put(body: dict[str, Any]) -> None:
+            body["takes"][take_id].update(state="cancelled", stage=None, notes=None, plan=None, stop_reason=reason,
+                                          code="take_cancelled", error=_audio_stop_receipt("cancelled", reason)["message"])
+        _music_gen_update(project_id, put)
+        _MUSIC_GEN_PROGRESS.pop(take_id, None)
+        if item.get("studio_job_id"):
+            _audio_cancel_row(_comfy_store(), item["studio_job_id"], reason)
+
+    return item["stop"].stop(stopped, terminal)
+
+
+@router.post("/music/gen/stop")
+async def music_gen_stop(request: MusicGenStopRequest):
+    """Stop one music take in this project, or report its existing terminal state."""
+    try:
+        return await asyncio.to_thread(_music_gen_stop, request.project_ref, request.take_id)
+    except Exception as exc:  # noqa: BLE001
+        return _music_gen_error(exc)
 
 
 @router.post("/music/gen/generate")

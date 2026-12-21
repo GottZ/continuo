@@ -1,6 +1,170 @@
 from __future__ import annotations
 
 
+_AUDIO_STOPPED = "The take was stopped"
+_AUDIO_STOP_LOST = "The take was stopped here, but the engine did not confirm the stop"
+_AUDIO_STOP_REFUSED = "The engine could not stop this take"
+
+
+def _audio_stop_receipt(state: str, reason: str | None = None) -> dict[str, Any]:
+    if state == "cancelled":
+        confirmed = reason not in ("unreachable", "unknown")
+        return {"state": state, "engine_stopped": confirmed, "message": _AUDIO_STOPPED if confirmed else _AUDIO_STOP_LOST}
+    return {"state": state, "message": "The take already finished" if state == "ready" else "The take is no longer running"}
+
+
+async def _audio_cancel_prompt(origin: str, prompt: str) -> bool:
+    # Never use an interrupt endpoint: older engines may ignore its prompt ID.
+    with _comfy_endpoint_module.job_engine(origin) as kept:
+        if kept is None:
+            return False
+        client = _comfy_client_module.ComfyUIClient()
+        try:
+            reply = await client.cancel_prompt(prompt)
+        except _comfy_client_module.ComfyClientError as exc:
+            if exc.http_status not in (404, 405):
+                return False
+            # A legacy engine can delete one waiting prompt, without ever interrupting its runner.
+            # After deletion, check again: the prompt might have started in the meantime.
+            return await client.delete_waiting_prompt(prompt)
+        return isinstance(reply, dict) and reply.get("cancelled") is True
+
+
+class _AudioTakeStopped(Exception):
+    pass
+
+
+class _AudioTakeStop:
+    """One Continuo take, including every prompt of a multi-stage song. Only the worker supplies engine IDs."""
+
+    def __init__(self) -> None:
+        self._changed = threading.Condition()
+        self.requested = threading.Event()
+        self.origin: str | None = None
+        self.prompt: str | None = None
+        self._sending = self._lost_reply = self._publishing = self._finished = False
+        self.reason: str | None = None
+
+    def guard(self) -> None:
+        with self._changed:
+            self._changed.wait_for(lambda: not self.requested.is_set())
+            if self.reason:
+                raise _AudioTakeStopped()
+
+    def submit(self, inner: Any, graph: Mapping[str, Any]) -> str:
+        with self._changed:
+            self.guard()
+            self.origin = getattr(inner, "origin", None)
+            self._sending = True
+        prompt = None
+        try:
+            prompt = inner.submit(graph)
+        finally:
+            with self._changed:
+                self.prompt = prompt
+                self._lost_reply = prompt is None
+                self._sending = False
+                self._changed.notify_all()
+        self.guard()
+        return prompt
+
+    def history(self, inner: Any, prompt: str) -> Any:
+        self.guard()
+        try:
+            result = inner.history(prompt)
+        finally:
+            self.guard()
+        with self._changed:
+            self.guard()
+            if result is not None and self.prompt == prompt:
+                self.prompt = None
+        return result
+
+    def claim(self, create: Callable[[], Any]) -> Any:
+        with self._changed:
+            self.guard()
+            return create()
+
+    def commit(self) -> None:
+        # The last cancellable boundary is before the final file (or score) becomes visible.
+        with self._changed:
+            self.guard()
+            self._publishing = True
+
+    def finish(self) -> None:
+        with self._changed:
+            self._finished = True
+            self._changed.notify_all()
+
+    def stop(self, stopped: Callable[[str], None], terminal: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        with self._changed:
+            self._changed.wait_for(lambda: not self.requested.is_set() and (not self._publishing or self._finished))
+            if self.reason:
+                stopped(self.reason)  # safe retry if the first storage write failed
+                return _audio_stop_receipt("cancelled", self.reason)
+            if self._finished:
+                return terminal()
+            self.requested.set()
+            try:
+                self._changed.wait_for(lambda: not self._sending)
+                origin, prompt = self.origin, self.prompt
+                if self._lost_reply or (prompt and not origin):
+                    reason = "unknown"
+                elif not prompt:
+                    reason = "cancelled"
+                elif _comfy_endpoint_module.engine_gone(origin):
+                    _vq_ended_keep(origin, prompt)
+                    reason = "unreachable"
+                elif asyncio.run(_audio_cancel_prompt(origin, prompt)):
+                    reason = "cancelled"
+                else:
+                    return {"state": "not_stopped", "engine_stopped": False, "message": _AUDIO_STOP_REFUSED}
+                self.reason = reason
+                stopped(reason)
+                return _audio_stop_receipt("cancelled", reason)
+            finally:
+                self.requested.clear()
+                self._changed.notify_all()
+
+
+class _AudioTakeWatch:
+    """Expose the worker's own prompt and use the same gate before consuming history or submitting another stage."""
+
+    def __init__(self, inner: Any, stop: _AudioTakeStop) -> None:
+        self._inner = inner
+        self._stop = stop
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def submit(self, graph: Mapping[str, Any]) -> str:
+        prompt = self._stop.submit(self._inner, graph)
+        try:
+            _image_preview_hub().watch(prompt)
+        except Exception:  # noqa: BLE001 - progress is optional
+            pass
+        return prompt
+
+    def history(self, prompt: str) -> Any:
+        return self._stop.history(self._inner, prompt)
+
+    def queue(self) -> Any:
+        self._stop.guard()
+        return self._inner.queue()
+
+
+def _audio_run_take(item: dict[str, Any], run: Callable[..., None]) -> None:
+    try:
+        run(item)
+    finally:
+        item["stop"].finish()
+
+
+def _audio_cancel_row(store: Any, job_id: str | None, reason: str) -> None:
+    if job_id and not store.get_job(job_id).is_terminal:
+        store.transition(job_id, "cancelled", reason_code=reason)
+
+
 def _audio_route_fault(area: str, exc: BaseException) -> JSONResponse:
     """Lane w45-s6 item 2 (P3): what an Audio route answers for an error its own mapping does not know (voice, music,
     stems). A file the route could not read or write is 503 <area>_files_unavailable; anything else is a fault of this
