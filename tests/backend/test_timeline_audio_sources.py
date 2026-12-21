@@ -259,3 +259,80 @@ def test_the_deliver_answer_states_loudness_before_and_after_and_lists_the_stems
     assert abs(loud["after"]["integrated_lufs"] + 14) <= 0.5 and loud["after"]["true_peak_dbtp"] <= -1.0
     assert loud["before"]["integrated_lufs"] < loud["after"]["integrated_lufs"]
     assert str(env.directory) not in json.dumps(job)
+
+
+def test_swap_music_source_changes_one_use_and_keeps_undo_and_replay(env):
+    old_ref, new_ref, short_ref = (row["ref"] for row in add(env, "wav", "mp3", "aac")["audio"])
+    apply = lambda **args: env.call("continuo_timeline_apply", project_ref=env.ref, **args)["data"]
+    picture = {"op": "append", "clip": {"source": {"kind": "take", "ref": TAKE}, "label": "Picture"}}
+    placed = apply(expected_revision=0, ops=[picture, *[
+        {"op": "place_audio", "role": "music", "at_frame": at, "clip": {
+            "source": {"kind": "media", "ref": old_ref}, "source_in_frame": 4, "duration_frames": 24,
+            "label": "Theme", "gain_db": -3, "fade_in_frames": 2, "fade_out_frames": 5}}
+        for at in (0, 30)]])
+    assert placed["revision"] == 1, placed
+
+    def music(state):
+        return next(t for t in state["timelines"][0]["tracks"] if t.get("role") == "music")
+
+    seeded = _read(env)["state"]
+    a, b = music(seeded)["items"]
+    a["volume_keys"] = [{"source_frame": 8, "gain_db": -4, "auto": False}]
+    a["map_id"] = b["map_id"] = "a" * 64
+    write = lambda revision, state: env.call("continuo_timeline_write", project_ref=env.ref, expected_revision=revision,
+                                            state=state, label="Edit Cut", by="artist")["data"]
+    assert write(1, seeded)["revision"] == 2
+    before = _read(env)["state"]
+    a, b = music(before)["items"]
+    swap = {"op": "swap_music_source", "clip": a["id"], "ref": new_ref}
+    dry = apply(expected_revision=2, ops=[swap], dry_run=True)
+    assert dry.get("dry_run") is True, dry
+    assert _read(env)["revision"] == 2
+
+    for revision, op, code in (
+        (1, swap, "timeline_conflict"),
+        (2, {**swap, "clip": "missing"}, "not_found"),
+        (2, {**swap, "ref": TAKE}, "no_sound"),
+        (2, {**swap, "ref": short_ref}, "out_of_range"),
+        (2, {**swap, "media_info": {"frames": 1000}}, "invalid_op"),
+    ):
+        # A refusal rolls back preceding verbs in the same request too.
+        refused = apply(expected_revision=revision, ops=[{"op": "set_gain", "clip": b["id"], "gain_db": 3}, op])["error"]
+        assert refused["code"] == code, refused
+        if code == "out_of_range":
+            assert re.search(r"12 frames.*28 frames", refused["message"]), refused
+        read = _read(env)
+        assert read["revision"] == 2 and read["state"] == before
+
+    locked = json.loads(json.dumps(before))
+    music(locked)["locked"] = True
+    assert write(2, locked)["revision"] == 3
+    assert apply(expected_revision=3, ops=[swap])["error"]["code"] == "locked"
+    read = _read(env)
+    assert read["revision"] == 3 and read["state"] == locked
+    assert write(3, before)["revision"] == 4
+
+    request = {"expected_revision": 4, "ops": [swap], "request_id": "music-source-0001"}
+    answer = apply(**request)
+    assert answer["revision"] == 5 and not answer["replayed"], answer
+    assert apply(**request) == {**answer, "replayed": True}
+    reopened = type(env.store)().read_timeline(str(env.directory), project_id=env.ref["project_id"])
+    assert reopened["revision"] == 5 and reopened["state"] == _read(env)["state"]
+    after_a, after_b = music(reopened["state"])["items"]
+    assert json.dumps(after_b, separators=(",", ":")) == json.dumps(b, separators=(",", ":"))
+    expected = {**a, "source": {"kind": "media", "ref": new_ref},
+                "media_info": {"frames": 77, "sample_rate": 44100, "channels": 1}}
+    del expected["map_id"]  # The old recording's analysis is not the replacement's.
+    assert after_a == expected
+
+    document = {"schema": "studio.timeline/1", "project_id": env.ref["project_id"],
+                "revision": 5, "state": reopened["state"]}
+    package = env.api._timeline_export_package()
+    resolver, _ = env.api._timeline_export_bound_resolver(document, env.ref["project_id"], FFPROBE)
+    plan = package.build_plan(document, resolver)
+    assert {clip.id: Path(clip.info.path) for track in plan.sound_tracks for clip in track.clips} == {
+        a["id"]: env.files["mp3"], b["id"]: env.files["wav"]}
+
+    kept = env.call("continuo_timeline_revisions", project_ref=env.ref, revision=4)["data"]
+    assert kept["state"] == before
+    assert write(5, kept["state"])["revision"] == 6 and _read(env)["state"] == before

@@ -114,7 +114,8 @@ def apply_op(state: dict[str, Any], op: Any, *, capabilities: Any = (), reserved
     heads = curve_heads(target)  # lane w6-tempo: speed keys count from a clip's first frame
     result = handler(work, args, ctx)
     check_originals(state, work)  # a place that stays keeps its original, whatever the verb
-    if target is not None:
+    # A source-only swap has no edges to update and must leave every other occurrence alone.
+    if target is not None and op["op"] != "swap_music_source":
         _post_pass(target, before, ctx["pending_anchors"])
         curve_guard(heads, target, op["op"])
         fix_parts(target)  # lane w47-p3: a part that an edit pushed outside its move becomes the clip's own move

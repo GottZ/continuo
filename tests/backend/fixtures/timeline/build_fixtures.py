@@ -338,6 +338,7 @@ def suites():
         refuse("a float delta is refused", b, [{"op": "trim", "clip": "c1", "edge": "out", "delta": 1.5}], "invalid_op", 0),
     ]
     out["audio"] = audio_cases(b)
+    out["music-source"] = music_source_cases(b)
     out["continue"] = continue_cases()
     from volume_cases import volume_cases  # lane fs-duck: volume keys + auto_duck
     out["volume"] = volume_cases(audio_base(b), sound, SONG, ops, schema, run, refuse, invalid)
@@ -552,6 +553,48 @@ def new_sound(ref, frames, duration=None, **extra):
     if duration is not None:
         spec["duration_frames"] = duration
     return spec
+
+
+def music_source_cases(b):
+    state = audio_base(b)
+    track = state["timelines"][0]["tracks"][4]
+    original, replacement = "file:" + TRACK_SHA, "file:" + "c" * 64
+    keys = [{"source_frame": 12, "gain_db": -3, "auto": False}, {"source_frame": 60, "gain_db": -6, "auto": True}]
+    a = sound("theme_a", original, 100, 4, 24, 0, gain=-4, fade_in=3, fade_out=5)
+    a.update(source_rate={"num": 25, "den": 1}, map_id=MAP_ID, label="Theme", volume_keys=keys)
+    # This valid saved attachment has not been synced to the picture. A source swap must not move it.
+    b = sound("theme_b", original, 100, 0, 24, 160, attach={"clip": "c4", "offset_frames": 20})
+    b["map_id"] = MAP_ID
+    track["items"] = [a, b]
+    info = {"frames": 60, "sample_rate": 44100, "channels": 1}
+    op = {"op": "swap_music_source", "clip": a["id"], "ref": replacement, "media_info": info}
+    locked = copy.deepcopy(state)
+    locked["timelines"][0]["tracks"][4]["locked"] = True
+    linked, link = ops.apply_op(audio_base(base()), {"op": "link_sound", "clip": "c2", "track": "A2"})
+    return [
+        run("replace only one use; no post-pass moves the other", state, [op],
+            [["theme_a", "source", {"kind": "media", "ref": replacement}], ["theme_a", "media_info", info],
+             ["theme_a", "record_start_frame", 0], ["theme_a", "duration_frames", 24], ["theme_a", "source_in_frame", 4],
+             ["theme_a", "source_rate", {"num": 25, "den": 1}], ["theme_a", "label", "Theme"], ["theme_a", "gain_db", -4],
+             ["theme_a", "fade_in_frames", 3], ["theme_a", "fade_out_frames", 5], ["theme_a", "volume_keys", keys],
+             ["theme_a", "map_id", None],
+             ["theme_b", "source", {"kind": "media", "ref": original}], ["theme_b", "record_start_frame", 160],
+             ["theme_b", "map_id", MAP_ID], ["@result:0:clip", None, "theme_a"], ["@result:0:ref", None, replacement]]),
+        run("same source keeps the pinned analysis", state, [{**op, "ref": original}], [["theme_a", "map_id", MAP_ID]]),
+        refuse("locked music track", locked, [op], "locked", 0),
+        refuse("linked sound on a music track", linked, [{**op, "clip": link["created"][0]}], "linked", 0),
+        refuse("dialogue is not music", state, [{**op, "clip": "a1"}], "invalid_op", 0),
+        refuse("picture is not music", state, [{**op, "clip": "c1"}], "invalid_op", 0),
+        refuse("unknown clip", state, [{**op, "clip": "missing"}], "not_found", 0),
+        refuse("not a sound file ref", state, [{**op, "ref": "t2"}], "no_sound", 0),
+        refuse("file ends before the used range at the clip's source rate", state,
+               [{**op, "media_info": {**info, "frames": 28}}], "out_of_range", 0),
+        refuse("file fits the clip but not the last volume key", state,
+               [{"op": "set_gain", "clip": "theme_b", "gain_db": 3}, {**op, "media_info": {**info, "frames": 59}}], "out_of_range", 1),
+        refuse("derived media facts required by the kernel", state,
+               [{k: v for k, v in op.items() if k != "media_info"}], "invalid_op", 0),
+        refuse("extra arguments are rejected", state, [{**op, "source_rate": a["source_rate"]}], "invalid_op", 0),
+    ]
 
 
 def audio_cases(b):

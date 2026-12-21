@@ -96365,6 +96365,13 @@ function SoundAdd({ model, edit, project, playhead }) {
     ] }, "m") : null
   ] });
 }
+async function pickReplacementSound(project) {
+  const [path] = await pickPaths({ title: "Replace sound file", filters: [{ name: "Sound", extensions: AUDIO_EXTENSIONS }] });
+  if (!path) return null;
+  const out2 = await rest("/projects/timeline/audio/add", { method: "POST", body: { project_ref: musicProjectRef(project), paths: [path] }, timeoutMs: 3e5 });
+  if (out2 && out2.audio && out2.audio[0] && out2.audio[0].ref) return out2.audio[0].ref;
+  throw new Error(out2?.error?.message || out2?.errors?.[0]?.message || "Sound file unavailable");
+}
 async function addSoundFiles(project, { paths, role, track, at: at2, expectedRevision }) {
   const projectRef = musicProjectRef(project);
   if (!projectRef) throw new Error("No project open");
@@ -108776,6 +108783,7 @@ var OP_WORDS = Object.freeze({
   "overwrite": "Place on track",
   "place_audio": "Place sound",
   "place_music": "Place song",
+  "swap_music_source": "Replace sound file",
   "place_with_parent": "Place continuation",
   "put_slot": "Update shot takes",
   "remove_audio_track": "Remove sound track",
@@ -113482,11 +113490,19 @@ function opPlaceMusic(state, args) {
   const sourceIn = int2(pick("source_in_frame", 0), "source_in_frame", 0);
   const duration = int2(args.duration_frames, "duration_frames", 1);
   const lane = timeline.tracks.find((t2) => t2.kind === "music");
-  if (lane && lane.music !== null && lane.music !== void 0) unlocked(lane).music = null;
-  let track = audioTracks(timeline).find((t2) => t2.role === "music");
-  track = unlocked(track || addMusicTrack(timeline));
+  const legacy = Boolean(lane && lane.music != null);
   const same3 = "file:" + args.track_sha256;
-  const old = new Set(songItems(timeline).filter(([t2, i2]) => t2 === track && (has3(i2, "map_id") || i2.source.ref === same3)).map(([, i2]) => i2.id));
+  let matches2 = songItems(timeline).filter(([, i2]) => i2.source.ref === same3);
+  if (matches2.length + Number(legacy) > 1) fail("song_ambiguous", "Song used more than once in Cut");
+  if (!matches2.length && !legacy) {
+    const laneTrack = audioTracks(timeline).find((t2) => t2.role === "music");
+    const inWay = songItems(timeline).filter(([t2, i2]) => t2 === laneTrack && has3(i2, "map_id") && i2.record_start_frame < start + duration && start < i2.record_start_frame + i2.duration_frames);
+    if (inWay.length === 1) matches2 = inWay;
+  }
+  if (legacy) unlocked(lane).music = null;
+  let track = matches2.length ? matches2[0][0] : audioTracks(timeline).find((t2) => t2.role === "music");
+  track = unlocked(track || addMusicTrack(timeline));
+  const old = new Set(matches2.map(([, i2]) => i2.id));
   track.items = track.items.filter((i2) => !old.has(i2.id));
   const end2 = start + duration;
   for (const item of track.items) if (item.record_start_frame < end2 && start < item.record_start_frame + item.duration_frames) fail("overlap", `the song would overlap ${item.id} on ${track.id}`);
@@ -113524,6 +113540,30 @@ function addMusicTrack(timeline) {
   const track = newAudioTrack("A" + n, "music");
   timeline.tracks.push(track);
   return track;
+}
+function opSwapMusicSource(state, args) {
+  checkArgs2(args, ["clip", "ref", "media_info"]);
+  const timeline = timelineOf2(state, args);
+  const [track, , item] = clipOf(timeline, args.clip);
+  if (track.kind !== "audio" || track.role !== "music") fail("invalid_op", "Not a music clip");
+  unlocked(track);
+  notLinked(item);
+  const { ref, media_info: info } = args;
+  if (typeof ref !== "string" || FILE_RE2.exec(ref)?.[0] !== ref) fail("no_sound", "Not a sound file");
+  if (!isObj9(info)) bad("media_info must be an object");
+  const frames = int2(info.frames, "media_info.frames", 0);
+  const needed = Math.max(1, item.source_in_frame + usedSourceFrames(item.duration_frames, item.source_rate, timeline.rate));
+  if (frames < needed) fail("out_of_range", `File has ${frames} frames; clip needs ${needed} frames`);
+  const keys = item.volume_keys || [];
+  if (keys.some((key) => key.source_frame > frames)) {
+    fail("out_of_range", `File has ${frames} frames; last volume key is at frame ${keys[keys.length - 1].source_frame}`);
+  }
+  if (item.source.kind !== "media" || item.source.ref !== ref) {
+    item.source = { kind: "media", ref };
+    delete item.map_id;
+  }
+  item.media_info = info;
+  return { op: "swap_music_source", clip: item.id, ref };
 }
 function opRemoveMusic(state, args) {
   checkArgs2(args, []);
@@ -114815,6 +114855,7 @@ var OPS = Object.freeze({
   remove_marker: opRemoveMarker,
   place_music: opPlaceMusic,
   remove_music: opRemoveMusic,
+  swap_music_source: opSwapMusicSource,
   fit_to_beats: opFitToBeats,
   put_slot: opPutSlot,
   add_timeline: opAddTimeline,
@@ -114912,7 +114953,7 @@ function applyOp(state, op, options = {}) {
   const heads = curveHeads(target);
   const result = handler(work2, args, ctx);
   checkOriginals(state, work2);
-  if (target) {
+  if (target && op.op !== "swap_music_source") {
     postPass(target, before, ctx.pendingAnchors);
     curveGuard(heads, target, op.op);
     fixParts(target);
@@ -115102,9 +115143,12 @@ function useTimelineEditSession(project, doc2, refetch) {
       }
     });
   };
-  const commit = async (ops, label2, { remote = false, onDone = null } = {}) => {
+  const commit = async (ops, label2, { remote = false, onDone = null, expectedRevision = null } = {}) => {
     const out2 = await enqueue(async (current2) => {
-      const list = typeof ops === "function" ? ops(current2.state) : ops;
+      if (expectedRevision !== null && expectedRevision !== current2.revision) {
+        throw Object.assign(new Error(CONFLICT_TEXT), { code: "timeline_conflict" });
+      }
+      const list = typeof ops === "function" ? await ops(current2.state) : ops;
       if (!list || !list.length) return null;
       const local = remote ? { state: null } : previewOps(current2.state, list);
       if (local.error) {
@@ -115133,7 +115177,7 @@ function useTimelineEditSession(project, doc2, refetch) {
           try {
             return { ...await applyTimelineOps(project, { expectedRevision: current2.revision, ops: list, label: label2 }), state: local.state };
           } catch (caught) {
-            if (!caught || caught.code !== "timeline_conflict") throw caught;
+            if (expectedRevision !== null || !caught || caught.code !== "timeline_conflict") throw caught;
             return again(caught);
           }
         },
@@ -118171,6 +118215,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
       items.push({ sep: true });
     }
     if (one && one.sound && m.track && m.track.soundRole === "music" && /^file:[0-9a-f]{64}$/.test(one.ref)) {
+      if (!one.link) items.push({ id: "replace-sound-file", label: "Replace sound file…", why: m.track.locked ? "Music track locked" : "", run: "replace-sound-file" });
       items.push({ id: "trim-to-picture", label: "Trim song to picture", why: !model.cutEnd ? "No picture clip" : one.end <= model.cutEnd ? "The song ends with the picture" : "", run: "trim-to-picture" });
       items.push({ sep: true });
     }
@@ -118236,6 +118281,13 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
       void run([{ op: "trim_to_picture" }], "Trim song to picture");
       return;
     }
+    if (it.run === "replace-sound-file") {
+      void edit.commit(async () => {
+        const ref = await pickReplacementSound(project);
+        return ref ? [{ op: "swap_music_source", timeline: m.timeline, clip: m.clip.id, ref }] : [];
+      }, "Replace sound file", { remote: true, expectedRevision: m.revision });
+      return;
+    }
     if (it.run === "swap") {
       void edit.commit([{ op: "swap_take", clip: m.clip.id, ref: it.ref }], `Swap ${m.clip.label || "clip"} to ${it.label}`, { remote: true });
       return;
@@ -118257,7 +118309,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
   };
   const onMenu = (m) => {
     const r = rootRef.current.getBoundingClientRect();
-    setMenu({ ...m, x: Math.max(4, Math.min(m.x - r.left, r.width - 236)), y: Math.max(4, Math.min(m.y - r.top, r.height - 260)) });
+    setMenu({ ...m, timeline: model.id, revision: doc2.revision, x: Math.max(4, Math.min(m.x - r.left, r.width - 236)), y: Math.max(4, Math.min(m.y - r.top, r.height - 260)) });
   };
   const onToggle = (trackId, field) => {
     const music2 = model.music && model.music.id === trackId;
@@ -125975,7 +126027,7 @@ function rangeOps2(timeline, entry2, range) {
   } }];
 }
 function musicClips(timeline) {
-  return (timeline && timeline.tracks || []).filter((t2) => t2.kind === "audio" && t2.role === "music" && !t2.locked).flatMap((t2) => t2.items || []).filter((i2) => i2.type === "clip" && i2.source);
+  return (timeline && timeline.tracks || []).filter((t2) => t2.kind === "audio" && t2.role === "music").flatMap((t2) => (t2.items || []).filter((i2) => i2.type === "clip" && i2.source).map((i2) => ({ clip: i2, track: t2 })));
 }
 async function useSongFileInCut(project, payload) {
   const projectRef = project && project.project_id ? { project_id: project.project_id } : null;
@@ -125985,19 +126037,23 @@ async function useSongFileInCut(project, payload) {
   const st = read2 && read2.state;
   const timeline = st && Array.isArray(st.timelines) ? st.timelines.find((t2) => t2.id === st.active) || st.timelines[0] : null;
   const clips = musicClips(timeline);
-  const name2 = String(payload.path).split(/[\\/]/).pop();
-  const stem = name2.replace(/\.[^.]+$/, "");
-  if (payload.effects || payload.range || clips.some((i2) => i2.label === name2 || i2.label === stem)) {
+  if (payload.effects || payload.range || clips.length) {
     const reg = await rest("/projects/timeline/audio/add", { method: "POST", body: { project_ref: projectRef, paths: [payload.path] }, timeoutMs: 3e5 });
     const entry2 = reg && !reg.error && Array.isArray(reg.audio) ? reg.audio[0] : null;
     if (!entry2) return { ok: false, reason: reg && reg.error && reg.error.code || reg && reg.errors && reg.errors[0] && reg.errors[0].code || "not_placed" };
     if (payload.effects && (!entry2.ref || entry2.ref !== payload.wetRef)) return { ok: false, reason: "effects_result_not_confirmed" };
-    const range = payload.range || (payload.effects ? null : { start: 0, end: payload.seconds });
+    const same3 = clips.filter(({ clip: i2 }) => i2.source.kind === "media" && i2.source.ref && (i2.source.ref === entry2.ref || payload.effects && i2.source.ref === payload.dryRef));
+    if (same3.length > 1) return { ok: false, reason: "song_ambiguous" };
+    if (same3[0] && same3[0].track.locked) return { ok: false, reason: "locked" };
+    const range = payload.range || null;
     const firstWhole = payload.effects && !payload.range && read2 && read2.exists === false && read2.revision === 0 && read2.state === null;
     const placed = firstWhole ? [{ op: "place_audio", at_frame: 0, role: "music", clip: { source: { kind: "media", ref: entry2.ref } } }] : rangeOps2(timeline, entry2, range);
     if (!placed) return { ok: false, reason: "not_placed" };
-    const same3 = clips.filter((i2) => i2.source.kind === "media" && i2.source.ref && (i2.source.ref === entry2.ref || payload.effects && i2.source.ref === payload.dryRef)).map((i2) => i2.id);
-    const ops = [...same3.length ? [{ op: "delete", clips: same3 }] : [], ...placed];
+    if (same3.length) {
+      delete placed[0].role;
+      placed[0].track = same3[0].track.id;
+    }
+    const ops = [...same3.length ? [{ op: "delete", clips: [same3[0].clip.id] }] : [], ...placed];
     const what = payload.range ? `${clock6(range.start)}–${clock6(range.end)} of ${payload.name || "the song"}` : payload.name || "the song";
     const out3 = await rest("/projects/timeline/apply", { method: "POST", body: { project_ref: projectRef, expected_revision: revision, ops, label: `${same3.length ? "Replace" : "Add"} ${what}`.slice(0, 120), by: "artist" }, timeoutMs: 3e4 });
     if (!out3 || out3.error || !Number.isInteger(out3.revision)) return { ok: false, reason: out3 && out3.error && out3.error.code || "not_placed" };
@@ -126014,6 +126070,8 @@ function useInCutRefusal(result) {
   if (code2 === "overlap") return "Not placed · The music lane already has a clip at the start";
   if (code2 === "timeline_conflict") return "Not placed · The Cut changed meanwhile";
   if (code2 === "no_project") return "Not placed · No project";
+  if (code2 === "song_ambiguous") return "Song used more than once in Cut";
+  if (code2 === "locked") return "Music track locked";
   const words2 = code2.replace(/_/g, " ");
   return `Not placed · ${words2[0].toUpperCase()}${words2.slice(1)}`;
 }

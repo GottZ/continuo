@@ -4,11 +4,11 @@
 // clip's out edge lands on the nearest event frame and keeps an anchor with the event's
 // sub-frame residual, so "lands 0.43 f after downbeat 9" stays measurable.
 
-import { GAIN_MAX_DB, GAIN_MIN_DB, MAX_AUDIO_TRACKS, fail, gainTenths, gainValue, newAudioTrack, newTimeline } from './timeline-schema.js'
+import { GAIN_MAX_DB, GAIN_MIN_DB, MAX_AUDIO_TRACKS, fail, gainTenths, gainValue, newAudioTrack, newTimeline, usedSourceFrames } from './timeline-schema.js'
 import { decimal, secondsToFrame } from './timeline-time.js'
 import {
   INF, allIds, audioTracks, bad, checkArgs, clipOf, has, idList, int, isObj, moving, newId, starts, storyline,
-  tail, timelineOf, unlocked, pictureOf, sortOverlay,
+  tail, timelineOf, unlocked, pictureOf, sortOverlay, notLinked,
 } from './timeline-lookup.js'
 
 const sortMarkers = timeline => timeline.markers.sort((a, b) => a.frame - b.frame)
@@ -90,13 +90,20 @@ export function opPlaceMusic(state, args) {
   const sourceIn = int(pick('source_in_frame', 0), 'source_in_frame', 0)
   const duration = int(args.duration_frames, 'duration_frames', 1)
   const lane = timeline.tracks.find(t => t.kind === 'music')
-  if (lane && lane.music !== null && lane.music !== undefined) unlocked(lane).music = null
-  let track = audioTracks(timeline).find(t => t.role === 'music')
-  track = unlocked(track || addMusicTrack(timeline))
-  // One representation: a Use in Cut clip (map_id) or the same song file placed as a plain sound before the
-  // song lane is replaced, not refused as an overlap.
+  const legacy = Boolean(lane && lane.music != null)
   const same = 'file:' + args.track_sha256
-  const old = new Set(songItems(timeline).filter(([t, i]) => t === track && (has(i, 'map_id') || i.source.ref === same)).map(([, i]) => i.id))
+  let matches = songItems(timeline).filter(([, i]) => i.source.ref === same)
+  if (matches.length + Number(legacy) > 1) fail('song_ambiguous', 'Song used more than once in Cut')
+  if (!matches.length && !legacy) {
+    // Another song in the way is replaced while it is the only song there; songs elsewhere and several songs stay.
+    const laneTrack = audioTracks(timeline).find(t => t.role === 'music')
+    const inWay = songItems(timeline).filter(([t, i]) => t === laneTrack && has(i, 'map_id') && i.record_start_frame < start + duration && start < i.record_start_frame + i.duration_frames)
+    if (inWay.length === 1) matches = inWay
+  }
+  if (legacy) unlocked(lane).music = null
+  let track = matches.length ? matches[0][0] : audioTracks(timeline).find(t => t.role === 'music')
+  track = unlocked(track || addMusicTrack(timeline))
+  const old = new Set(matches.map(([, i]) => i.id))
   track.items = track.items.filter(i => !old.has(i.id))
   const end = start + duration
   for (const item of track.items) if (item.record_start_frame < end && start < item.record_start_frame + item.duration_frames) fail('overlap', `the song would overlap ${item.id} on ${track.id}`)
@@ -126,6 +133,31 @@ function addMusicTrack(timeline) {
   const track = newAudioTrack('A' + n, 'music')
   timeline.tracks.push(track)
   return track
+}
+
+export function opSwapMusicSource(state, args) {
+  checkArgs(args, ['clip', 'ref', 'media_info'])
+  const timeline = timelineOf(state, args)
+  const [track, , item] = clipOf(timeline, args.clip)
+  if (track.kind !== 'audio' || track.role !== 'music') fail('invalid_op', 'Not a music clip')
+  unlocked(track)
+  notLinked(item)
+  const { ref, media_info: info } = args
+  if (typeof ref !== 'string' || FILE_RE.exec(ref)?.[0] !== ref) fail('no_sound', 'Not a sound file')
+  if (!isObj(info)) bad('media_info must be an object')
+  const frames = int(info.frames, 'media_info.frames', 0)
+  const needed = Math.max(1, item.source_in_frame + usedSourceFrames(item.duration_frames, item.source_rate, timeline.rate))
+  if (frames < needed) fail('out_of_range', `File has ${frames} frames; clip needs ${needed} frames`)
+  const keys = item.volume_keys || []
+  if (keys.some(key => key.source_frame > frames)) {
+    fail('out_of_range', `File has ${frames} frames; last volume key is at frame ${keys[keys.length - 1].source_frame}`)
+  }
+  if (item.source.kind !== 'media' || item.source.ref !== ref) {
+    item.source = { kind: 'media', ref }
+    delete item.map_id // The old recording's analysis does not describe the replacement.
+  }
+  item.media_info = info
+  return { op: 'swap_music_source', clip: item.id, ref }
 }
 
 export function opRemoveMusic(state, args) {

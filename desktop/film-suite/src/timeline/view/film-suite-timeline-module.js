@@ -41,7 +41,7 @@ import { $timelineCutRequest, addOps, createdIds, cutPlace, registerFootage } fr
 import { addFootage } from "./timeline-source.js";
 import { $timelineSongRequest, songOps } from "./timeline-song.js";
 import { $timelineContinueRequest, continueNote, continueOps } from "./timeline-continue.js";
-import { SOUND_CSS, addSoundFiles, useSoundPeaks } from "./timeline-sound-ui.js";
+import { SOUND_CSS, addSoundFiles, pickReplacementSound, useSoundPeaks } from "./timeline-sound-ui.js";
 import { DUCK_CSS } from "./timeline-duck-ui.js";
 import { linkOps, linkedSound, placeOps, unlinkOps } from "./timeline-sound.js";
 import { CutSheet, PRO_CSS, proMenuItems } from "./timeline-pro-ui.js";
@@ -419,6 +419,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
     if (one && one.sound && one.link) { items.push({ id: 'unlink', label: 'Unlink from picture', run: 'unlink' }); items.push({ sep: true }) }
     // Lane p6-cut (cut decision 13): the song ends where the picture ends (trim_to_picture, one undo step; Hermes' verb too).
     if (one && one.sound && m.track && m.track.soundRole === 'music' && /^file:[0-9a-f]{64}$/.test(one.ref)) {
+      if (!one.link) items.push({ id: 'replace-sound-file', label: 'Replace sound file…', why: m.track.locked ? 'Music track locked' : '', run: 'replace-sound-file' })
       items.push({ id: 'trim-to-picture', label: 'Trim song to picture', why: !model.cutEnd ? 'No picture clip' : one.end <= model.cutEnd ? 'The song ends with the picture' : '', run: 'trim-to-picture' })
       items.push({ sep: true })
     }
@@ -454,6 +455,13 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
     if (it.run === 'link') { const plan = linkOps(m.clip, it.target); void run(plan.ops, plan.label); return }
     if (it.run === 'unlink') { const plan = unlinkOps(m.clip); void run(plan.ops, plan.label); return }
     if (it.run === 'trim-to-picture') { void run([{ op: 'trim_to_picture' }], 'Trim song to picture'); return }
+    if (it.run === 'replace-sound-file') {
+      void edit.commit(async () => {
+        const ref = await pickReplacementSound(project)
+        return ref ? [{ op: 'swap_music_source', timeline: m.timeline, clip: m.clip.id, ref }] : []
+      }, 'Replace sound file', { remote: true, expectedRevision: m.revision })
+      return
+    }
     if (it.run === 'swap') { void edit.commit([{ op: 'swap_take', clip: m.clip.id, ref: it.ref }], `Swap ${m.clip.label || 'clip'} to ${it.label}`, { remote: true }); return }
     if (it.run === 'fit') { const f = fitOps(model, m.ids, musicQuery.data || null, musicLane); if (f.ops) void edit.commit(f.ops, f.label, { onDone: fitSaid }); return }
     const intent = it.run === 'razor' ? { type: 'razor' } : { type: 'delete', ripple: it.run === 'ripple' }
@@ -461,7 +469,7 @@ function FilmSuiteTimelineModule({ visible = true, project = null, ownerScope = 
     if (plan.refuse) { edit.say(plan.refuse); return }
     if (plan.ops) void run(plan.ops, plan.label, () => { if (plan.clear) setSelection(null) })
   }
-  const onMenu = m => { const r = rootRef.current.getBoundingClientRect(); setMenu({ ...m, x: Math.max(4, Math.min(m.x - r.left, r.width - 236)), y: Math.max(4, Math.min(m.y - r.top, r.height - 260)) }) }
+  const onMenu = m => { const r = rootRef.current.getBoundingClientRect(); setMenu({ ...m, timeline: model.id, revision: doc.revision, x: Math.max(4, Math.min(m.x - r.left, r.width - 236)), y: Math.max(4, Math.min(m.y - r.top, r.height - 260)) }) }
   const onToggle = (trackId, field) => {
     const music = model.music && model.music.id === trackId
     const t = model.tracks.find(x => x.id === trackId) || (music ? { locked: Boolean(model.music.locked), enabled: model.music.enabled !== false } : null)

@@ -23,7 +23,7 @@ import { opAppend, opInsert, opOverwrite, opSplit } from './timeline-place.js'
 import { opDelete, opMove, opRoll, opSetAudio, opSetEnabled, opSetLabel, opSlip, opSwapTake, opTrim } from './timeline-edit.js'
 import {
   opAddMarker, opAddTimeline, opFitToBeats, opMoveMarker, opPlaceMusic, opPutSlot, opRemoveMarker,
-  opRemoveMusic, opRenameTimeline, opSetActive,
+  opRemoveMusic, opRenameTimeline, opSetActive, opSwapMusicSource,
 } from './timeline-music.js'
 
 import { CAPABILITIES } from './timeline-memory.js'
@@ -34,6 +34,7 @@ export const OPS = Object.freeze({
   swap_take: opSwapTake, set_audio: opSetAudio, set_enabled: opSetEnabled,
   set_label: opSetLabel, add_marker: opAddMarker, move_marker: opMoveMarker,
   remove_marker: opRemoveMarker, place_music: opPlaceMusic, remove_music: opRemoveMusic,
+  swap_music_source: opSwapMusicSource,
   fit_to_beats: opFitToBeats, put_slot: opPutSlot, add_timeline: opAddTimeline,
   set_active: opSetActive, rename_timeline: opRenameTimeline,
   ...AUDIO_OPS,
@@ -139,7 +140,8 @@ export function applyOp(state, op, options = {}) {
   const heads = curveHeads(target) // lane w6-tempo: speed keys count from a clip's first frame
   const result = handler(work, args, ctx)
   checkOriginals(state, work) // a place that stays keeps its original, whatever the verb
-  if (target) { postPass(target, before, ctx.pendingAnchors); curveGuard(heads, target, op.op); fixParts(target) } // fixParts: the parts of a split move keep their frames
+  // A file-only edit has no edges to update and must leave every other occurrence alone.
+  if (target && op.op !== 'swap_music_source') { postPass(target, before, ctx.pendingAnchors); curveGuard(heads, target, op.op); fixParts(target) } // fixParts: the parts of a split move keep their frames
   validateState(work)
   return { state: work, result }
 }

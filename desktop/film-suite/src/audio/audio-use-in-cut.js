@@ -74,10 +74,10 @@ function rangeOps(timeline, entry, range) {
     media_info: { frames, sample_rate: entry.sample_rate, channels: entry.channels }, source_in_frame: sourceIn, duration_frames: duration } }]
 }
 
-// A name is only a hint to register a normal import before placing it. Only refs can select clips for deletion.
+// Include locked occurrences when counting matches; only the registered identity can select a clip.
 function musicClips(timeline) {
-  return ((timeline && timeline.tracks) || []).filter(t => t.kind === 'audio' && t.role === 'music' && !t.locked)
-    .flatMap(t => t.items || []).filter(i => i.type === 'clip' && i.source)
+  return ((timeline && timeline.tracks) || []).filter(t => t.kind === 'audio' && t.role === 'music')
+    .flatMap(t => (t.items || []).filter(i => i.type === 'clip' && i.source).map(i => ({ clip: i, track: t })))
 }
 
 async function useSongFileInCut(project, payload) {
@@ -87,26 +87,28 @@ async function useSongFileInCut(project, payload) {
   const revision = read && Number.isInteger(read.revision) ? read.revision : 0
   const st = read && read.state
   const timeline = st && Array.isArray(st.timelines) ? st.timelines.find(t => t.id === st.active) || st.timelines[0] : null
-  // CUT-021 (one representation; as place_music replaces the song lane): the song already on a music sound track is
-  // replaced in the same apply (one undo step), never refused as an overlap with itself.
   const clips = musicClips(timeline)
-  const name = String(payload.path).split(/[\\/]/).pop()
-  const stem = name.replace(/\.[^.]+$/, '')
-  if (payload.effects || payload.range || clips.some(i => i.label === name || i.label === stem)) {
+  if (payload.effects || payload.range || clips.length) {
     const reg = await rest('/projects/timeline/audio/add', { method: 'POST', body: { project_ref: projectRef, paths: [payload.path] }, timeoutMs: 300_000 })
     const entry = reg && !reg.error && Array.isArray(reg.audio) ? reg.audio[0] : null
     if (!entry) return { ok: false, reason: (reg && reg.error && reg.error.code) || (reg && reg.errors && reg.errors[0] && reg.errors[0].code) || 'not_placed' }
     if (payload.effects && (!entry.ref || entry.ref !== payload.wetRef)) return { ok: false, reason: 'effects_result_not_confirmed' }
-    const range = payload.range || (payload.effects ? null : { start: 0, end: payload.seconds })
+    const same = clips.filter(({ clip: i }) => i.source.kind === 'media' && i.source.ref &&
+      (i.source.ref === entry.ref || (payload.effects && i.source.ref === payload.dryRef)))
+    if (same.length > 1) return { ok: false, reason: 'song_ambiguous' }
+    if (same[0] && same[0].track.locked) return { ok: false, reason: 'locked' }
+    const range = payload.range || null
     // A new Cut has no saved frame rate. The first apply resolves the whole file at the project's default rate.
     const firstWhole = payload.effects && !payload.range && read && read.exists === false && read.revision === 0 && read.state === null
     const placed = firstWhole
       ? [{ op: 'place_audio', at_frame: 0, role: 'music', clip: { source: { kind: 'media', ref: entry.ref } } }]
       : rangeOps(timeline, entry, range)
     if (!placed) return { ok: false, reason: 'not_placed' }
-    const same = clips.filter(i => i.source.kind === 'media' && i.source.ref &&
-      (i.source.ref === entry.ref || (payload.effects && i.source.ref === payload.dryRef))).map(i => i.id)
-    const ops = [...(same.length ? [{ op: 'delete', clips: same }] : []), ...placed]
+    if (same.length) {
+      delete placed[0].role
+      placed[0].track = same[0].track.id
+    }
+    const ops = [...(same.length ? [{ op: 'delete', clips: [same[0].clip.id] }] : []), ...placed]
     const what = payload.range ? `${clock(range.start)}–${clock(range.end)} of ${payload.name || 'the song'}` : (payload.name || 'the song')
     const out = await rest('/projects/timeline/apply', { method: 'POST', body: { project_ref: projectRef, expected_revision: revision, ops, label: `${same.length ? 'Replace' : 'Add'} ${what}`.slice(0, 120), by: 'artist' }, timeoutMs: 30_000 })
     if (!out || out.error || !Number.isInteger(out.revision)) return { ok: false, reason: (out && out.error && out.error.code) || 'not_placed' }
@@ -125,6 +127,8 @@ function useInCutRefusal(result) {
   if (code === 'overlap') return 'Not placed · The music lane already has a clip at the start'
   if (code === 'timeline_conflict') return 'Not placed · The Cut changed meanwhile'
   if (code === 'no_project') return 'Not placed · No project'
+  if (code === 'song_ambiguous') return 'Song used more than once in Cut'
+  if (code === 'locked') return 'Music track locked'
   const words = code.replace(/_/g, ' ')
   return `Not placed · ${words[0].toUpperCase()}${words.slice(1)}`
 }
