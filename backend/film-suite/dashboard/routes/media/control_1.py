@@ -58,7 +58,8 @@ def _control_extract() -> Any:
 def _control_service() -> Any:
     if not _CONTROL_SERVICE:
         module = _control_extract()
-        _CONTROL_SERVICE.append(module.ControlService(comfy_factory=lambda: _comfy_client_module.ComfyUIClient(), ffmpeg=FFMPEG_PATH, ffprobe=FFPROBE_PATH))
+        _CONTROL_SERVICE.append(module.ControlService(comfy_factory=lambda: _comfy_client_module.ComfyUIClient(keep_address=True),  # one engine per layer job
+                                                     ffmpeg=FFMPEG_PATH, ffprobe=FFPROBE_PATH))
     return _CONTROL_SERVICE[0]
 
 

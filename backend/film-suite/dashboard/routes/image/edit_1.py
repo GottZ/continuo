@@ -487,13 +487,14 @@ async def image_edit_status(request: Request) -> Any:
         return _image_film_error_response(exc)
 
 
-async def _edit_history_facts(prompt_id: Any) -> dict[str, Any]:
-    """The prompt-enhancer output and the engine time of one variant (from ComfyUI history)."""
+async def _edit_history_facts(prompt_id: Any, engine: str | None = None) -> dict[str, Any]:
+    """The prompt-enhancer output and the engine time of one variant (from the history of the engine that made it)."""
     if type(prompt_id) is not str:
         return {}
     adapter = _edit_adapter_import()
     try:
-        history = await _comfy_client_module.ComfyUIClient().history(prompt_id)
+        with _comfy_endpoint_module.job_engine(engine):
+            history = await _comfy_client_module.ComfyUIClient().history(prompt_id)
     except Exception:  # noqa: BLE001 - history gone or engine down: facts unknown
         return {}
     entry = history.get(prompt_id) if isinstance(history, dict) else None
@@ -557,7 +558,8 @@ async def image_edit_result(request: Request) -> Any:
                                                color_match=bool(record["intent"].get("color_match")),
                                                neutral=record["crop"].get("neutral") or False, latent=record["crop"].get("latent_mask"), **_edit_contract_module().paste_for(record["intent"]))
             if "sent_prompt" not in member:
-                facts = await _edit_history_facts((job.get("provider") or {}).get("prompt_id"))
+                engine = await asyncio.to_thread(jobs.engine_of, member["image_producer_job_id"])
+                facts = await _edit_history_facts((job.get("provider") or {}).get("prompt_id"), engine)
                 if facts:
                     member.update(facts)
                     store.put(record)

@@ -149,6 +149,46 @@ def test_an_unreadable_row_whose_columns_disagree_is_corruption_not_set_aside(le
         ledger.module.ImageProducerJobStore(ledger.db)
 
 
+def test_engine_binding_does_not_read_or_rewrite_a_set_aside_job(ledger):
+    first, old = (job["image_producer_job_id"] for job in (ledger.first, ledger.old))
+    origin = "http://127.0.0.1:18081"
+    store = ledger.module.ImageProducerJobStore(ledger.db)
+    try:
+        store.keep_engine(old, origin)
+        with _unknown(ledger):
+            before = {row[0]: row for row in ledger.rows()}
+            assert [entry["image_producer_job_id"] for entry in store.unreadable_jobs()] == [old]
+            with pytest.raises(ledger.module.ImageJobUnreadableError):
+                store.keep_engine(old, None)
+            with pytest.raises(ledger.module.ImageJobUnreadableError):
+                store.engine_of(old)
+            store.keep_engine(first, origin)
+            assert store.engine_of(first) == origin
+            assert [entry["image_producer_job_id"] for entry in store.unreadable_jobs()] == [old]
+            after = {row[0]: row for row in ledger.rows()}
+            assert after[old] == before[old]
+            assert after[first][:-2] == before[first][:-2]  # only engine and its attempt changed
+            assert before[first][-2:] == (None, None)
+            assert after[first][-2:] == (origin, ledger.first["attempt"])
+        assert store.engine_of(old) == origin  # its original binding returns with the old pin
+    finally:
+        store.close()
+
+
+def test_engine_binding_refuses_a_write_when_another_row_is_corrupt(ledger):
+    first, second = (job["image_producer_job_id"] for job in (ledger.first, ledger.second))
+    store = ledger.module.ImageProducerJobStore(ledger.db)
+    try:
+        ledger.sql("UPDATE image_producer_jobs SET state = 'published' WHERE image_producer_job_id = ?", first)
+        before = ledger.rows()
+        with pytest.raises(ledger.module.ImageSchemaError) as refused:
+            store.keep_engine(second, "http://127.0.0.1:18081")
+        assert not isinstance(refused.value, ledger.module.ImageJobUnreadableError)
+        assert ledger.rows() == before
+    finally:
+        store.close()
+
+
 def test_the_quarantine_rows_of_a_set_aside_job_are_still_checked_one_by_one(ledger):
     old = ledger.old["image_producer_job_id"]
     store = ledger.module.ImageProducerJobStore(ledger.db)

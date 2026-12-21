@@ -172,6 +172,26 @@ async def _vq_tomb_pass(*, force: bool = False) -> list[str]:
     if not force and now - float(_VQ_TOMB_STATE.get("looked") or 0.0) < float(_VQ_TOMB_LOOK_SECONDS):
         return []
     _VQ_TOMB_STATE["looked"] = now
+    groups: dict[str | None, list[Any]] = {}
+    for tomb in tombs:  # a late copy went to the engine its take was sent to (comfy_endpoint.job_engine)
+        groups.setdefault(await asyncio.to_thread(_vq_tomb_engine, tomb), []).append(tomb)
+    stopped: list[str] = []
+    for engine, group in groups.items():
+        with _comfy_endpoint_module.job_engine(engine):
+            stopped += await _vq_tomb_look(group)
+    return stopped
+
+
+def _vq_tomb_engine(tomb: Mapping[str, Any]) -> str | None:
+    """The address the tombstone's take was sent to; None (no or an unreadable ledger row): the address in use."""
+    try:
+        return _comfy_store().engine_of(tomb["studio_job_id"])
+    except Exception:  # noqa: BLE001 - as before this was kept: the address in use is looked at
+        return None
+
+
+async def _vq_tomb_look(tombs: list[Any]) -> list[str]:
+    """One engine's queue and last 100 history entries, read once, against the tombstones of the takes sent to it."""
     client = _comfy_client_module.ComfyUIClient()
     try:
         queue = await client.queue()

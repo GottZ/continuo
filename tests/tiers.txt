@@ -175,6 +175,8 @@ tests/backend/test_installed_discovery.py | hermes | needs the Hermes Agent chec
 tests/backend/test_installed_discovery.py::test_installer_refuses_baseline_that_omits_dashboard_manifest | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_installed_discovery.py::test_refresh_adopts_dashboard_manifest_without_manual_inventory_edit | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_installed_rename_state.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_job_stays_on_its_engine.py | core | runs on the core machine (nothing beyond ci/requirements.txt); stand-in engines on 127.0.0.1
+tests/backend/test_job_stays_on_its_engine_routes.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_jobs_list_route.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_jobs_list_route.py::StoreListRecentTests::test_image_list_recent_is_newest_first_bounded_and_read_only | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_jobs_list_route.py::StoreListRecentTests::test_video_list_recent_filters_by_project_and_is_newest_first | core | runs on the core machine (nothing beyond ci/requirements.txt)

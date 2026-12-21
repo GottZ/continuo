@@ -254,9 +254,12 @@ def test_video_tools_refuse_audio_only_after_checking_project(env, connection, p
                                                     target_id=target, args={"prompt": "Private job"}, project_id=project_id)
     job = env.jobs.create_or_get_job(request, connection_id=connection, frozen_destination=str(env.folder),
                                      requested_basename="private.flac")
+    origin = "http://127.0.0.1:18081"
+    env.jobs.keep_engine(job.studio_job_id, origin)
     foreign_id = "prj_" + ("0" if project_id[4] != "0" else "1") + project_id[5:]
     with (mock.patch.object(env.api._comfy_client_module, "ComfyUIClient", side_effect=AssertionError("no engine")) as client,
-          mock.patch.object(env.api.flux3_provider, "poll", side_effect=AssertionError("no managed poll")) as paid):
+          mock.patch.object(env.api.flux3_provider, "poll", side_effect=AssertionError("no managed poll")) as paid,
+          mock.patch.object(type(env.jobs), "engine_of", side_effect=AssertionError("no binding lookup")) as binding):
         for action in ("continuo_video_poll", "continuo_video_cancel"):
             own = env.call(action, id=job.studio_job_id, expected_project_id=project_id)
             foreign = env.call(action, id=job.studio_job_id, expected_project_id=foreign_id)
@@ -271,7 +274,9 @@ def test_video_tools_refuse_audio_only_after_checking_project(env, connection, p
             assert tool not in json.dumps(foreign) and tool not in json.dumps(missing)
     client.assert_not_called()
     paid.assert_not_called()
+    binding.assert_not_called()
     assert env.jobs.get_job(job.studio_job_id) == job
+    assert env.jobs.engine_of(job.studio_job_id) == origin
 
 
 def test_omnivoice_graph_keeps_model_loaded_false_and_drops_cues_it_lacks_with_a_warning(env):

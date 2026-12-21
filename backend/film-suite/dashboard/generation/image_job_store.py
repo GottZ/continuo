@@ -261,6 +261,7 @@ class ImageProducerJobStore:
                     raise
             self._ensure_time_columns(connection)
             self._ensure_change_marker(connection)
+            self._ensure_engine_columns(connection)
         finally:
             connection.close()
         try:
@@ -330,6 +331,74 @@ class ImageProducerJobStore:
         except sqlite3.Error:
             return None
         return int(row[0]) if row is not None and type(row[0]) is int else None
+
+    # Keep the engine and its attempt beside the envelope, so older writers still read the same job bytes and
+    # can retry without knowing these columns. A retry in such a writer leaves both columns untouched.
+    _ENGINE_COLUMNS = (("engine", "TEXT"), ("engine_attempt", "INTEGER"))
+
+    @classmethod
+    def _ensure_engine_columns(cls, connection: sqlite3.Connection) -> None:
+        present = {row[1] for row in connection.execute("PRAGMA table_info(image_producer_jobs)")}
+        if all(name in present for name, _ in cls._ENGINE_COLUMNS):
+            return
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            present = {row[1] for row in connection.execute("PRAGMA table_info(image_producer_jobs)")}
+            for name, sql_type in cls._ENGINE_COLUMNS:
+                if name not in present:
+                    connection.execute(f"ALTER TABLE image_producer_jobs ADD COLUMN {name} {sql_type}")
+            connection.execute("COMMIT")
+        except Exception:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
+
+    def keep_engine(self, image_producer_job_id: str, origin: str | None) -> None:
+        """Note the address for the current attempt before posting (None: no valid address)."""
+        job_id = self._job_id(image_producer_job_id)
+        if origin is not None and (type(origin) is not str or not 0 < len(origin) <= 2048 or any(ord(ch) < 33 for ch in origin)):
+            raise ImageContractError("engine-origin-invalid")
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = self._fetch_by_id(connection, job_id)
+            if row is None:
+                raise ImageJobNotFoundError("unknown-local-job")
+            # Even a plain column write must leave set-aside rows untouched and refuse a corrupt ledger.
+            job = self._row_job(connection, row)
+            seen = self._validate_quarantine_relations(connection)
+            connection.execute("UPDATE image_producer_jobs SET engine = ?, engine_attempt = ? WHERE image_producer_job_id = ?",
+                               (origin, job["attempt"] if origin is not None else None, job_id))
+            marker = self._ledger_marker(connection)
+            connection.execute("COMMIT")
+            self._aside_store(marker, *seen)
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            connection.close()
+
+    def engine_of(self, image_producer_job_id: str) -> str | None:
+        """The engine of this attempt, or None to use the address in use as for older unbound jobs."""
+        job_id = self._job_id(image_producer_job_id)
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN")
+            row = self._fetch_by_id(connection, job_id)
+            if row is None:
+                return None
+            job = self._row_job(connection, row)
+            bound_attempt = row["engine_attempt"]
+            # An address from before attempt tagging can only be attributed unambiguously on attempt 1.
+            # Never stamp an old address onto a later attempt: it could have been sent by a downgraded writer.
+            if bound_attempt is None:
+                bound_attempt = 1
+            value = row["engine"] if type(bound_attempt) is int and bound_attempt == job["attempt"] else None
+            connection.execute("COMMIT")
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            connection.close()
+        return value if type(value) is str and value else None
 
     def _now(self) -> float:
         value = float(self._clock()) if self._clock is not None else time.time()

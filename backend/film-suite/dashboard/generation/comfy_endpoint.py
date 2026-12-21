@@ -12,15 +12,23 @@ reaches the next request of every client in every process that loads this file, 
 variable or setting raises ValueError (a stated fact), never a silent fallback to another address.
 
 Trust rule: an origin is scheme + host + port only - no credentials, no path, no query, no fragment; redirects are
-never followed. Without the variable or the setting no other host is ever reached.
+never followed. Without the variable or the setting no other host is ever reached, except by a job posted while one
+named it: that job is followed at its address until it ends (``job_engine``).
 
 Every client sends its graph through ``engine_graph``: a model file in a subfolder goes with the separator of the
 computer the engine runs on (``engine_system``), not with this computer's.
+
+A job stays with the engine that took it (``job_engine``): its polls, results and cancel go to the address it was
+posted to, also after the address setting changed. That address is the one in use when the job was posted, so only an
+address that was configured (or found on this machine) is ever reached, and only for that job. When that engine is not
+the address in use and does not answer (``engine_gone``), a cancel ends the job here.
 
 Standalone (stdlib only, no package-relative imports): modules that are loaded by path import it by path.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import http.client
 import ipaddress
 import json
@@ -59,10 +67,15 @@ if not hasattr(_STATE, "lock"):
     _STATE.candidates = LOCAL_CANDIDATES
     _STATE.blocked = frozenset()  # origins never asked (the test session blocks the artist's 8188 and 8000)
 if not hasattr(_STATE, "systems"):
-    _STATE.systems = {}  # origin -> (monotonic time read, the engine's system.os or None, seconds kept): engine_system
+    _STATE.systems = {}  # origin -> (monotonic time read, system.os or None, seconds kept, time the read began): engine_system
 if not hasattr(_STATE, "systems_lock"):
     # engine_system's short writes; not _STATE.lock, which comfy_origin holds while it probes the local ports
     _STATE.systems_lock = threading.Lock()
+if not hasattr(_STATE, "answered"):
+    _STATE.answered = {}  # origin -> monotonic time a client last got an answer from it (engine_answered)
+if not hasattr(_STATE, "job_engine"):
+    # The engine of the job whose requests run in this context (job_engine); one variable for every copy of this file.
+    _STATE.job_engine = contextvars.ContextVar("film_suite_comfy_job_engine", default=None)
 
 # BCK-249: the client id this process sends with its prompts and listens under. ComfyUI sends a prompt's progress and
 # preview frames only to the websocket whose clientId is the prompt's client_id, and a second websocket with the same
@@ -221,8 +234,13 @@ def ask(origin: str, timeout: float = TEST_TIMEOUT_SECONDS) -> dict[str, object]
 # graph, snapshots and pins. Without an answer, or with a system not named here, the graph goes as it is. A read
 # without a usable answer (no answer, an error, no or an unknown system.os) is kept for MISS_SECONDS (as long as the
 # local probe keeps a miss), so a switched-off, starting or hanging engine costs each submit no second wait and is
-# asked again soon. Every check of a model file against the engine's lists compares by path (model_listed),
-# so readiness admits what engine_graph then sends in the engine's spelling.
+# asked again soon; a kept miss ends as soon as a client reads anything else from the same address with an answer
+# (engine_answered, e.g. readiness reading /object_info), so an engine that has come up is asked for its system at the
+# next submit and readiness and the graph on the wire agree again. A submit's own prompt and a read that fails do not
+# end it, so a switched-off or hanging engine is still asked once per MISS_SECONDS; an engine that answers other reads
+# but gives no usable system is asked again after such an answer. Every check of a model
+# file against the engine's lists compares by path (model_listed), so readiness admits what engine_graph then sends in
+# the engine's spelling.
 SYSTEM_SECONDS = 30.0
 MISS_SECONDS = RETRY_SECONDS
 MODEL_FILE_SUFFIXES = (".safetensors", ".ckpt", ".pt", ".pt2", ".pth", ".bin", ".pkl", ".gguf", ".sft", ".onnx")
@@ -306,19 +324,22 @@ def same_graph(echoed: object, sent: object) -> bool:
 def engine_system(origin: str, timeout: float = TEST_TIMEOUT_SECONDS) -> str | None:
     """``system.os`` of the engine at ``origin`` (``GET /system_stats`` under the trust rule), kept per address for
     ``SYSTEM_SECONDS`` when it names a system with a known separator, otherwise (no answer, an error, no or an unknown
-    ``system.os``) for ``MISS_SECONDS``. A read without a usable answer never replaces what a later read kept while it
-    ran. Another address is always read anew, and ``forget`` drops every kept answer. None when the engine does not
-    answer or does not say."""
+    ``system.os``) for ``MISS_SECONDS``, or until a client reads anything else from that address with an answer after
+    the read began (engine_answered). A read without a usable answer never replaces what a later read kept while it ran.
+    Another address is always read anew, and ``forget`` drops every kept answer. None when the engine does not answer
+    or does not say."""
     try:
         normalized = normalize(origin)
     except ValueError:
         return None
     kept_in = _STATE.systems  # forget() during the read replaces it: the answer then goes with the dropped one
     kept = kept_in.get(normalized)
-    if kept is not None and time.monotonic() - kept[0] < kept[2]:
+    if (kept is not None and time.monotonic() - kept[0] < kept[2]
+            and not (engine_separator(kept[1]) is None and _STATE.answered.get(normalized, -1.0) >= kept[-1])):
         return kept[1]
     if normalized in _STATE.blocked or (os.environ.get(NO_PROBE_ENV, "") and normalized in LOCAL_CANDIDATES):
         return None
+    started = time.monotonic()  # an answer after this ends a miss, also one that comes while this read hangs
     try:
         with _opener.open(normalized + "/system_stats", timeout=timeout) as response:  # noqa: S310 - trust rule above
             data = json.loads(response.read(1024 * 1024))
@@ -331,9 +352,20 @@ def engine_system(origin: str, timeout: float = TEST_TIMEOUT_SECONDS) -> str | N
     with _STATE.systems_lock:  # the write only; the read above holds no lock
         current = kept_in.get(normalized)
         if seconds == SYSTEM_SECONDS or current is kept:
-            kept_in[normalized] = (time.monotonic(), value, seconds)
+            kept_in[normalized] = (time.monotonic(), value, seconds, started)
             return value
     return current[1]  # a later read kept its answer while this one ran
+
+
+def engine_answered(origin: str) -> None:
+    """A client read something from the engine at ``origin`` and got an answer (readiness reading /object_info, a
+    poll, a result): a failed system read kept for that address no longer holds, so the next submit asks for the
+    system again instead of sending its graph as it is for the rest of ``MISS_SECONDS``. Clients call it for reads
+    only, never for the prompt they post."""
+    try:
+        _STATE.answered[normalize(origin)] = time.monotonic()
+    except ValueError:
+        pass
 
 
 def engine_graph(graph: object, origin: str) -> object:
@@ -373,6 +405,60 @@ def comfy_origin() -> str:
                 return candidate
         _STATE.missed_at = time.monotonic()
         return candidates[0]
+
+
+def engine_in_use() -> str | None:
+    """The address a job posted now goes to (comfy_origin); None when the address in use is not valid."""
+    try:
+        return comfy_origin()
+    except ValueError:
+        return None
+
+
+@contextlib.contextmanager
+def job_engine(origin: object):
+    """Every request a ComfyUI client makes inside goes to ``origin``, the address a job was posted to, so the job's
+    polls, results and cancel reach the engine that took it also after the address setting changed. ``origin`` is
+    kept as scheme + host + port; without a valid one (a job stored before its address was kept, or no valid address
+    at its submit) the address in use answers, as before. Yields the address kept, or None. The scope belongs to the
+    calling task (asyncio.to_thread carries it into its thread); other tasks and threads keep the address in use."""
+    try:
+        kept = normalize(origin) if isinstance(origin, str) and origin else None
+    except ValueError:
+        kept = None
+    token = _STATE.job_engine.set(kept)
+    try:
+        yield kept
+    finally:
+        _STATE.job_engine.reset(token)
+
+
+def job_origin() -> str:
+    """The address a client asks now: the engine of the job whose requests run here (job_engine), else comfy_origin."""
+    return _STATE.job_engine.get() or comfy_origin()
+
+
+def engine_gone(origin: object, timeout: float = TEST_TIMEOUT_SECONDS) -> bool:
+    """Whether the engine a job was posted to is gone: ``origin`` is not the address in use (engine_in_use) and
+    nothing answers ``GET /system_stats`` there within ``timeout`` (no connection, no reply). Any HTTP answer, an error
+    or a redirect included, is an answer, so an engine that answers is never gone. A job without a valid address, and
+    a job on the address in use, are never gone: they wait as before. A cancel ends a job whose engine is gone here."""
+    try:
+        kept = normalize(origin) if isinstance(origin, str) and origin else None
+    except ValueError:
+        return False
+    if kept is None or kept == engine_in_use():
+        return False
+    if kept in _STATE.blocked or (os.environ.get(NO_PROBE_ENV, "") and kept in LOCAL_CANDIDATES):
+        return True  # never asked (as in reachable): nothing answers there
+    try:
+        with _opener.open(kept + "/system_stats", timeout=timeout):  # noqa: S310 - the job's own address (trust rule)
+            return False
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        return False
+    except (OSError, http.client.HTTPException, ValueError):
+        return True
 
 
 def current_label() -> str:
@@ -452,4 +538,5 @@ __all__ = [
     "plugin_setting", "reachable", "setting_text", "tried_labels", "unreachable_reason",
     "MISS_SECONDS", "MODEL_FILE_SUFFIXES", "SYSTEM_SECONDS", "engine_graph", "engine_separator", "engine_spelling", "engine_system",
     "model_file", "model_file_input", "model_listed", "model_path", "names_model_folders", "same_graph",
+    "engine_answered", "engine_gone", "engine_in_use", "job_engine", "job_origin",
 ]

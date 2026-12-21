@@ -257,13 +257,15 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # The count pins the shape of the route layer: a declaration added, moved out or removed changes it. After an
     # intended change take the new count from this test's failure and name the added or removed declarations in the
     # commit message; the history of earlier counts is in git.
-    assert len(declarations) == 2385
+    # PR #56 adds _comfy_job_engine, _engine_gone_cause, _vq_tomb_engine and _vq_tomb_look.
+    # Its route bodies bind video polls, fetches and cancellation, and image edit facts, to the job engine.
+    assert len(declarations) == 2389
     # The sha256 of the same declarations in canonical form: every AST node with its field names and values, so a
     # changed body, signature, default, constant, decorator or docstring changes it, a comment does not. The value pins
     # the route code itself, not only its size. After an intended change take the new value from this test's failure
     # and name the declarations whose bodies changed in the commit message; the history of earlier values is in git.
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '0b879f8e2b94714a0d58c38b195393d7f74b0c5bc1665f93990023cad4f18c30'
+        '4dd6a7cb6b2998b905c14106a047cf152333c436062cd69faf41b14805ccea23'
     )
 
 

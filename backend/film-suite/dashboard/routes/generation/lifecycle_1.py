@@ -8,6 +8,19 @@ def _gmi_download_client(**kwargs: Any) -> Any:
     return _gmi_http_factory(**kwargs)
 
 
+def _comfy_job_engine(studio_job_id: str) -> Any:
+    """Inside, the take's ComfyUI requests go to the engine its prompt was posted to (comfy_endpoint.job_engine); a
+    take from before addresses were kept uses the address in use, as before."""
+    return _comfy_endpoint_module.job_engine(_comfy_store().engine_of(studio_job_id))
+
+
+def _engine_gone_cause(engine: Any) -> str:
+    """Why a cancel ended a take here: the engine it was sent to is not the address in use and does not answer
+    (comfy_endpoint.engine_gone), so the take is cancelled on the ledger only and the video line goes on."""
+    return (f"The engine this take was sent to (ComfyUI at {_comfy_endpoint_module.label_of(engine)}) does not answer and"
+            " is not the address in use; the take was cancelled here, not on that engine.")
+
+
 async def _v4_deliver_ready(row: Any, operation: Any, output_identity: Any, provider: str) -> Any:
     if provider == GMI_PROVIDER_ID and not _gmi_module.is_allowed_download_url(output_identity):
         raise ValueError("generation output host is not allowed")
@@ -18,11 +31,12 @@ async def _v4_deliver_ready(row: Any, operation: Any, output_identity: Any, prov
         delivery = ops.open_delivery(operation)
         sink = ops.open_sink(delivery)
         if provider == "comfyui-local":
-            digest = await _comfy_provider_module.comfy_stream_output_v4(
-                client=_comfy_client_module.ComfyUIClient(),
-                output_identity=output_identity,
-                sink=sink,
-            )
+            with _comfy_job_engine(row.studio_job_id):  # the take is on the engine that made it
+                digest = await _comfy_provider_module.comfy_stream_output_v4(
+                    client=_comfy_client_module.ComfyUIClient(),
+                    output_identity=output_identity,
+                    sink=sink,
+                )
         elif provider == GMI_PROVIDER_ID:
             if not _gmi_module.is_allowed_download_url(output_identity):
                 raise ValueError("generation output host is not allowed")
@@ -116,11 +130,12 @@ async def _v4_poll_route(request: PollRequest, looked_up: Any) -> dict[str, Any]
         if row.provider_id == "comfyui-local":
             profile, _graph = _comfy_assets(row.target_id)
             manifest = profile.manifest if hasattr(profile, "manifest") else profile
-            outcome = await _comfy_provider_module.comfy_poll_v4(
-                client=_comfy_client_module.ComfyUIClient(),
-                provider_job_id=row.provider_job_id,
-                manifest=manifest,
-            )
+            with _comfy_job_engine(row.studio_job_id):
+                outcome = await _comfy_provider_module.comfy_poll_v4(
+                    client=_comfy_client_module.ComfyUIClient(),
+                    provider_job_id=row.provider_job_id,
+                    manifest=manifest,
+                )
         elif row.provider_id == "flux3-managed":
             outcome = await flux3_provider.poll_managed(provider_job_id=row.provider_job_id)
         elif row.provider_id == GMI_PROVIDER_ID:
@@ -494,7 +509,10 @@ async def _cancel_route(request: CancelRequest) -> dict[str, Any]:
                 client=_comfy_client_module.ComfyUIClient(),
                 studio_job_id=studio_job_id,
             )
-            return _receipt_from_job(record)
+            receipt = _receipt_from_job(record)
+            if record.state == "cancelled" and record.reason_code == "unreachable":  # ended here: its engine is gone
+                receipt["reason_text"] = _engine_gone_cause(_comfy_store().engine_of(studio_job_id))
+            return receipt
         except Exception as exc:
             return _comfy_error(exc, "Comfy cancellation failed")
     if getattr(looked_up, "row_contract", None) != 4:
@@ -531,9 +549,22 @@ async def _cancel_route(request: CancelRequest) -> dict[str, Any]:
             return _receipt_from_job(row, operation=operation)
         if not row.provider_job_id:
             return _receipt_from_job(row)
-        outcome = await _comfy_provider_module.comfy_cancel_v4(
-            client=_comfy_client_module.ComfyUIClient(), provider_job_id=row.provider_job_id
-        )
+        with _comfy_job_engine(row.studio_job_id) as engine:
+            outcome = await _comfy_provider_module.comfy_cancel_v4(
+                client=_comfy_client_module.ComfyUIClient(), provider_job_id=row.provider_job_id
+            )
+        if _v4_outcome_kind(outcome) == "transport_error" and await asyncio.to_thread(_comfy_endpoint_module.engine_gone, engine):
+            # The engine that took the take is not the address in use and does not answer: the take ends here
+            # (cancelled, unreachable) and frees the video line; that engine is not reached.
+            row = _comfy_store().transition_scoped(
+                studio_job_id=row.studio_job_id,
+                expected_project_id=row.project_id,
+                allowed_from=(row.state,),
+                new_status="cancelled",
+                reason_code="unreachable",
+            )
+            ops.release_terminal_without_output(operation, "cancelled")
+            return {**_receipt_from_job(row), "reason_text": _engine_gone_cause(engine)}
         if _v4_outcome_kind(outcome) != "accepted":
             return _v4_error(_v4_status_reason(outcome, "unreachable"), prefix="Comfy cancellation failed")
         row = _comfy_store().transition_scoped(
@@ -572,9 +603,10 @@ async def _v4_recover_lost_submit(row: Any) -> dict[str, Any]:
     if age < V4_LOST_SUBMIT_GRACE_SECONDS:
         return _receipt_from_job(row)
     client = _comfy_client_module.ComfyUIClient()
-    recovered = await _comfy_provider_module.comfy_recover_submit_v4(client=client, client_request_id=row.client_request_id)
-    if _v4_outcome_kind(recovered) == "accepted" and getattr(recovered, "provider_job_id", None):
-        return _receipt_from_job(await _v4_bind_or_stop(row, row.project_id, recovered.provider_job_id, client))
+    with _comfy_job_engine(row.studio_job_id):  # a sent prompt is looked for (and a late copy stopped) where it went
+        recovered = await _comfy_provider_module.comfy_recover_submit_v4(client=client, client_request_id=row.client_request_id)
+        if _v4_outcome_kind(recovered) == "accepted" and getattr(recovered, "provider_job_id", None):
+            return _receipt_from_job(await _v4_bind_or_stop(row, row.project_id, recovered.provider_job_id, client))
     if age < V4_LOST_SUBMIT_LIMIT_SECONDS or _v4_outcome_kind(recovered) == "transport_error":
         return _receipt_from_job(row)  # w47-u1: the engine did not answer the marker lookup: nothing is decided
     # w47-t1 item 1 (cr50 H7): a row still submitting was never handed to ComfyUI: one compare-and-set ends it, and a
