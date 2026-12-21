@@ -46,12 +46,12 @@
     "dashboard_manifest": {
       "repository_path": "backend/film-suite/dashboard/manifest.json",
       "live_path_relative_to_hermes_home": "plugins/film-suite/dashboard/manifest.json",
-      "sha256": "dac346df022e966e5e7723fff559a6900d991c041512658056bbb4f5d8b32b9f"
+      "sha256": "9df829742af7d1671be2dcce02f9813d15864af322b035389cfecde7610961a2"
     },
     "agent_route_tools": {
       "repository_path": "backend/film-suite/agent_tools.py",
       "live_path_relative_to_hermes_home": "plugins/film-suite/agent_tools.py",
-      "sha256": "d68fbb15e1e0802451069ce8f6bae13e4cb1fde3405bf3d558299a72864300f4"
+      "sha256": "2642c9883b0cab65fc15dcd423aa732edb107618e5ed29d0da309668d6de90a0"
     },
     "film_events": {
       "repository_path": "backend/film-suite/dashboard/film_events.py",
@@ -61,127 +61,127 @@
     "model_sources": {
       "repository_path": "workflows/model-sources.json",
       "live_path_relative_to_hermes_home": "plugins/film-suite/dashboard/workflows/model-sources.json",
-      "sha256": "cae1db290385c9fa52787d10a0314aa73436e8d0029f6ec832e49916ebb2094a"
+      "sha256": "b6d7c6dd63829687c4afad150762638d076430d0e88edbc29201b08ae5711332"
     },
     "skill_continuo": {
       "repository_path": "backend/film-suite/skills/continuo/SKILL.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/continuo/SKILL.md",
-      "sha256": "509ea5f9d8d8ae121ce99dea960e7f95ade8ac20adaf04133e2c93819b1ee302"
+      "sha256": "c8c37fc428d7dbc74eae0ea3fbd95c67e0a77552d591945536d1694b35c63acd"
     },
     "skill_image_prompts": {
       "repository_path": "backend/film-suite/skills/image-prompts/SKILL.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/image-prompts/SKILL.md",
-      "sha256": "acb8057b5bc418be96a22b88cd916b7bc6f1a3ec0ebd4919a1c376b3b5b83d44"
+      "sha256": "b8ab0f3d785847ef11eee8d457fdf7df5e3f90271911dd58273fa77eb8c9e068"
     },
     "skill_video_prompts": {
       "repository_path": "backend/film-suite/skills/video-prompts/SKILL.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/video-prompts/SKILL.md",
-      "sha256": "cac7bc1bee530cb7f84979ed66ef9438e8a90c91f497bc61337d364ae45e58ec"
+      "sha256": "e06c82144d52c3287da34344aa5b27e73ccd26647f6757abc75c1893db699084"
     },
     "skill_image_prompts__ref_ref_anima": {
       "repository_path": "backend/film-suite/skills/image-prompts/references/ref-anima.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/image-prompts/references/ref-anima.md",
-      "sha256": "7ba9a8f8609ec1cbc425591af1305f7b7bd7d003259ed258275998d110218a22"
+      "sha256": "6370230e796ae38a1d998895057f394c61c4f37ff4da768eacf41c2afd7f6a3c"
     },
     "skill_image_prompts__ref_ref_flux2_klein": {
       "repository_path": "backend/film-suite/skills/image-prompts/references/ref-flux2-klein.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/image-prompts/references/ref-flux2-klein.md",
-      "sha256": "c1833a41a621daafd259eaeda011e74e3b8239dd8505b79e8e204e6ec468216b"
+      "sha256": "2dc41a125c69fe15b2a4447777b66e158932ac5018d1dbd139dc802869a2c7da"
     },
     "skill_image_prompts__ref_ref_flux3_klein": {
       "repository_path": "backend/film-suite/skills/image-prompts/references/ref-flux3-klein.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/image-prompts/references/ref-flux3-klein.md",
-      "sha256": "dad1b53887dcb624d001887bcbdac3363369fff52eb4669369921afdf23075a5"
+      "sha256": "bc056941f8bf143c200b95b05fedf2bf04c6adcc222ea3531ec94ba953853a1b"
     },
     "skill_image_prompts__ref_ref_gpt_image": {
       "repository_path": "backend/film-suite/skills/image-prompts/references/ref-gpt-image.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/image-prompts/references/ref-gpt-image.md",
-      "sha256": "0fb748c9bad9ec8c7a6d9462f217401c8063b27dd21b8386feb5480ebb5e6fce"
+      "sha256": "0543c60317efb4494072b3ea496338508533a28187d18cebb1dbace730c45d34"
     },
     "skill_image_prompts__ref_ref_ideogram4": {
       "repository_path": "backend/film-suite/skills/image-prompts/references/ref-ideogram4.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/image-prompts/references/ref-ideogram4.md",
-      "sha256": "d71eed352dbbbd857dcf6463d38253f1e87982330a23be83be1792c4cd60d6af"
+      "sha256": "3531ccb0b9a55a5837862fdd6b8371da9d58028c309aa3d5af53887910e582aa"
     },
     "skill_image_prompts__ref_ref_krea2_create": {
       "repository_path": "backend/film-suite/skills/image-prompts/references/ref-krea2-create.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/image-prompts/references/ref-krea2-create.md",
-      "sha256": "ab22ccd47e59349165df7495fb74c1fb0ce4acd0b9e639af3b6f9de6128dfa9f"
+      "sha256": "dc8a0cfa56963352ad65d3157f767b99d05b296df19ebf1be9a08372d1b1fa80"
     },
     "skill_image_prompts__ref_ref_krea2_edit": {
       "repository_path": "backend/film-suite/skills/image-prompts/references/ref-krea2-edit.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/image-prompts/references/ref-krea2-edit.md",
-      "sha256": "21ac24dc803d0f3af20bac527d09394eb12ea32b338c987977e9cd65d48ef024"
+      "sha256": "3eb54a7b01fbe3a1e2b5ede2706ec6ed90faa4bc17bd07c6c9dc64334d60f22e"
     },
     "skill_image_prompts__ref_ref_moss_image": {
       "repository_path": "backend/film-suite/skills/image-prompts/references/ref-moss-image.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/image-prompts/references/ref-moss-image.md",
-      "sha256": "184b77cc535a4d37d2aa740fc13a072c5dbd26e5937f151018b5861e4c0a073c"
+      "sha256": "8a3b28bca92b5557613579890b8a4222d5ca2d8d8ad2f6dac6bfcde080915ac6"
     },
     "skill_image_prompts__ref_ref_p_h3_image": {
       "repository_path": "backend/film-suite/skills/image-prompts/references/ref-p-h3-image.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/image-prompts/references/ref-p-h3-image.md",
-      "sha256": "2c4229c665ca338f6ff17e76ff14c94788c332d10502872ab9609274e79ef5dd"
+      "sha256": "ab3ab036f8ef1bf78503386f97bf67c015f74242c1682a16f1c1a0bf7150853c"
     },
     "skill_image_prompts__ref_ref_qwen_image": {
       "repository_path": "backend/film-suite/skills/image-prompts/references/ref-qwen-image.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/image-prompts/references/ref-qwen-image.md",
-      "sha256": "53a4a268978e48647fbe5d15a69d9d5c4e36923108be38979b168e6b9d7c9398"
+      "sha256": "08f8d952c9b35faa71231f8a5c86dff570ab4d8c52e377be7a61b19c297418b7"
     },
     "skill_music_prompts": {
       "repository_path": "backend/film-suite/skills/music-prompts/SKILL.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/music-prompts/SKILL.md",
-      "sha256": "109dc94738c798fc06bad5af74e0af763c47f20126f154639766f6f013eae898"
+      "sha256": "c1ad469d82f7b1a5acafddddbef290de331487639e53437fb7ca6fd8cb6ee0ab"
     },
     "skill_music_prompts__ref_ref_music_film_tasks": {
       "repository_path": "backend/film-suite/skills/music-prompts/references/ref-music-film-tasks.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/music-prompts/references/ref-music-film-tasks.md",
-      "sha256": "d7f66fa6ba9cd1bbae682d79ed77972d2e07baaa7d1837822c67c845d77e7d0e"
+      "sha256": "5d96e92f3dc80eedd5573ae4f2cd7157a70dcdfefa5b162f57a8ae9345c257d8"
     },
     "skill_music_prompts__ref_ref_music": {
       "repository_path": "backend/film-suite/skills/music-prompts/references/ref-music.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/music-prompts/references/ref-music.md",
-      "sha256": "73cb951513cce117175f8e69a4c9d5b4d9f2fa179d77ca2459785033d74e5c5a"
+      "sha256": "0b10a03c6b5d80bd452a335b72699cdfc60b621083b419c09df7e03f8a62702d"
     },
     "skill_video_prompts__ref_ref_h3_video_continuation": {
       "repository_path": "backend/film-suite/skills/video-prompts/references/ref-h3-video-continuation.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/video-prompts/references/ref-h3-video-continuation.md",
-      "sha256": "9400a02a0c7c0f1127839a5ac859c366a1875499bd9175fe3d0bde540b7d7bab"
+      "sha256": "29df82bf688c75357a610791a22b91b7262787a50bcad24a149c56d743304d1b"
     },
     "skill_video_prompts__ref_ref_h3_video_film_tasks": {
       "repository_path": "backend/film-suite/skills/video-prompts/references/ref-h3-video-film-tasks.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/video-prompts/references/ref-h3-video-film-tasks.md",
-      "sha256": "4240e38c64d2287f8480e73ddc7d2ddd1ae1c4589663ceb1e1c45d5d1b06cb1c"
+      "sha256": "a3ab0ff486e839d35593cb9a41bd9b54f0300e0cb200ac0bf6cb2897579b39d1"
     },
     "skill_video_prompts__ref_ref_h3_video_keyframes": {
       "repository_path": "backend/film-suite/skills/video-prompts/references/ref-h3-video-keyframes.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/video-prompts/references/ref-h3-video-keyframes.md",
-      "sha256": "ad80821bd9270903a35fa9d0cbca2a964c1b3d23f5737640bc7946cdf3a61ba7"
+      "sha256": "0af975c33c051578113fffa1028ff0a969963faec42b8cff87de1c867681999e"
     },
     "skill_video_prompts__ref_ref_h3_video_references": {
       "repository_path": "backend/film-suite/skills/video-prompts/references/ref-h3-video-references.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/video-prompts/references/ref-h3-video-references.md",
-      "sha256": "20d2c8f49c3828a027cf578a7cf9683b030e777e1e0edc97661323d88c7c2732"
+      "sha256": "7693c8a66777692d1616d3bf00938cb74a98cf1f642b404d1497e57628a92ef6"
     },
     "skill_video_prompts__ref_ref_h3_video": {
       "repository_path": "backend/film-suite/skills/video-prompts/references/ref-h3-video.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/video-prompts/references/ref-h3-video.md",
-      "sha256": "5c4a4fca9b70b8e971491681fd752ba3f6f6233eb8e662b8e985ef6169ac5911"
+      "sha256": "7de13e297e9d86ad914f34a44646cb4db2ea5f7b7062c5706b26b4fbf32924e9"
     },
     "skill_voice_prompts": {
       "repository_path": "backend/film-suite/skills/voice-prompts/SKILL.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/voice-prompts/SKILL.md",
-      "sha256": "4d201d32fdc3e73512be59b49de617921460fa369de30fef8f01e029a18a7095"
+      "sha256": "280c9a386672b1e805d1dd9774fe0175e5b9ac31165ceb054f39e081a96162cb"
     },
     "skill_voice_prompts__ref_ref_voice": {
       "repository_path": "backend/film-suite/skills/voice-prompts/references/ref-voice.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/voice-prompts/references/ref-voice.md",
-      "sha256": "daa0ab53eeb0554b8a7a76ae609b98e30c730dc1758f2f35445328a79cf581c0"
+      "sha256": "667ed8b7cb8c18d86f709c46658dfdf8c6d7cd85dbe688bed748b22ebe2ad183"
     },
     "skill_image_prompts__ref_ref_h3_image": {
       "repository_path": "backend/film-suite/skills/image-prompts/references/ref-h3-image.md",
       "live_path_relative_to_hermes_home": "plugins/film-suite/skills/image-prompts/references/ref-h3-image.md",
-      "sha256": "e57238e39f9d27609e0b77f493b4ac9f9f84b3bf3f08202e0d16fe045ef50c8c"
+      "sha256": "ac823b58ff222f6af9f4ec63b719fc6187cbf3bceb7ddacca998c57c5e5be4d7"
     }
   },
   "workflows": {
@@ -540,24 +540,24 @@
     "chain": {
       "repository_directory": "backend/film-suite/dashboard/chain",
       "files": {
-        "__init__.py": "0781fb1a430541622e175a4c9d93a62b7bf3bf1720949c9c31f4cc45ebe76bde",
-        "document.py": "9c4ea13e0ac8d4a66222d64f91e0dc71696aa60fc35216ea28f2e973fce39a72",
-        "ops.py": "8b4faeee027ffe137611d948009e4f0f83c7acebeeba0ba1b4bdbab1158a07de",
-        "status.py": "d863900e75fa5e812e6ed49baf5d6c6304c05105bf092b7247fe16f1c610dcca"
+        "__init__.py": "4c1f2eb5a84381137a71257064571f55de92222ed3392bd181891d3fa663eb3b",
+        "document.py": "1f403d72e9ac37d488c46f3d8aa9109da50953de25c0a42e0bed207ddab7f5a6",
+        "ops.py": "1ed8781bdc91c1cf6ac1e36d1dbe515a263e8654219158feb2f31b728b73bedb",
+        "status.py": "7d608d98ac5e12d093564a34401a193d02bb81f2352e4c7ab7f9741f8bb86787"
       }
     },
     "control": {
       "repository_directory": "backend/film-suite/dashboard/control",
       "files": {
-        "__init__.py": "8db09fe839baa134960c76c09ba0162f8c420026ae38f055dcd39f74d08a2784",
-        "camera.py": "d130c5ea0b5ea03d3683d369d8781b9e1a7730771b737e0cfa1cffd76d54e9ed",
-        "extract.py": "1fd9d57ab2101293310e98a2ebe686f25d69a672810578c95cd6b43a4304b67a"
+        "__init__.py": "7b4904755ba29c726e88f471c6b91eaea32dacfb1b39b9845c1ca0205f270535",
+        "camera.py": "95d431a17c0310aa49e26728b6a239b465df7c96aa1a4a345a87abf57dae3aa4",
+        "extract.py": "e4d8c200a6c0b7df1854179bde854b537a269803598411f99568ab9c23224872"
       }
     },
     "engine_process": {
       "repository_directory": "backend/film-suite/dashboard/engine_process",
       "files": {
-        "__init__.py": "b6395925f00acfcd5d80a42ac4bc2c010498afcf5dce1186639418798908dac7"
+        "__init__.py": "aae6a0d23e033b2ac9bfec86ef55e6ef3017d933bcdde6126886a3201dfa9744"
       }
     },
     "generation": {
@@ -569,44 +569,44 @@
         "bounded_download.py": "31e0e95b57b9076347232c5125e63878612ab736d5230f8042975cf3298e5a32",
         "catalog_create_workflow_adapter.py": "40514ce2076c9a8608a5d467b745606a1cc2d19d66387041b5780c26a5e461cc",
         "comfy_endpoint.py": "d4670389f43ba4afe6272a17fb5548a2596d1817a091eefca45526c3d999f4a6",
-        "comfy_failure.py": "e624c08dcace7920839bc89a2f136f69c5535273798a4ed9859bd9d633bc70e8",
+        "comfy_failure.py": "a481e9118a1e72cf21df332fe809403462f444a4aa78e242552ce93a6bf871ba",
         "comfy_root.py": "9dc7dbae64023fe35443ea9e6d7ab056db036a9e053db750a9ba5489a83282a1",
         "comfyui_client.py": "543272c46a0bdfe78cf6409c6286d78694a30c75493227f123a7e0ef92dd8b2e",
         "comfyui_preview.py": "ccc472bfca599df7f08737f853a979c8577ffae75fc1ca5de5b1c5f75ad41b09",
         "comfyui_provider.py": "d03ba4540d0c2e46700bdb412cb827379a2c7452770652cebdad074b58b5fa69",
         "contract.py": "a71fbc7e12d5e38f936e3e7f997ac05f68854da31cf10bfc7d6f4c47e499f810",
-        "controls_artist.v1.json": "3fa8692764e0056f46ee9f732c4aba0ce6262340b75642ca82cb0263a7bfb62d",
-        "controls_catalog.py": "be03c8fee6ca2eabb6988833186bb38b1362c6e31d2050ce0f96bb71a8f87b56",
-        "engine_idle.py": "d922f9ba1f54a35574f48185c1583a3799d3d31a2d2bf9b740a20f8455cb0ea4",
-        "ffmpeg_locate.py": "0fe56de9ab42901dca785885089ec20e31dd7b9210110635d8948f5deb04f6fd",
+        "controls_artist.v1.json": "75eaf61ae832de8f5dcb12e78e37a367884a43002348a31ca4ac7e635c1be020",
+        "controls_catalog.py": "df754fbdd1614a11b371a6a098565d1198fad9ae3e7dc6141491f838b37349b4",
+        "engine_idle.py": "2cf944f1da12e94ef2f9fc2bb63b037a32f9f38815ff3876e78bfab64002de0d",
+        "ffmpeg_locate.py": "46855393c2f1bfd712dfeeb37a4d8f97741f6ac41b05ba2dcc49cb2786403968",
         "flux2_klein_edit_adapter.py": "ef05dcb2ac8c364e6de8b381a1e2054252de6244cecd1a24c3a0e2c440bdea4d",
         "flux3_klein_box_adapter.py": "577c62cf09de4677dc3bd527158c7df2547c54ee0513ad906b0676e6ef14c733",
         "flux3_klein_edit_adapter.py": "f56394d5f75d3a20d771184409f62fce2ee5e37b3a5db7bd59439980f12c8f3d",
         "h3_conditioning.py": "e1599359f802747170901179d3ebb217d37f33b03916f544535af38149a0cb54",
         "h3_continuation.py": "cf02ee857a45197e484381e9230657f45e67fc7b48174eacb0af03ca0c268df2",
         "h3_controls.py": "7371b0b0a137693db230e11860cda3764a02589873a1514180e1b2e1a60b87ca",
-        "h3_files.py": "0261783c3ef8b7c765321b0fd97ebe028a0c127c788d99bae15d5fb5436505c3",
+        "h3_files.py": "160c5e32af3d8c39138fca8a945f063ac89acc305bd0c06481ff1695c21d6577",
         "h3_finish.py": "43c97c3a270e0851e4dd26024c3ad13442b92f5008b94af3f5bdf843cb77a235",
-        "h3_image_workflow_adapter.py": "55bd473544674a007ba90ff73d18671c6207eda6b70999403cb1e0047436b635",
+        "h3_image_workflow_adapter.py": "763b0c8fe6d4479b93eacee78888135bcc077bffae262d3eac5d28cf0db628d5",
         "h3_mctx.py": "c566939183f12727395038c72e194c8202307fc20a0d74a78867b14fccd811da",
         "h3_media.py": "3d08f1ef839f16edcaa276e0b68364785fe16f421da2aed2f8a9fb1d5adda51e",
-        "h3_megapixels.py": "57124e5870ff824c458eb4771d3ea0cc4d156595c923823b7e421e5a6efd386a",
-        "h3_samplers.py": "5a68c077290d3a72ca7d5f5aaeaaca90bde4a1f1f06c336807e002cb4dcbf4bd",
-        "h3_upscale.py": "e50c8d2b497b55eafae705ead218ae6846de80ffd0f6c33d704e2ab9944c1097",
+        "h3_megapixels.py": "56bc12d1a2b7358c603cbd318588ab6c72cf572eb81efbbfdaa554e7530d76e4",
+        "h3_samplers.py": "92272cb04d1dd4b5defab1deed43002a351844898ad56b409980421ac25cd03b",
+        "h3_upscale.py": "1c26d8859b94c6041942e36ffde5d99848f17deb78062f0f8e69b07839ec192e",
         "image_attach.py": "86775ec9f3ca3b28ce1a1db4f56fad198567a774e7ee4e372941d1924701f4c1",
         "image_box.py": "9d7332ab3dbe87c8527256e3b9aaf4471fd585d9260b38cae12541df357bd450",
         "image_box_find.py": "11cd025795f981f326681e769b8c4f7470357926f4a0d33fa3b6ebd6a89c1f4e",
         "image_collect.py": "79ced37e944be8f7a98fd891c94acd179db7f6a8c3f7103bf5ad976a9e0e3eb7",
-        "image_compose.py": "f720ba6cdb7a1ae25de46c05efd94361623559784a0082453bdaa3e1f391ce2f",
+        "image_compose.py": "2ff0d3847d03e9c78394c601187dc38f5a8a6cb7c21200f42e32505100743c0d",
         "image_contract.py": "1bcd36ae2c88abe4c5cd32b8ec5ddb2f6152da2c33d9a73f4fe1faeea1ea6656",
         "image_coordinator.py": "185ace4837c638991411da02f0a4b0355b15edee14603cddfac04983141996aa",
         "image_edit_capabilities.v1.json": "8ae6e387e3d9542c17491f3af738e8617daf8cbe562f0e25da9391b0b652d8f8",
         "image_edit_contract.py": "c50883e3bd194f76090859b92ecb81790ea6d0763cb94c33c0b16a3dd762e79c",
         "image_edit_service.py": "58fa6eb7d18e7f7882a89d3076155669d74aa2249ff2876766510f2e22d9ce35",
-        "image_edits_store.py": "1d177b0f2e3f8fe53b7f6ebbc35dc78b361d0106cd5d7474e19310a588ab8f33",
+        "image_edits_store.py": "5b9d3a34bc5af862e078b9169c59fe75e772a2a9c65f36710187a54a4d83051f",
         "image_export.py": "d462213f83e5b820ed0e67fd91ef9a5ac19d72fdf1cd45f10bc1220523af0e38",
-        "image_geometry_jobs.py": "4bba53271b31515a15ef0f308516c0755379ad4406b0a6b5b4caf315b69965eb",
-        "image_import.py": "f5674d9ee4bdb138ff565c954e0321848291f8f2d4e51001eeabc7da2d5fc8e2",
+        "image_geometry_jobs.py": "8801ceaaaa83acf1ad47393e261d69ab5e8d136595db1b6790547056fb7665e9",
+        "image_import.py": "a9d2c6b00bf8441351f7fcded3af9da7cce974cb6e94fcdab484005a2b8379dc",
         "image_ingest.py": "194c27c08a274916a99e4a77969353792179c426ab769ec48e63b1211047c1e9",
         "image_job_store.py": "37dcd26e9abb68ac3ab8627cf44028c4a2881183452cf2bc45b83d8db4bd9702",
         "image_mask_jobs.py": "dff22a93fdaffdb0be96b3abdbb7a0ef5a1579b7a751913b7bf1aabe02114b89",
@@ -618,27 +618,27 @@
         "image_workflow_runtime.py": "17dc4b34094ba42d5e2537b62a4563bcb1bb052346e3f84c6f673d2c20b532a2",
         "job_store.py": "b31393afa3df9fe62549c7e29ffa4ae5151da4858791f23e670bde8fe921e458",
         "krea2_create_adapter.py": "ade1aee3d448016d75ff16130a6ab9c435173e190c63715780b9f9a90ab4f11a",
-        "krea2_edit_adapter.py": "edf086595f4f6cb0cfbd1ad8326a34929d3b4d113d2276d1b66fbe1939d726d5",
-        "krea2_edit_workflow_adapter.py": "8ff5a43338ab420055e1a9f255b42dfde85c963f1542565c2cde80d71cf6311e",
+        "krea2_edit_adapter.py": "9507aef76e7bd7180f4038cf0c1c969edde62233dcf211a5cd4e2b20b66f726a",
+        "krea2_edit_workflow_adapter.py": "fbb79e4b23cc9f74e9f5ea9bd8e8a8ae8f5b5506bf9a78ffff23577a7be0d0c1",
         "krea2_render_spec.py": "7a19fdca4c309f8c61b2e2ba18858111d7e108b92753edd1afab162624bb6c91",
-        "legacy_plugin_migration.py": "43251fb2e043cbedc07ff19a2bae9ba9a52aac91b90c449c88a181c31ff971d7",
-        "lora_library.py": "8954ae8001fa44a1f6357c3f2a106dd43fdad1daf4cffa52e7562d2ff51f12e6",
-        "model_availability.py": "a71f21f70f0c33fa1e477da199d1a97e2f9b1682991f901f9a8c7920af05eba3",
+        "legacy_plugin_migration.py": "e9c61b4ce2a8449f48c97ea65af9e90d49858c6558b57789bd46679961a5ee01",
+        "lora_library.py": "eadbd3c1f40747c8df13cfdc3ba355cd6a4bb31715d6964d530aed99a2a51a91",
+        "model_availability.py": "19c141ce8d7e19f135388f29106a40c6c1933cd984040d5c48a8fa9092ce2c82",
         "model_catalog.py": "c016360ccec4f8bd61bb0ffe1d1c79ff7abff6a76a7f6ea55f02b2bcf9f36036",
         "model_catalog.v1.json": "98353e2e36396a5ef3bdddeec8e3e45291eacce344aa920883f17164f8d578f9",
         "model_choice.py": "95d87d3bc01a9cc1c1ad311c1c6899a4d058b2210f831f21b2ca819b4cc581a0",
         "model_evidence.v1.json": "9014c602b2aa1b307ed03575f0da3c2e5f84cb66d6eb366f772e39a14e0bb799",
-        "model_fetch.py": "b72db5a1c2ba14f46e0ea31bc422d6356a4bc4fefc10288979a7afc506a93664",
-        "node_packages.py": "d1d34aca976498fc525dab92a7f6622d41e66e445b77fe7bf7e6ef6d95c67d9b",
-        "p_h3_image_edit_adapter.py": "1833c2e7436ae72a467e969d9f86ee911180c01d3941201bb731a49ef8236bac",
-        "p_h3_image_workflow_adapter.py": "a725ca0c9ed793effa12dcc892933c766b32b080ed15dbb7709cdc3f79ca4a58",
-        "paid/__init__.py": "d04f2b9694aa14fcf753cf46f6e82705dea7a004131a047ad9ffdefe9aebea91",
-        "paid/_managed_gateway_vendor.py": "48ba0ef92271ec306d18d82237a10acab3c25e621f1c9f1e752f57cefb218793",
-        "paid/flux3_core.py": "1ebeff81e2185f2deb051ad9059391cbf5b8dff507c282fcbf0443b11591da28",
-        "paid/flux3_provider.py": "9c2eb4ad0e4c9a7d333c656271b25448a1e5d736bca47b1b051fc322b4480aac",
-        "paid/gmi_cloud_provider.py": "aa2068ef804bdd581102eb83330d48841745d278baf321b3ffb66ff6aff87af4",
-        "paid/subscription_image_provider.py": "69adff386508efdba25a34fa02c467618ff3714003f5f845705d1531a74ef140",
-        "paid_loader.py": "f786467dde6625f44a88457eb4027f717b232e5e491cc0f9c38bf7843e3b4f05",
+        "model_fetch.py": "4d22b8f4b80e007f38436c77e544f29fde6ab99634c9eae38e1b8cf62560ad30",
+        "node_packages.py": "8c94b95d289e2b695aae2e0aa16c311ca0c9fedf2e92d1b0c0b18d2dae41d6d3",
+        "p_h3_image_edit_adapter.py": "8891aa6ba2589c15bcc70163401ad933bf5c0d0f28a8d48ccc19386b6541a564",
+        "p_h3_image_workflow_adapter.py": "46f35efa480f967540ad69e6106d960cf1a2f7ad73319fdc28145c1326fa4a5d",
+        "paid/__init__.py": "7a03fc21f5bd392005d7ab1159a825865fc448b114b567a84d33347fa9aac130",
+        "paid/_managed_gateway_vendor.py": "8aff5fe8a84eb816be2b6af934d3872bfe898ba1908b95e88d09e65f16c3a3b8",
+        "paid/flux3_core.py": "d924f04017f06b98f6c1b37590747aae515469e793ac2daa81320329ce2e1aba",
+        "paid/flux3_provider.py": "a199ddb2c8ecec5f5253602ca02a5ff969bb2c3beb0807c7b0b3becbeac3f0ab",
+        "paid/gmi_cloud_provider.py": "bb815f19777b1694e35de1efb4f0bacf8413b9fb879effe76a1c3e71ab6f3ec3",
+        "paid/subscription_image_provider.py": "decbf40f3a544386e929db1a8209422a2760ab7d5515935ab8d1fd5ad1115a15",
+        "paid_loader.py": "917f02f3544ec04aab4cf34d4a6bd3279ef9bfc8ea5da1e2f8108678a27b7938",
         "publishing.py": "7ad71143aaaeda5792793f2ac708bee83b01079bd8a6f26a67bacfa95437851a",
         "qwen_enhancer_guard.py": "5c0668b1a1701f97479b44ed86fbe1bc012cd0d7a92bc1b627dc0db936d4ed19",
         "qwen_image_edit_adapter.py": "88e7586cac2bf2b68cb94f663e7ed9b5d9c1a23f143a0bbd9583276bf21d2781",
@@ -646,18 +646,18 @@
         "registry.py": "e9632ec937bce688711bba6bec6eb1522b5431c1e3360172d2f27c40a539aae7",
         "request_identity.py": "b1afb05d36193f9b9720051d06eeaea06c6e206fec13bc21a3657d430d81086b",
         "runtime_policy.py": "c836155433890ed06b2f9e40ee42ec1761b2ebee90b3b150f151f866a37b48d7",
-        "schema_baseline.json": "0ad60f015d32cecbf35b38d8eaef89043cea417509e9259c6ea19d08958b7c15",
-        "sky_replace.py": "cfca37517de17d17cadab955efcac84ce07658256b729b252b79afa4579dcdab",
+        "schema_baseline.json": "015e78740e4da349cde8cbe6d1a011dcdbd0b1b98ea73416b3fb8c92e2aefe53",
+        "sky_replace.py": "c89e6f7303eb1209b88218ce3e71880109b81a822b374f937f6f17ac18648e48",
         "style_boards.py": "c45d0e10d2a4ac7d1e7ef3ee127ab98e9cb1f7f2816b5cf8792c29f24e9ba20f",
         "style_categories.py": "28362014fa831e7f869c4259fcfce088107e0262c464f25f3b72c9fe4701034e",
         "take_ids.py": "97eef0bfe27de9e7a5a520df8d234b5ac35248e22859f58f7d32e5d4c3db2228",
         "take_length.py": "9338ed346c40fc43010695da116bea5009b63e8b8ff900e0363743fac7c7e334",
-        "take_owner.py": "9d956b1aa2f06814d0f5c6fb2b47d7970db4f05731b68fdf2710a68c5ac86dc4",
-        "video_steps.py": "8862289ede7c109171ae4a8eed2f38cb9cb456940785d39c2317ccf9e005383a",
-        "video_upscale.py": "0cb1fc24b008338138b9812aa73f8d63b7c1996f8834c78f1a27cd2d1cfef3be",
-        "video_upscale_seedvr2.py": "4e8ee396c5b9cf5dc54a06923c96d3a7439467e4c94e5e2f7a0c3c47c572cb8c",
+        "take_owner.py": "29603405fd6ec45cb39ee655cebddd4ab4ba2fc55c036f02ba8c7e71bf867d69",
+        "video_steps.py": "e87423524b9d225d8a790587821d7da79dcb489fad548c822007651912fd1052",
+        "video_upscale.py": "6022c6c9fcca76d2f19867bda57b6a8356fde5c2888e48f3fd733f214b92f9d3",
+        "video_upscale_seedvr2.py": "6fc30ab9acc2a775ec69f70739caa7a268e017d302387396baae0811b0aab13b",
         "workflow_manifest.py": "4efd5cf96eeda0c67885994326b69d8f9c22a3690fbd6e3fce75fa6d24f8c158",
-        "workflow_pin_history.v1.json": "d832bfd9ff6828a9191de6c7b9e968f9726cc56e25d5fc322103c41a7d93a6d6"
+        "workflow_pin_history.v1.json": "132921c2fe295335c2316cd8ac0f5cb1f4990db4491659ae5c3ffa00803616d2"
       }
     },
     "image_builder": {
@@ -679,7 +679,7 @@
     "local_data": {
       "repository_directory": "backend/film-suite/dashboard/local_data",
       "files": {
-        "__init__.py": "b55a66a92d2e9f2914486c5221c6550a0f20227a0ff9616f201f9f2c4c7cd271"
+        "__init__.py": "d500bb16bfcc7a8ede060e0d72b84949d444bff86f89a9e3a6fec45967dbdcf4"
       }
     },
     "music_core": {
@@ -695,8 +695,8 @@
         "local_recordings.py": "2b94415f569b5fab97fe8398a01897aeb9bbd2927c3436e6cd596f08ea0b351c",
         "resolver.py": "bed3663e7fef72eaa5e9472161ac166146daa748385352ccd2906158cf2e7184",
         "scratch_store.py": "2da4db5967cd5a0f7ec31fc0d06f6a6ca79c1d9bf903fbfdd75c75f40180e6a5",
-        "song_map.py": "e7a99a4f26f8dd02618714c597319d299f280c957dcb675df0269765ca7956e7",
-        "song_map_runner.py": "2eb36acb6c3939bc2d28b8e783bbc56ef12829ccdf9fddc1efa0c91e6ca50f46"
+        "song_map.py": "4b0142e670fddd82a66df7883fe11737d73429cd0d84130eeba937e2d206582d",
+        "song_map_runner.py": "b5e4bd6ff64ee9502c756df4425311d8932899b193a88c8cdafecd836bb0b295"
       }
     },
     "music_gen": {
@@ -704,26 +704,26 @@
       "files": {
         "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "runner.py": "8a852c865dfc4e3e1557d2957c9faea8e5565922214a06798139cf38eae7a8de",
-        "targets.py": "3d5a44659efe82fdc8badb3174f1cec3195ffe4e6e74ff91559485d23ff66afe"
+        "targets.py": "63cc5516051ded432cdca6296b0a9c1deeb4774e8651fc07ea5fe7c3d39eb90c"
       }
     },
     "planning": {
       "repository_directory": "backend/film-suite/dashboard/planning",
       "files": {
-        "__init__.py": "69011c9beef7ac05de3c32fbdb7cb9a157f8c77addf78522be419886533b1117",
-        "elements.py": "3be95466d8362ff137eb1fb296ceeb26ddcc87458452a81bf416ce640ac444f0",
-        "previz.py": "02056f57f8440a17a100c425fb55724bd322a5ed21656aa6954af242d14a42e3",
-        "previz_clip.py": "a9e3df08cdfa6384c4ae6f1a18ada2fb228abf9c98c1afe3dc3caa71819a4e1b",
-        "shot_plan.py": "ffa83a01e4fda71f25b28b94ab7b0e86b6a658222e14a960bb5179abe44f6457",
-        "store.py": "ec4e639c6ffe1f237a39f22fafd0ce49d737af0a19db925e1c2b84cac9dd59c4"
+        "__init__.py": "856eab00eb52d839a3ee9012dab790456d896fd593bc5557fe041c95712d36dd",
+        "elements.py": "a85f8f60f329ca73b4470cf27ec129ec102dbc0590ab53ba9e8259b2cbc10656",
+        "previz.py": "2428f30bc4e6e3ec2c5663f595045d459e85420b1277df57648e2fdf532a6917",
+        "previz_clip.py": "9679e43abf26ba1c62a7d755b6817f69b0b3733ce4349588a5c04da844b9f812",
+        "shot_plan.py": "10026b470ef73b6804ff786bff7784380fa6f48fdfafefdc907cb06ac2acae74",
+        "store.py": "f17480219c00eb2749b2096761fbaa9adcae664345df51d4742568ac5b715cd2"
       }
     },
     "review": {
       "repository_directory": "backend/film-suite/dashboard/review",
       "files": {
-        "__init__.py": "945a921a13d19b6f66dbb3912b2c0fb6ce232534db33a9dd476a25c5072775af",
-        "decisions.py": "b0888d41ee33a5db9aa88d34b00748951b21620fa35db891da18624b39ecda3f",
-        "file_qc.py": "e7a19573552bb4761c2c8e3d162aff4c9be6b578522c9b79e04a9fac10a184a9"
+        "__init__.py": "d28455ddf9040bf4434a34e117783e8ab16c9dc435aff3056a4f6f20d321c3f1",
+        "decisions.py": "de361fc04fbadb89a1b9f5cd46e3e1dd8a1f0de4da9c1eaccdedf085dde9d430",
+        "file_qc.py": "c05fc8a1bc08cb2608c2822b6f43d815171c24858442d9875040c2d0314ec367"
       }
     },
     "routes": {
@@ -735,7 +735,7 @@
         "audio/effects_1.py": "8fd281fbc9655eaaf4db6cd76218bf4a543c7603e9797c00626ca83b5c6439c1",
         "audio/stems_1.py": "cb4fd90099ab671df387c4a182c2accc4e90cd773d3c876e43f51762163d6ff1",
         "audio/takes_1.py": "33d6a9869cd798ebc03fceea41523cd6e4e6b46ca1c03ce535bc7b064ee48381",
-        "generation/README.md": "9ae3cfe86e75fc0696e5b4f029c255023d76e5e84d73229eee62ca8b8bd4f90b",
+        "generation/README.md": "96fcba660e73aad09162f62373d424dbab34800c684c1b97d33f79f2714f09ea",
         "generation/__init__.py": "bcd95db2de4ca57ee9e47c57e7c84684b9e6dec5dd0e8ca1f1c0cf00b6a4f9db",
         "generation/bootstrap_1.py": "bade8eeff67f5fd973a0e95c9e733f358ce1fe2b7b88dc7c39f5a7ca178380b8",
         "generation/comfy_catalog_1.py": "149a20f15095fa3bf6c7f16c6c9aa3534003c98d9267a9d7110ff5c92a53e09c",
@@ -774,7 +774,7 @@
         "generation/video_line_worker_1.py": "990acd671c2c3087c183926c67c63316bcdf9d56d787e851f1ac5af74738fc90",
         "generation/video_steps_1.py": "ed2baa43ed12cfe972f23c997c058f9f9fe5c38dfab1798159b5a2e76754bc7d",
         "generation/video_upscale_1.py": "78d8ba2c00d59105fed09e0dd1eeb78ff0da30f6cae2ba774fe0bb2e7c8442d7",
-        "image/README.md": "0b68ba081a6731adb07afe6ef4e175c6e16bdc38829f175071f737e0e3df56a5",
+        "image/README.md": "e0ed71a72a598c65e355122fd0abbfaf9288885ad1605fc7de8ad8dc462ed2b7",
         "image/__init__.py": "a592576094029723a011e9f5a7fdc5196d3e4a321f98a023c8c0ce8952f708a0",
         "image/box_1.py": "0a21146549772bd3867aafa7b85738f6097bbf500b43b27f782d11dd4953127c",
         "image/bridge_1.py": "bc9527b99ebee1c84215d46a71ad77613276c0bdc4c2cae04eae719a13fd4089",
@@ -807,7 +807,7 @@
         "media/take_file_1.py": "f1564af51ba1b8108850232c372c1fd51c7af866d1fd6ce48315cd4d5f04f4ed",
         "media/thumbnails_1.py": "f165bce0af60f3843eb4bf5cbb4fd4ed107ed5aabc449ee9aedfe2582a7bfeb2",
         "media/thumbs_1.py": "73d9ea494a1ae0ee59faffeabc82e9efc170b597584a553c693afe9e237cd0a5",
-        "music/README.md": "289b4c8ba7bdc5589d0706cae05b67dc965c1f57ab4559cfc060646fbaaecd3f",
+        "music/README.md": "579d9a5fcef49b21c6dfb9016f74704894486bae95d8b62248754418daed33af",
         "music/__init__.py": "754bb2ed8a250e55ed195abf6ea361125c49e66a179ea373fecb5094b630e155",
         "music/analysis_1.py": "62aaa411c26cbc1f35fcadb380be9794d610d33a7bab7a7fbaf3e534559ad037",
         "music/analysis_jobs_1.py": "f90630977eaadc2ca6810d9147cee1f140e7765f079f0429323784b820458673",
@@ -822,7 +822,7 @@
         "planning/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "planning/plan_1.py": "bdfc3ccf9f2c2b6a73d8e2a52afbc13f429cdc1d9fa0bc6ecf3c54c0cf795b45",
         "planning/previz_1.py": "4dff81a1e195d063b7c8c553740521a8f437d65285b2b5d4483091028c5abc31",
-        "projects/README.md": "c9b2ba8c4c700c2720e653ba6ffce6be51ea69c979c6233a990d2c6c0f8b2680",
+        "projects/README.md": "da421ecc334e373cbdb5bc9ce426d92b62714a60cf4d0707c14665aa12fa5cbe",
         "projects/__init__.py": "ab2b09902e2f613bfb4b663f5de6aab6e18600f6a412eee9591537cea5d4eca7",
         "projects/chain_1.py": "81df3b58551b39496322d5621df3d590f98c44a4aa98133550ecfa8741f9264d",
         "projects/film_image_1.py": "642eb60e02d3d9d599ae833b9c576f69dd71421bf606903b79a26b201ef68718",
@@ -855,7 +855,7 @@
         "projects/work_folders_1.py": "76783e7358dde9719135737231c0ff7721aacc1d239a97bcbc635ef63b52c98a",
         "scene/__init__.py": "f534f7b9b798ebe895ce5bf5c982debdac0f1c66d13ac4e3048095305d591d80",
         "scene/scene_1.py": "75cbb902f97207805d76314dded6532007adb3ccfb3138b4b86919b80f6ab498",
-        "shared/README.md": "6329b4df576a594180e926f8c6053bb2d84b09322f7d4597896635724119d305",
+        "shared/README.md": "0e0b84e56ae99dae8a4ef730c8f9b5ad3fb7f19d66cf98187010c850a6215a72",
         "shared/__init__.py": "463687b684cc38af7a98cbe1f8f2547120a23fd744a57c4cd4f3759062c2fa2a",
         "shared/bootstrap_1.py": "33e60b740f744334d835af8995f06a0ad0152c9d21958788de37e6f45cc42309",
         "shared/bridges_1.py": "8a1bb578e022c44e02df233b86ee947ee40d6446d515be306c1423eaceab3726",
@@ -872,10 +872,10 @@
         "shared/settings_1.py": "1a05ecadda0aab7c9d1c54e41381060b8cd698adba69332b60999be0a4531354",
         "shared/suite_bridge.py": "540f5cc438492ecb001d1eedd5fc564bfa165e70cec73dcb5c6571e11b6f29a7",
         "shared/validation_1.py": "b6cf7e3ead6379cc1f9679ad192e3651822e138bab46d60105e8e9c617bb4ab3",
-        "styles/README.md": "41b86a382d72a0a561c22a8195ff243afc1b2d77162086fbefc7cced7d3a0519",
+        "styles/README.md": "7cce33fc4cf2ad7cc1592c8e50c29a4210dd051d95f3db98396a88cfbe86e417",
         "styles/__init__.py": "17c9c7ede10a37a0c12b8ec64dc6206ff7800ac5b51b6008d7c7a057d2e8663b",
         "styles/browser.py": "c39c93af1926731e5e96fd85a11980ac978fee5a4a2487455ec54cec6bb95ec9",
-        "voice/README.md": "5efdcabaa2e22304f3839e1a23b41dc51183bfd2cc0257e6e396228a445a4236",
+        "voice/README.md": "bdcb935330bd6331ce45ef3ebbe233f23c62c679139e1e189a6156d8e30560ab",
         "voice/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "voice/voice_1.py": "3b2d465abb58ff515d008fedfb85056ef9bed5da1a6c0b8d88aa0235b327e36f"
       }
@@ -883,7 +883,7 @@
     "samples": {
       "repository_directory": "backend/film-suite/dashboard/samples",
       "files": {
-        "__init__.py": "2c7f39fb29eefa77b5df63cb89771676dc65a208798144ce1f9fcf7297c79dbc",
+        "__init__.py": "af02d6a80a169ed998a2c0565a447c44460551e40d9dfe894e7067546e8dd21c",
         "sample_film/clips/shot-01.mp4": "f61773f11f6aaa1759f2cf4bdcd843fdd9054ecb983b08da34a4cd31e6e5054f",
         "sample_film/clips/shot-02.mp4": "b2661daa5e0da4d650deb28940fa97138f8718e5187af4e52e694abb157167c4",
         "sample_film/clips/shot-03.mp4": "8bc31e6b20b74e618c271e56a27d46760b9d8815f8c05f2b20b2d2bffc23ce2a",
@@ -896,8 +896,8 @@
         "sample_film/pictures/shot-04.jpg": "087666c37d218da3ca73d7407dce44e613c71d94412c8da381387271d77fa2fe",
         "sample_film/pictures/shot-05.jpg": "602b73300cc556900e6154f60cb03df08b29fcd5867898c271674a7fc492a615",
         "sample_film/pictures/shot-06.jpg": "8561ac11ed4900b5c790344be7e6d7528a1a1bd632fd3fd783d802a6f8093c8e",
-        "sample_film/sample.json": "0ead4e9f8b910fcae11882eddcf78f78655b6dcf86c7a8d21cdc738ac848d9b1",
-        "sample_film/script.fountain": "6ab7715167c2ff71e915bf230c303d61e89cdfbe691ae7b8f32324214daf7fbf",
+        "sample_film/sample.json": "92466ac6383048d5dc44c7fdec71661440fbf8db37e5fda6c5c23ab942c14397",
+        "sample_film/script.fountain": "b50d5bf3b9137a165397ca5de3103c2e545d057a3b014b9709e88028e2a04f41",
         "sample_film/sound/harbour-pad.mp3": "b7c91cb79ea9eb0a6693fbf8a13916eefd573b7239ade68fe65cd91ddd61e156"
       }
     },
@@ -931,7 +931,7 @@
       "repository_directory": "backend/film-suite/dashboard/studio_core",
       "files": {
         "__init__.py": "becd3557b99010a3a1e76cea6ebe15ba40d391888ae8be7cc29f5eb0d47dd3fc",
-        "approved_roots.py": "df11c4965ea29be428e242d2b914a2bb03df9e4b2119e4c974aa9dfdf5209a57",
+        "approved_roots.py": "8b7f800e231d1e105348751d89dfd8b9f598078a4d883609d2ca4541e81ae154",
         "image_core/__init__.py": "791054902bd0b83a591eea83556a9f49a4f2db1d9264fb0a3685b8368ef7a388",
         "image_core/caller_scope.py": "5587e0f609d9d871dfb4068cbd2c255ae10000c61682ee216e01a1eb21e37384",
         "image_core/composition_root.py": "8234f6c0088b8d373ff5c8e1005a6f5e98737af96632b630fe5c16e1759e762c",
@@ -943,16 +943,16 @@
         "image_core/image_store.py": "9401f1051eb6a49609504eb81997114c72459d0b5b28326e535888989a13bf05",
         "image_core/preview_authority.py": "0a4d27f737b6ee37168535e15b7aa0001146c66a896c2c56fb2875cc404bc81a",
         "image_core/receipt_key_enrollment.py": "f2a08868411d6de285eeeea390772daa4f4518a9b22c8b15cea3a1718e9a8f41",
-        "legacy_plugin_migration.py": "6028985143566173295f4d707178c457d99d97f8218f7f7b9c1029f0a3b2ead1",
-        "local_path.py": "aaec9a4845fb2e2395f8f3061f8519f6ea589c65a873fcae2fc0824f5cf20af1",
-        "naming.py": "1f9073005e0786a440f2bb80e9e1d21d27051544a80b0b8dc373d5ddfa381449",
-        "os_trash.py": "6fb9290967e18d95fea8bddc43189ca0d21b2409d9719efbf8c73d98a04905e9",
+        "legacy_plugin_migration.py": "21567f865b9fde6cad214d5c42a3ccbf3eff16a09a3282bb29f842e28f031bab",
+        "local_path.py": "2e52ac56b9e95b3af1f4c3c7a20c9b2ffcf1f7d99124d98bd77f2653b6378485",
+        "naming.py": "8fbe5637b5d7b3e09ba48b68586e7a6c24c90050dce9204ea42d98317959bfcf",
+        "os_trash.py": "df765bc3b9442e9e6a32f8c81c748c48bd769b74ef7ad803719f92176df8f7ea",
         "path_boundary.py": "2ffdc869755b484f9a914dea487b002f9a4f57ee0323e2566db1de86cb22aea9",
-        "posix_rename.py": "96e06c59a0f363d48ff0d758d1bb5f5f1c9ec3e7644408d2f3f12a44d592cc10",
+        "posix_rename.py": "10cc2e1522979baf7b735c389ba3e89b0ae8c01f25dbdc2ea531d751cdef3b2d",
         "private_operations.py": "343a097df40f2fc645e0063707337ba71040da7777a209c3beb9ce62b2bc1401",
         "project_store.py": "4151b8d0d1349cf976aea026792d96fd60bde2b2ed9f42227dd7e238e66c70f0",
-        "refusal_text.py": "0af986759c4f02b1a511414071fabc26bb77477017215c143360c1b125a26769",
-        "win_io.py": "e2c4a98a0b486478b57ef004239b4fdbedd9ad042370d673bba5ff6dc1f02548"
+        "refusal_text.py": "9e746fc769fe00e2d0a7ec9869e4bf93179b6b3ffe960b33f16946fdbbb82762",
+        "win_io.py": "c1f62bb561d3b58c01789f54bfc92eb80104d793172d3759d5728f252640d159"
       }
     },
     "thumb_cache": {
@@ -1026,11 +1026,11 @@
       "repository_directory": "backend/film-suite/dashboard/voice",
       "files": {
         "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "asr.py": "3b2b9eca805e665e17b7c2035a4d3a05afcbecbbd55f01e542c13dea9d1f9afc",
+        "asr.py": "cb22d172731288f470957d626fc6c830e82095206bab6d3cbe5e817949716b77",
         "runner.py": "fc845d9ea54faa576590e3947f67ac397d01a55fc905b6150fd0baa4be14b549",
-        "store.py": "3726e7d2d0c60881342b5e1a722ee952a954dc252ed2c8d55c8b8feda5e15dbc",
+        "store.py": "2fb6aef9c0e10b94e52d0207cfebe12ebe9d8ec8c34d6eabf5f07a7241cf74bb",
         "takecut.py": "d2fc4a24ac69b5aabc03b828af7675906b7621f0616ec530d69d0ebba2118abd",
-        "targets.py": "1eb91dc78649aac179dfbf75b98c30dac87852e5db4cf441b50d5dd380340f63"
+        "targets.py": "102abcf2dec5600ab96299c4828a255818e37e828254a2f3e818f144683d7e07"
       }
     }
   }
