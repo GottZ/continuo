@@ -17,7 +17,8 @@ Approved files, thumbnails, preparation and feed. Loaded in order by `dashboard/
 Each clip request resolves its take through the same owner, project, recipe/receipt and delete checks as the poster
 route, before looking up or joining cached work. A queued draw rechecks its source, and a waiter rechecks its own
 take before using the shared result. Previous paths are retry hints only; neither a JPEG nor an earlier successful
-read grants permission. Picture and folder thumbnails keep their existing behavior.
+read grants permission. A refused resolution answers `404 media_not_found` whether the path was remembered or
+not. Picture and folder thumbnails keep their existing behavior.
 
 The warm clip contract is no full original-media read or render, not zero ledger I/O. A current metadata lookup is
 required per request. A receipt-backed or digest-checked clip may reuse its full digest only for the same opened

@@ -264,14 +264,14 @@ def test_extracted_declarations_are_ast_identical_to_generic_image_admission():
     # PR #61 adds 25 declarations for the Contract-4 take watcher and wrappers in video_line_engine_1.py.
     # It starts in _vq_on_startup; _v4_poll_route and _v4_recover_lost_submit preserve undecided watched takes.
     # PR #63 adds media/thumbs_1.py, including POST /media/feed/thumb and the folder preview cache overrides.
-    # The clip preview resolves current take authority through the media and delete helpers before cache use.
+    # The clip preview rechecks take authority, with the same refusal for an unknown or remembered path.
     assert len(declarations) == 2453
     # The sha256 of the same declarations in canonical form: every AST node with its field names and values, so a
     # changed body, signature, default, constant, decorator or docstring changes it, a comment does not. The value pins
     # the route code itself, not only its size. After an intended change take the new value from this test's failure
     # and name the declarations whose bodies changed in the commit message; the history of earlier values is in git.
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        '05aa54693f05480656e8408174f52837467207aee0b61b041391fc3e49622919'
+        '4def32976d35d9fa5336c42e3bbca7911cd3c86db14180a58d0464f141204b63'
     )
 
 

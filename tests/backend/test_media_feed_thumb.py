@@ -322,16 +322,21 @@ class MediaFeedThumbTests(unittest.TestCase):
             self.assertEqual(first.status_code, 200, first.text)
             project_reads = project_store.read_project.call_count
             manifest["approved_roots"] = []
-            refused = self.thumb(_CLIP_ID)
-            self.assertIn(refused.status_code, (404, 409), refused.text)
-            self.assertNotIn("data_base64", refused.json())
-            self.assertEqual(project_store.read_project.call_count, project_reads + 1)
+            with mock.patch.object(self.cache, "lookup", wraps=self.cache.lookup) as lookup:
+                warm = self.thumb(_CLIP_ID)
+                self.assertEqual(project_store.read_project.call_count, project_reads + 1)
+                self.api._thumb_learn(_SCOPE, _CLIP_ID, None)
+                cold = self.thumb(_CLIP_ID)
+                lookup.assert_not_called()
+            self.assertEqual((cold.status_code, cold.json()["error"]["code"]), (404, "media_not_found"))
+            self.assertEqual((warm.status_code, warm.json()), (cold.status_code, cold.json()))
+            self.assertNotIn("data_base64", warm.json())
             manifest["approved_roots"] = [str(path.parent)]
             restored = self.thumb(_CLIP_ID)
         self.assertEqual(restored.status_code, 200, restored.text)
         self.assertEqual(restored.json()["data_base64"], first.json()["data_base64"])
         frame.assert_called_once()
-        self.assertEqual(project_store.read_project.call_count, project_reads + 2)
+        self.assertEqual(project_store.read_project.call_count, project_reads + 3)
 
     def test_warm_clip_respects_current_recipe_identity(self) -> None:
         path, _record = self.clip()
@@ -357,7 +362,7 @@ class MediaFeedThumbTests(unittest.TestCase):
             self.assertEqual(current.status_code, 200, current.text)
             self.assertNotEqual(first.json()["data_base64"], current.json()["data_base64"])
             refused = self.thumb(_CLIP_ID)
-        self.assertIn(refused.status_code, (404, 409), refused.text)
+        self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (404, "media_not_found"))
         self.assertNotIn("data_base64", refused.json())
         self.assertEqual(frame.call_count, 2)
 
@@ -502,7 +507,7 @@ class MediaFeedThumbTests(unittest.TestCase):
                         reader.join(10)
             self.assertEqual(len(results), 2)
             for response in (*results, refused):
-                self.assertIn(response.status_code, (404, 409), response.text)
+                self.assertEqual((response.status_code, response.json()["error"]["code"]), (404, "media_not_found"))
                 self.assertNotIn("data_base64", response.json())
             revoked.clear()
             restored = self.thumb(_CLIP_ID)
@@ -527,7 +532,7 @@ class MediaFeedThumbTests(unittest.TestCase):
         self.assertEqual(removed.status_code, 404, "the resolver's take-delete check refuses it, as /media/feed/poster")
         self.assertGreater(self.ledger.reads, reads)
 
-    def test_a_remembered_clip_whose_file_changed_is_drawn_only_after_its_resolver_finds_it_again(self) -> None:
+    def test_a_remembered_clip_refused_by_its_resolver_answers_like_unknown(self) -> None:
         path, record = self.clip()
         with self.shoot(record), mock.patch.object(self.api, "_video_poster_jpeg", return_value=_JPEG) as frame:
             self.assertEqual(self.thumb(_CLIP_ID).status_code, 200)
@@ -535,7 +540,8 @@ class MediaFeedThumbTests(unittest.TestCase):
             os.utime(path, (time.time() + 5, time.time() + 5))
             self.ledger.refuse = True  # the receipt no longer matches: the resolver refuses the take
             changed = self.thumb(_CLIP_ID)
-        self.assertEqual((changed.status_code, changed.json()["error"]["code"]), (409, "thumb_unavailable"))
+        self.assertEqual((changed.status_code, changed.json()["error"]["code"]), (404, "media_not_found"))
+        self.assertNotIn("data_base64", changed.json())
         self.assertEqual(frame.call_count, 1, "no frame of a file the resolver refuses")
 
     # -- a preview is kept only for the content it was drawn from --------------------------------------------------

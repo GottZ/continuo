@@ -182,8 +182,7 @@ def _thumb_take_source(owner_scope: str, item_id: str, size: int) -> tuple[str, 
     try:
         record = _shoot_take(item_id, project_id, clip_digest=clip_digest)
     except Exception:  # noqa: BLE001 - resolve before any access to a cached frame, even on failure
-        if known is not None and not _take_removed(item_id, owner_scope):
-            raise _ThumbRefused(409, "thumb_unavailable", "No preview could be made for this item.") from None
+        # A remembered path is only a retry hint after successful resolution.
         raise _thumb_unknown() from None
     if getattr(record, "project_id", None) != project_id or record.studio_job_id != item_id:
         raise _thumb_unknown()
