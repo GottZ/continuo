@@ -44,8 +44,6 @@ BACKEND = REPO / "backend" / "film-suite"
 WORKFLOWS = REPO / "workflows"
 SRC = REPO / "desktop" / "film-suite" / "src"
 DEFAULT_HERMES = Path(os.environ.get("HERMES_AGENT_ROOT") or Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "hermes" / "hermes-agent")
-# The maintainer's project plan (not in the repository): --plan or FILM_SUITE_PLAN; no default.
-DEFAULT_PLAN = Path(os.environ["FILM_SUITE_PLAN"]) if os.environ.get("FILM_SUITE_PLAN") else None
 
 # Backend allowlist: top-level files and directories copied into the tree root.
 BACKEND_FILES = ("__init__.py", "agent_tools.py")
@@ -496,23 +494,6 @@ def source_commit() -> str:
         return "unknown"
 
 
-# w23-first (BCK-205 prep): ROADMAP.md of the public repo, from the plan by scripts/build-roadmap.py (Now/Next/Later of
-# the release musts). The plan is read-only and lives outside the repo: without it the build says so and stops, so a
-# published tree never silently lacks its roadmap.
-ROADMAP_SCRIPT = Path(__file__).with_name("build-roadmap.py")
-
-
-def write_roadmap(out: Path, plan: Path) -> None:
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("film_suite_build_roadmap", ROADMAP_SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    if not plan.is_file():
-        raise SystemExit(f"ROADMAP.md needs the plan: {plan.name} not found (--plan)")
-    text = module.roadmap(json.loads(plan.read_text(encoding="utf-8")))
-    (out / "ROADMAP.md").write_text(text, encoding="utf-8", newline="\n")
-
-
 # w25-fresh2 (BCK-205/207, maintainer decision): the published tree carries no character preset (community handles, likeness texts).
 # w27-catalog (maintainer decision): no builder preset at all ships. Every option (LoRA
 # files of the artist, style/scene/shot/outfit prompt texts written for his mascot) and every thumbnail (his renders)
@@ -706,8 +687,7 @@ def handle_findings(root: Path, tokens: list[str]) -> list[str]:
     return found
 
 
-def build(out: Path, hermes: Path, plan: Path | None = None, allow_placeholders: bool = False,
-          media: Path | None = None) -> dict:
+def build(out: Path, hermes: Path, *, allow_placeholders: bool = False, media: Path | None = None) -> dict:
     out = out.resolve()
     if out == REPO or REPO in out.parents and out.relative_to(REPO).parts[:1] not in (("dist",),):
         raise SystemExit(f"refusing to build into {out}: the catalog tree goes under {REPO / 'dist'} or outside the repo")
@@ -747,10 +727,6 @@ def build(out: Path, hermes: Path, plan: Path | None = None, allow_placeholders:
     files += copy_media(out, (out / "README.md").read_text(encoding="utf-8"), media or MEDIA, allow_placeholders)
     files += copy_issue_templates(out)
     files += copy_community_files(out)
-    if not (plan or DEFAULT_PLAN):
-        raise SystemExit("ROADMAP.md needs the project plan: pass --plan or set FILM_SUITE_PLAN")
-    write_roadmap(out, plan or DEFAULT_PLAN)
-    files.append("ROADMAP.md")
     # w22-dlv (BCK-215): the count is the final tree (BUILD-INFO.json included), never the bookkeeping list plus a
     # constant: the list missed desktop/plugin.js (546 of 547). The assertion keeps both in step.
     files += ["desktop/plugin.js", "plugin.yaml", "BUILD-INFO.json"]
@@ -883,7 +859,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=REPO / "dist" / "catalog")
     parser.add_argument("--hermes-root", type=Path, default=DEFAULT_HERMES)
-    parser.add_argument("--plan", type=Path, default=None, help="the project plan ROADMAP.md is made from (read-only)")
     parser.add_argument("--allow-placeholder-media", action="store_true",
                         help="accept placeholder README pictures (tests only; a release build refuses them)")
     parser.add_argument("--media", type=Path, default=None, help="the README pictures folder (default docs/media)")
@@ -891,7 +866,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="build without the maintainer's private word list (CI and tests; a release build has it)")
     args = parser.parse_args(argv)
     require_private_list(args.no_private_list)
-    info = build(args.out, args.hermes_root, args.plan, allow_placeholders=args.allow_placeholder_media, media=args.media)
+    info = build(args.out, args.hermes_root, allow_placeholders=args.allow_placeholder_media, media=args.media)
     print(json.dumps({"out": str(args.out.resolve()), **info}, sort_keys=True))
     return 0
 

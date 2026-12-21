@@ -52,6 +52,14 @@ def test_tree_layout_excludes_paid_tests_and_hooks(tree):
     assert re.fullmatch(r"[0-9a-f]{40}(\+dirty)?", info["source_commit"]), info
 
 
+def test_readme_helps_contributors_find_tasks_and_instructions(tree):
+    readme = (tree / "README.md").read_text(encoding="utf-8")
+    assert "## Helping\n" in readme
+    assert "[agent-ready](https://github.com/realartsbro/continuo/labels/agent-ready)" in readme
+    assert "[CONTRIBUTING.md](CONTRIBUTING.md)" in readme
+    assert (tree / "CONTRIBUTING.md").is_file()
+
+
 def test_public_tree_does_not_offer_excluded_gpt_image(tree):
     catalog = json.loads((tree / "dashboard/generation/model_catalog.v1.json").read_text(encoding="utf-8"))
     assert "gpt_image" not in {family["id"] for family in catalog["families"]}

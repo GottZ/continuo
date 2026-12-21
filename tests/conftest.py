@@ -43,8 +43,7 @@ import pytest
 SESSION_ENV = "CONTINUO_TEST_SESSION"
 KEEP_ENV = "CONTINUO_TEST_KEEP_ENV"
 INPUTS = frozenset({"HERMES_AGENT_ROOT", "HERMES_PYTHON", "NODE_EXE", "NODE_PATH", "CHROME_EXE", "FFMPEG_PATH",
-                    "FFPROBE_PATH", "FCPXML_DTD", "CONTINUO_PRIVATE_EXPORTER", "CONTINUO_PRIVATE_GUARD_LIST",
-                    "FILM_SUITE_PLAN"})
+                    "FFPROBE_PATH", "FCPXML_DTD", "CONTINUO_PRIVATE_EXPORTER", "CONTINUO_PRIVATE_GUARD_LIST"})
 # Inputs a test must ask for: taken out of os.environ at session start and kept here. The private overlay is one: the
 # installer reads CONTINUO_PRIVATE_OVERLAY by default, so in os.environ it would reach every test that builds its own
 # fake repository and installs it. Tests read it through tests/backend/helpers.py (private_builder_dir) or put it back

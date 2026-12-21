@@ -240,7 +240,7 @@ def test_the_ledger_probe_answer_decides(rc, tmp_path):
 
 def _run(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items()
-           if k not in {"CONTINUO_LEDGER_HOME", "CONTINUO_LEDGER_PROBE", "CONTINUO_PRIVATE_GUARD_LIST", "FILM_SUITE_PLAN"}}
+           if k not in {"CONTINUO_LEDGER_HOME", "CONTINUO_LEDGER_PROBE", "CONTINUO_PRIVATE_GUARD_LIST"}}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=str(cwd), capture_output=True, text=True,
                           encoding="utf-8", env=env, timeout=120)
