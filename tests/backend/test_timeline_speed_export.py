@@ -8,6 +8,7 @@ runs only when FILM_SUITE_RIFE_LIVE=1 (it queues on the artist's shared ComfyUI)
 """
 from __future__ import annotations
 
+import io
 import os
 import subprocess
 from fractions import Fraction
@@ -172,6 +173,109 @@ def test_a_ramp_on_flow_takes_in_betweens_only_where_it_is_slow(env):
             made += 1
             assert raw[k] != src_raw[whole] and raw[k] != src_raw[whole + 1], k
     assert made >= 6
+
+
+@pytest.fixture
+def ramp_plan(env):
+    doc = document([("ramp", 30, 0, RAMP)])
+    _clip_items(doc)[0]["_reads"] = 70
+    _durations(doc)
+    return env["pkg"].build_plan(doc, env["resolver"])
+
+
+def test_speed_ramp_export_names_missing_encoder(ramp_plan, monkeypatch, tmp_path):
+    render_film = support.submodule("render_film")
+    export = support.submodule("export_package").export_package
+    errors = support.submodule("errors")
+    codec = list(render_film._SEGMENT_CODEC)
+    codec[codec.index("libx264")] = "libx264absent"
+    monkeypatch.setattr(render_film, "_SEGMENT_CODEC", codec)
+
+    with pytest.raises(errors.ExportError) as caught:
+        export(ramp_plan, tmp_path, "film", ffmpeg=FFMPEG, ffprobe=FFPROBE, quality="lossless")
+    assert caught.value.code == "render_failed"
+    assert "ramp" in caught.value.message and "libx264absent" in caught.value.message
+    assert "encoder" in caught.value.message.lower()
+    assert "encoder not found" in " ".join(caught.value.details["stderr"]).lower()
+    assert not list(tmp_path.iterdir())
+
+
+def test_speed_ramp_export_reports_encoder_start_failure(ramp_plan, monkeypatch, tmp_path):
+    export = support.submodule("export_package").export_package
+    errors = support.submodule("errors")
+    real_popen = subprocess.Popen
+
+    def popen(argv, *args, **kwargs):
+        if kwargs.get("stdin") == subprocess.PIPE:
+            raise PermissionError(13, "Permission denied", str(FFMPEG))
+        return real_popen(argv, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    with pytest.raises(errors.ExportError) as caught:
+        export(ramp_plan, tmp_path, "film", ffmpeg=FFMPEG, ffprobe=FFPROBE, quality="lossless")
+    assert caught.value.code == "render_failed"
+    assert "could not start" in caught.value.message.lower()
+    assert "permission denied" in caught.value.message.lower()
+    assert str(FFMPEG) not in str(caught.value.as_dict())
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("failure", ["write", "close", "exit"])
+def test_speed_ramp_encoder_diagnostics_are_bounded_and_path_free(ramp_plan, monkeypatch, tmp_path, failure):
+    export = support.submodule("export_package").export_package
+    errors = support.submodule("errors")
+    real_popen = subprocess.Popen
+    own = {}
+
+    class EncoderInput(io.BytesIO):
+        def write(self, frame):
+            if failure == "write":
+                raise BrokenPipeError("pipe closed")
+            return super().write(frame)
+
+        def close(self):
+            super().close()
+            if failure == "close":
+                raise OSError("pipe closed during flush")
+
+    class Encoder:
+        returncode = None
+        stdin = EncoderInput()
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout):
+            self.returncode = 1
+            return self.returncode
+
+    def popen(argv, *args, **kwargs):
+        if kwargs.get("stdin") != subprocess.PIPE:
+            return real_popen(argv, *args, **kwargs)
+        stderr = kwargs.get("stderr")
+        own.update(encoder=Encoder(), stderr=stderr)
+        Path(argv[-1]).touch()
+        if hasattr(stderr, "write"):
+            noise = ("private-clip " + "x" * 600 + "\n") * 80
+            target = tmp_path / "fixture folder" / "private-clip.mkv"
+            posix = "/" + "/".join(target.parts[-2:])
+            windows = "Z:" + "\\" + "\\".join(target.parts[-2:])
+            errors_text = f"Error opening output file {windows}\nError opening output file {posix}\nPermission denied\n"
+            stderr.write((noise + errors_text * 5).encode())
+        return own["encoder"]
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    with pytest.raises(errors.ExportError) as caught:
+        export(ramp_plan, tmp_path, "film", ffmpeg=FFMPEG, ffprobe=FFPROBE, quality="lossless")
+    error = caught.value.as_dict()
+    assert error["code"] == "render_failed"
+    lines = error["details"]["stderr"]
+    assert 1 <= len(lines) <= 3
+    assert len("\n".join(lines)) <= 400
+    assert "permission denied" in " ".join(lines).lower()
+    assert "private-clip" not in str(error)
+    assert own["encoder"].returncode == 1 and own["encoder"].stdin.closed and own["stderr"].closed
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.skipif(os.environ.get("FILM_SUITE_RIFE_LIVE") != "1", reason="queues on the shared local ComfyUI")
