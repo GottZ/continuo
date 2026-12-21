@@ -6,7 +6,7 @@
     "desktop": {
       "repository_path": "desktop/film-suite/plugin.js",
       "live_path_relative_to_hermes_home": "desktop-plugins/film-suite/plugin.js",
-      "sha256": "7ffa3be371292d6e762d6e59c6b18078be862fe53815032ceec13df9b4d32c7d"
+      "sha256": "e3f0cf80729a5b67eb1070aed856428a72c03f823b3148eb5659911b01de5d3f"
     },
     "backend_api": {
       "repository_path": "backend/film-suite/dashboard/plugin_api.py",
