@@ -123,6 +123,8 @@ are welcome, see [Feedback](#feedback).
 - The optional Beat, Song and Scene installers need `uv` on `PATH`. On macOS, run `brew install uv` or use [Astral’s installer](https://docs.astral.sh/uv/getting-started/installation/).
 - **Machine-local records** (approved folders, analysis caches, job records) live in
   `~/Library/Application Support/hermes/film-suite/` unless `LOCALAPPDATA` is set, not in the temp folder macOS empties.
+  On the default case-insensitive disk that `hermes` folder is also Hermes Desktop's own data folder (`Hermes`):
+  removing it to reset Desktop also removes Continuo's records and the engines installed below it.
 - **Engines** install from their own macOS hash locks (`scripts/engine-locks/ENGINE.macos.txt`: the same package
   versions, torch without the CUDA tag). `--cpu-only` is ignored on macOS. The engines use the GPU (`mps`) when
   ComfyUI's queue is empty, except Beat This!, which stays on the CPU (the contributor measured it no faster on Metal,
