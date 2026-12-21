@@ -31,7 +31,7 @@ from typing import Any, Mapping
 
 from .bounded_download import DownloadError, ExclusiveSink
 
-from .comfy_endpoint import DEFAULT_ORIGIN, comfy_origin, engine_answered, engine_graph, job_origin, names_model_folders  # noqa: F401 - DEFAULT_ORIGIN stays exported
+from .comfy_endpoint import DEFAULT_ORIGIN, engine_answered, engine_graph, job_origin, names_model_folders  # noqa: F401 - DEFAULT_ORIGIN stays exported
 from .comfy_endpoint import MAX_JSON_BYTES  # the most of a JSON answer read, here and by comfy_endpoint.stop_prompt
 import importlib.util as _idle_util
 import pathlib as _idle_path
@@ -108,7 +108,7 @@ class ComfyUIClient:
     _kept: str | None = None
 
     def __init__(self, origin: str | None = None, *, keep_address: bool = False) -> None:
-        resolved = comfy_origin()
+        resolved = job_origin()
         if origin is not None and origin != resolved:
             raise ValueError(f"ComfyUI origin must be the configured address {resolved}")
         if keep_address:  # one job's client (a mask, find or control job): its submit, polls and results go to one engine
@@ -460,6 +460,28 @@ class ComfyUIClient:
         owned_id = self._owned_prompt_id(prompt_id)
         encoded_id = urllib.parse.quote(owned_id, safe="")
         return await self._request("POST", f"/api/jobs/{encoded_id}/cancel")
+
+    async def delete_waiting_prompt(self, prompt_id: str) -> bool:
+        """Legacy queue deletion is scoped by ID. A running prompt is never interrupted here."""
+        owned_id = self._owned_prompt_id(prompt_id)
+
+        def states(queue):
+            rows = [queue[key] for key in ("queue_running", "queue_pending")]
+            if any(not isinstance(items, list) or any(not isinstance(row, list) or len(row) < 2 for row in items)
+                   for items in rows):
+                raise ValueError("Invalid engine queue")
+            return tuple(any(row[1] == owned_id for row in items) for items in rows)
+
+        try:
+            running, pending = states(await self.queue())
+            if running:
+                return False
+            if not pending:
+                return True
+            await self._request("POST", "/queue", body={"delete": [owned_id]}, stream=True)
+            return states(await self.queue()) == (False, False)
+        except (ComfyClientError, KeyError, TypeError, ValueError):
+            return False
 
     async def interrupt_prompt(self, prompt_id: str) -> dict[str, Any]:
         """Stop one owned prompt on a ComfyUI without ``/api/jobs/{id}/cancel``.

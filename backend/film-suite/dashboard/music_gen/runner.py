@@ -171,6 +171,7 @@ def run_take(
     sleep: Callable[[float], None] = time.sleep,
     timeout: float = TAKE_TIMEOUT_SECONDS,
     preflight: Callable[[], Mapping[str, str] | None] = lambda: None,
+    commit: Callable[[], None] = lambda: None,
 ) -> dict[str, Any]:
     """One take, blocking.  Returns its facts; raises MusicRunError with a reason code."""
     started = clock()
@@ -232,10 +233,11 @@ def run_take(
                     raise MusicRunError("format_unexpected", f"The engine answered {measured['sample_rate']} Hz, {measured['channels']} "
                                                              f"channels; {manifest['label']} answers {wanted['sample_rate']} Hz, "
                                                              f"{wanted['channels']} channels")
-            except BaseException:
+                take_loudness = loudness(temporary)
+                commit()
+                _win_io.replace(temporary, save_path)
+            finally:
                 temporary.unlink(missing_ok=True)
-                raise
-            _win_io.replace(temporary, save_path)
             expected = expected_seconds(target, stage, values)
             facts.update(measured)
             facts["expected_seconds"] = expected
@@ -244,8 +246,10 @@ def run_take(
                 facts["length_exact"] = measured["samples"] == expected_samples
             else:
                 facts["length_exact"] = None if expected is None else measured["samples"] == round(expected * measured["sample_rate"])
-            facts["loudness"] = loudness(save_path)
+            facts["loudness"] = take_loudness
             facts["file"] = str(save_path)
+        if not facts.get("file"):
+            commit()  # a score without an audio file still publishes a take
         facts["took_seconds"] = round(clock() - started, 2)
         on_progress(1.0)
         return facts

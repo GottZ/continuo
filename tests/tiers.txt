@@ -8,6 +8,7 @@ tests/backend/test_agent_route_tools.py::test_merge_time_baseline_refresh_includ
 tests/backend/test_agent_route_tools.py::test_review_start_names_what_shot_is | core | runs on the core machine (nothing beyond ci/requirements.txt)
 tests/backend/test_agent_tool_names.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_agent_tool_safety.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
+tests/backend/test_audio_generation_stop.py | hermes | loads the real audio workers and stand-in engines
 tests/backend/test_audio_effects.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_audio_effects_builder.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages
 tests/backend/test_audio_stems.py | hermes | needs the Hermes Agent checkout (HERMES_AGENT_ROOT) or its Node packages

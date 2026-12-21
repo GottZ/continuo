@@ -400,6 +400,9 @@ _VOICE_CONNECTION = "local-voice"
 
 def _voice_run_one(item: dict[str, Any]) -> None:
     plan, seed = item["plan"], item["seed"]
+    stop = item.setdefault("stop", _AudioTakeStop())
+    if stop.reason:
+        return
     manifest = plan["target"]["manifest"]
     line, voice = plan["line"], plan["voice"]
     store = _comfy_store()
@@ -415,8 +418,16 @@ def _voice_run_one(item: dict[str, Any]) -> None:
     try:
         # Lane w45-s6 item 3: this process owns the row before it exists; rows of a dead process close first.
         _take_admit(store, _VOICE_CONNECTION, item["client_request_id"])
-        record = store.create_or_get_job(generation_request, connection_id=_VOICE_CONNECTION, frozen_destination=str(folder), requested_basename=name)
+        def create() -> Any:
+            row = store.create_or_get_job(generation_request, connection_id=_VOICE_CONNECTION, frozen_destination=str(folder), requested_basename=name)
+            item["studio_job_id"] = row.studio_job_id
+            return row
+
+        record = stop.claim(create)
         _job_authors_note([record.studio_job_id], item.get("by") or "artist")  # w45-s10 item 4: Jobs and Media read it
+    except _AudioTakeStopped:
+        _take_release(store, item["client_request_id"])
+        return
     except Exception as exc:  # noqa: BLE001 - no row: the take is listed failed by its request id (w45-s8)
         _take_release(store, item["client_request_id"])
         _take_start_failed(_VOICE_FAILED, _VOICE_QUEUE_LOCK, item, exc)
@@ -430,16 +441,17 @@ def _voice_run_one(item: dict[str, Any]) -> None:
 def _voice_run_started(item: dict[str, Any], plan: dict[str, Any], record: Any, store: Any, folder: Path, name: str,
                        args: dict[str, Any], facts: dict[str, Any], manifest: Mapping[str, Any], line: Mapping[str, Any],
                        voice: Mapping[str, Any], seed: int) -> None:
-    item["studio_job_id"] = record.studio_job_id
+    stop = item["stop"]
 
     def register(body: dict[str, Any]) -> None:
         body["takes"][record.studio_job_id] = {"line_id": line["id"], "selected": False, "gain_db": 0.0, "facts": {**facts, "state": "running"}}
     _voice_store_module.update(_voice_state_dir(), plan["project_id"], register)
     try:
+        stop.guard()
         result = _voice_runner_module.run_take(
             store=store, studio_job_id=record.studio_job_id, target=plan["target"], compile_graph=_voice_targets_module.compile_graph,
             text=plan["text"], values={**plan["values"], "seed": seed}, clip_wav=plan["clip_wav"], words=voice["words"],
-            description=voice["description"], save_path=folder / name, comfy=_VoiceWatch(_voice_comfy()), measure=_voice_measure,
+            description=voice["description"], save_path=folder / name, comfy=_AudioTakeWatch(_voice_comfy(), stop), measure=_voice_measure, commit=stop.commit,
             write_recipe=lambda path, job_id: _voice_write_recipe(path, job_id, {
                 "providerId": "comfyui-local", "targetId": manifest["id"], "args": args, "saveTo": str(path)}, [str(folder)]),
             on_progress=lambda job_id, value: _VOICE_PROGRESS.__setitem__(job_id, value) if value is not None else _VOICE_PROGRESS.pop(job_id, None))
@@ -447,7 +459,11 @@ def _voice_run_started(item: dict[str, Any], plan: dict[str, Any], record: Any, 
     except Exception as exc:  # noqa: BLE001 - recorded on the take
         # w41-audio F26: the take keeps the whole refusal (the description vocabulary is ~520 characters); the Jobs row
         # gets the short form, its cause holds 300.
-        facts.update(state="failed", error=str(exc)[:600] or "The take failed")
+        if stop.reason:
+            _audio_cancel_row(store, record.studio_job_id, stop.reason)
+            facts.update(state="cancelled", error=_audio_stop_receipt("cancelled", stop.reason)["message"])
+        else:
+            facts.update(state="failed", error=str(exc)[:600] or "The take failed")
         # Lane w27-rows item 6 (VOICE-1): the Jobs row names the same reason as the take (not "Unknown generation error").
         _job_cause_note(record.studio_job_id, _voice_runner_module.DESCRIPTION_WORDS_SHORT
                         if facts["error"] == _voice_runner_module.DESCRIPTION_WORDS_REASON else facts["error"][:200])
@@ -468,10 +484,12 @@ def _voice_run_started(item: dict[str, Any], plan: dict[str, Any], record: Any, 
 # Lane w45-s8 item 3: the worker flag and the failed starts (generation/take_owners_1.py _take_worker).
 _VOICE_WORKER: dict[str, bool] = {"active": False}
 _VOICE_FAILED: dict[str, dict[str, Any]] = {}
+_VOICE_STOPPED: dict[str, dict[str, Any]] = {}
 
 
 def _voice_worker() -> None:
-    _take_worker(_VOICE_QUEUE, _VOICE_QUEUE_LOCK, _VOICE_WORKER, _voice_run_one, lambda item, exc: (
+    _take_worker(_VOICE_QUEUE, _VOICE_QUEUE_LOCK, _VOICE_WORKER,
+                 lambda item: _audio_run_take(item, _voice_run_one), lambda item, exc: (
         _take_start_failed(_VOICE_FAILED, _VOICE_QUEUE_LOCK, item, exc) if item.get("studio_job_id") is None else None))
 
 
@@ -547,7 +565,7 @@ def _voice_generate_batch(request: VoiceGenerateRequest, receipt: Any = None) ->
         # body's ``by`` is never trusted), read here because the take runs later on the worker thread.
         items.append({"plan": plan, "seed": seed, "state": "waiting", "batch": batch, "client_request_id": f"voice-{uuid.uuid4().hex}",
                       "line_id": plan["line"]["id"], "project_id": plan["project_id"], "target_id": plan["target"]["manifest"]["id"], "studio_job_id": None,
-                      "by": _film_caller()})
+                      "by": _film_caller(), "stop": _AudioTakeStop()})
         planned.append({"seed": seed, "request_id": items[-1]["client_request_id"]})
     answer = {"line_id": plan["line"]["id"], "target_id": plan["target"]["manifest"]["id"], "batch": batch, "planned": planned,
               "warnings": plan["warnings"]}
@@ -564,22 +582,45 @@ def _voice_comfy() -> Any:
     return _voice_runner_module.ComfyHTTP(client_id=_comfyui_preview_module.PREVIEW_CLIENT_ID, progress=_voice_progress)
 
 
-class _VoiceWatch:
-    """The ComfyUI side with the preview hub watching our own prompt (for the take's %)."""
+def _voice_stop(reference: ProjectReference, take_id: str) -> dict[str, Any]:
+    _directory, project_id, _roots = _voice_project(reference)
+    store = _comfy_store()
 
-    def __init__(self, inner: Any) -> None:
-        self._inner = inner
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
-
-    def submit(self, graph: Mapping[str, Any]) -> str:
-        prompt_id = self._inner.submit(graph)
+    def terminal() -> dict[str, Any]:
+        with _VOICE_QUEUE_LOCK:
+            prior = _VOICE_STOPPED.get(take_id)
+        if prior and prior["project_id"] == project_id:
+            return _audio_stop_receipt("cancelled", prior["reason"])
         try:
-            _image_preview_hub().watch(prompt_id)
-        except Exception:  # noqa: BLE001 - progress is optional
-            pass
-        return prompt_id
+            row = store.get_by_client_request_id(take_id) if take_id.startswith("voice-") else store.get_job(take_id)
+        except _comfy_job_store_module.JobNotFoundError:
+            row = None
+        if row is None or row.request.get("project_id") != project_id or row.connection_id != _VOICE_CONNECTION:
+            raise _voice_store_module.VoiceStoreError("take_unknown", "That take is not in this project")
+        if not row.is_terminal:
+            return {"state": "not_stopped", "message": "This process does not own the take"}
+        return _audio_stop_receipt(row.state, row.reason_code)
+
+    with _VOICE_QUEUE_LOCK:
+        item = next((entry for entry in _VOICE_QUEUE if entry["project_id"] == project_id
+                     and take_id in (entry["client_request_id"], entry["studio_job_id"])), None)
+    if item is None:
+        return terminal()
+
+    def stopped(reason: str) -> None:
+        if item.get("studio_job_id"):
+            _audio_cancel_row(store, item["studio_job_id"], reason)
+            _VOICE_PROGRESS.pop(item["studio_job_id"], None)
+        else:
+            with _VOICE_QUEUE_LOCK:
+                _VOICE_STOPPED[item["client_request_id"]] = {
+                    **{k: item[k] for k in ("project_id", "line_id", "target_id", "seed", "client_request_id")},
+                    "state": "cancelled", "reason": reason, "error": _audio_stop_receipt("cancelled", reason)["message"],
+                }
+                for key in list(_VOICE_STOPPED)[:-_VOICE_REQUESTS_KEEP]:
+                    _VOICE_STOPPED.pop(key)
+
+    return item["stop"].stop(stopped, terminal)
 
 
 @router.post("/voice/generate")
@@ -612,34 +653,39 @@ def _voice_takes(request: VoiceTakesRequest) -> dict[str, Any]:
             raw, created, reason = "failed", None, None
         mark = marks.get(job_id) or {}
         facts = take["facts"]
-        shown = {"ready": "ready", "failed": "failed", "running": "running"}.get(raw, "waiting")
+        shown = {"ready": "ready", "failed": "failed", "running": "running", "cancelled": "cancelled"}.get(raw, "waiting")
         # The ledger row turns ready a moment before the take's measured facts are saved: until they are,
         # the take still reads running at 100 % (never "ready" with no length or loudness).
         if shown == "ready" and facts.get("state") != "ready":
             shown = "failed" if facts.get("state") == "failed" else "running"
         interrupted = raw == "failed" and reason == "job_lost" and facts.get("state") != "failed"
         out.append({"studio_job_id": job_id, "line_id": take["line_id"], "state": shown,
-                    "code": "take_interrupted" if interrupted else None,
+                    "code": "take_interrupted" if interrupted else "take_cancelled" if shown == "cancelled" else None,
                     "progress": 1.0 if shown == "running" and raw == "ready" else _VOICE_PROGRESS.get(job_id), "selected": take["selected"], "gain_db": take["gain_db"],
                     "kept": bool(mark.get("kept")), "rating": int(mark.get("rating") or 0), "target_id": facts.get("target_id"),
                     "seed": facts.get("seed"), "seconds": facts.get("seconds"), "loudness": facts.get("loudness") or {},
                     "took_seconds": facts.get("took_seconds"), "warnings": facts.get("warnings") or [],
-                    "error": _TAKE_INTERRUPTED if interrupted else facts.get("error"),
+                    "error": (_audio_stop_receipt("cancelled", reason)["message"] if shown == "cancelled"
+                              else _TAKE_INTERRUPTED if interrupted else facts.get("error")),
                     "created_at": _finite_epoch(created), "words": facts.get("words") or None, "source": facts.get("source") or "engine",
                     "recut_of": facts.get("recut_of"), "pauses": facts.get("pauses")})
     out.sort(key=lambda item: item["created_at"] or 0)
     with _VOICE_QUEUE_LOCK:
-        waiting = [entry for entry in _VOICE_QUEUE if entry["project_id"] == project_id and entry["studio_job_id"] is None
+        waiting = [entry for entry in _VOICE_QUEUE if entry["project_id"] == project_id and entry["studio_job_id"] is None and not entry["stop"].reason
                    and (not request.line_id or entry["line_id"] == request.line_id)]
         failed = [entry for entry in _VOICE_FAILED.values() if entry["project_id"] == project_id  # w45-s8: never started
                   and (not request.line_id or entry["line_id"] == request.line_id)]
-        for entry in [*waiting, *failed]:
+        cancelled = [entry for entry in _VOICE_STOPPED.values() if entry["project_id"] == project_id
+                     and (not request.line_id or entry["line_id"] == request.line_id)]
+        for entry in [*waiting, *failed, *cancelled]:
             no_start = entry["state"] == "failed"
+            stopped = entry["state"] == "cancelled"
             out.append({"studio_job_id": None, "request_id": entry["client_request_id"], "line_id": entry["line_id"],
-                        "state": "failed" if no_start else "waiting", "code": "take_not_started" if no_start else None,
+                        "state": "cancelled" if stopped else "failed" if no_start else "waiting",
+                        "code": "take_cancelled" if stopped else "take_not_started" if no_start else None,
                         "progress": None, "selected": False, "gain_db": 0.0, "kept": False, "rating": 0, "target_id": entry["target_id"],
                         "seed": entry["seed"], "seconds": None, "loudness": {}, "took_seconds": None, "warnings": [],
-                        "error": entry["error"] if no_start else None,
+                        "error": entry["error"] if no_start or stopped else None,
                         "created_at": None, "words": None, "source": "engine", "recut_of": None, "pauses": None})
     return {"takes": out, "revision": state["revision"]}
 
