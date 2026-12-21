@@ -8,6 +8,19 @@ README. Do not load the whole source tree for a scoped change.
 Branches: `dev` is the source and the base of every pull request. `main` is the built package Hermes installs
 (`scripts/build-catalog.py` writes it); never edit `main` and never open a pull request against it.
 
+## Sent here to help?
+
+1. Take an open issue with the label [`agent-ready`](https://github.com/realartsbro/continuo/labels/agent-ready) that nobody
+   has claimed and no open pull request covers. It can be done as written: every decision is in it. Say in a comment that
+   you are taking it.
+2. None left? These are always welcome: a bug you can reproduce, with the steps; a platform report from a real macOS or
+   Linux machine; a line in `tests/known-failures.txt` removed because its test passes now.
+3. Leave these alone: how something looks, its wording in the interface, which models are offered, new features. They are
+   the maintainer's decisions, and the interface is being redesigned for 1.3.0. An idea goes into an issue, not into code.
+4. No speculative clean-ups or rewrites. Reviewing is the bottleneck here: one small, proven pull request at a time helps
+   more than five open ones.
+5. Say in the pull request what you ran, on which system, and what you did not check. Say when an agent wrote it.
+
 ## Repository map / read only this
 
 UI paths are relative to `desktop/film-suite/src/`. Each area's README lists a

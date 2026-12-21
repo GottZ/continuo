@@ -4,6 +4,12 @@ Thanks for helping. This file says how work gets into Continuo and what a review
 the [Code of Conduct](CODE_OF_CONDUCT.md). Everything in this repository (issues, pull requests, code, comments,
 commit messages) is in English.
 
+## Where help is useful
+
+Issues labelled [`agent-ready`](../../labels/agent-ready) can be done as written, by a person or an agent; no design
+decision is left open in them. [`help wanted`](../../labels/help%20wanted) also has tasks that need a certain machine.
+Say in the issue that you are taking it. If you send an agent, point it at [AGENTS.md](AGENTS.md).
+
 ## Before you write code
 
 1. **Open an issue first** for anything a user would see or notice: a new control, a changed page, a new model, a
@@ -77,9 +83,12 @@ Replace your own user folder in logs and screenshots (for example with `artist`)
 ## Merging
 
 Only the maintainer merges. A pull request needs the code owner's approval and green `ci`, `privacy` and `build`
-checks. History on `dev` is linear (squash or rebase). The package on `main` is built from `dev` by
-`scripts/build-catalog.py` and published by the maintainer with each release. The maintainer closes the issue after
-the merge (GitHub closes issues by itself only for merges into `main`).
+checks. The package on `main` is built from `dev` by `scripts/build-catalog.py` and published by the maintainer with
+each release. The maintainer closes the issue after the release that contains the change.
+
+The maintainer often takes several pull requests into `dev` together, with your commits unchanged; yours then shows as
+merged. If the only conflicts are in generated files (`docs/references/baseline.json`, the pin in
+`tests/backend/test_route_surface.py`, `desktop/film-suite/plugin.js`), leave them: they are made again when it is merged.
 
 ## Security
 
