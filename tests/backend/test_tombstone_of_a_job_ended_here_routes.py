@@ -344,6 +344,23 @@ class TakeTombstoneTests(_TakeFixture):
             self.look()
         self.assertEqual((len(a.requests), self.claim_of(prompt_id), self.tombs()), (2, taken, [(self.a.origin, prompt_id)]))
 
+    def test_a_late_answer_does_not_remove_the_new_watchers_claim(self) -> None:
+        first, _second = self.sent()
+        self.a_gone()
+        prompt_id = self.ended_here_unwatched(first)
+        a = self.a_back(waiting=[prompt_id])
+        takeover = time.time() + 1.0
+
+        def new_owner_then_answer(handler) -> None:
+            self.claimed(prompt_id, takeover)  # another watcher owns the lease when the reply arrives
+            handler._json({"cancelled": False})
+
+        a.reply = new_owner_then_answer
+        self.look()
+        self.assertEqual(self.tombs(), [(a.origin, prompt_id)])
+        self.assertEqual(self.claim_of(prompt_id), takeover)
+        self.assertEqual(a.asked(), [("POST", f"/api/jobs/{prompt_id}/cancel")])
+
     def test_a_tombstone_outlives_a_restart_and_the_start_looks_for_it(self) -> None:
         first, _second = self.sent()
         self.a_gone()

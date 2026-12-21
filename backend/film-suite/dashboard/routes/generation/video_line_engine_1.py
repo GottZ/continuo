@@ -366,7 +366,8 @@ def _vq_ended_pass() -> None:
         except Exception:  # noqa: BLE001 - taken for no answer, so the claim is given back below
             answered = False
         if answered:
-            _vq_tomb_exec("DELETE FROM engine_tombstones WHERE engine = ? AND prompt_id = ?", (engine, prompt_id))
+            _vq_tomb_exec("DELETE FROM engine_tombstones WHERE engine = ? AND prompt_id = ? AND claimed_at = ?",
+                          (engine, prompt_id, now))
         else:
             _vq_tomb_exec("UPDATE engine_tombstones SET claimed_at = NULL WHERE engine = ? AND prompt_id = ?"
                           " AND claimed_at = ?", (engine, prompt_id, now))
