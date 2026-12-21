@@ -2,6 +2,7 @@
 """Run each selected renderer check once against the repository bundle."""
 
 import argparse
+import atexit
 import json
 import os
 import shutil
@@ -80,6 +81,16 @@ def plan(args, checks, listed):
     return buckets[index - 1]
 
 
+def short_tmp(session, base="/tmp"):
+    """The session's tmp folder under a short path; removed when the runner ends."""
+    link = session / "tmp"
+    if not link.exists():
+        directory = tempfile.mkdtemp(prefix="cr-", dir=base)
+        atexit.register(shutil.rmtree, directory, ignore_errors=True)
+        link.symlink_to(directory, target_is_directory=True)
+    return Path(os.path.realpath(link))
+
+
 def check_env(node, names):
     env = os.environ.copy()
     overlay = env.get("CONTINUO_PRIVATE_OVERLAY") if "image-pane-live" in names else None
@@ -87,8 +98,10 @@ def check_env(node, names):
     if not scratch or not Path(scratch).is_absolute():
         raise ValueError("set HERMES_SCRATCH_DIR or TMPDIR to a native absolute scratch path")
     Path(scratch).mkdir(parents=True, exist_ok=True)
-    # Resolve before replacing the home variables used by the package locator.
+    # Resolve before replacing the home variables used by the package locator and the Hermes source lookup.
     env.pop("NODE_OPTIONS", None)
+    if not env.get("HERMES_AGENT_ROOT") and env.get("LOCALAPPDATA"):
+        env["HERMES_AGENT_ROOT"] = str(Path(env["LOCALAPPDATA"]) / "hermes" / "hermes-agent")
     packages = subprocess.check_output(
         [node, "tools/node-packages.cjs", "--checks"], cwd=ROOT, env=env, text=True, timeout=30,
     ).strip()
@@ -104,6 +117,9 @@ def check_env(node, names):
         "SHOTS": "shots", "XDG_CONFIG_HOME": "config", "XDG_CACHE_HOME": "cache", "XDG_DATA_HOME": "data",
     }.items():
         directory = session / leaf
+        if leaf == "tmp" and os.name != "nt":
+            # Chromium puts a Unix socket below TMPDIR and aborts when its path passes about 100 characters.
+            directory = short_tmp(session)
         directory.mkdir(exist_ok=True)
         env[key] = str(directory)
     preloads = [ROOT / "checks/lib" / name for name in ("fixed-zone.cjs", "net-guard.cjs")]

@@ -1,11 +1,14 @@
 """Exercise the renderer runner without a browser, Node packages or a live engine."""
 
+import importlib.util
+import os
 import shutil
 import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
 
+import pytest
 import yaml
 
 
@@ -57,6 +60,18 @@ def test_hosted_matrix_runs_the_full_partition_and_feeds_the_ci_gate():
         assert result.returncode == 0, result.stderr
         planned.update(line for line in result.stdout.splitlines() if line.startswith("RUN\t"))
     assert expected and planned == expected
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Unix sockets: Windows has no path limit of this kind")
+def test_the_browser_socket_fits_below_a_deep_scratch_folder(tmp_path):
+    spec = importlib.util.spec_from_file_location("renderer_runner", ROOT / RUNNER)
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    session = tmp_path / ("deep-" * 20)
+    session.mkdir()
+    folder = runner.short_tmp(session)
+    assert folder == runner.short_tmp(session)
+    assert len(str(folder / "org.chromium.Chromium.abcdef" / "SingletonSocket")) < 100
 
 
 def fixture_repo(tmp_path):
