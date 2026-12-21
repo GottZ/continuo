@@ -5,18 +5,25 @@ Hugging Face address in workflows/model-sources.json (``resolve/<40-hex commit>/
 Hugging Face's own file hosts. It is written to ``<name>.continuo-part`` beside the destination, never under the
 final name: an interrupted download leaves the part, and the next one asks only for the rest (HTTP Range). One
 download at a time holds a destination, between threads and processes alike: an exclusive OS lock on
-``<name>.continuo-lock`` for the whole download. The file is put in place only when its sha256 and the size of the part
-on disk are the ones on record, and never over a file that is already there. Stdlib only, so the module is loaded on
-its own and needs no package.
+``<name>.continuo-lock`` for the whole download. Part and lock are opened only as plain files with one name, never
+written through a link, and the part is then read and written through that one handle only. The file is put in place
+only when its size and sha256, read once more from that handle, are the ones on record, without replacing a file that is
+already there (a hard link, or a move that never replaces; on Linux and macOS the folder is tried for one of the two
+before any byte is loaded), and the download is done only if the final name then holds that very file. A name is removed
+only when it was just seen to hold the download's own file. Stdlib only, so the module is loaded on its own and needs no
+package.
 """
 from __future__ import annotations
 
 import errno
+import functools
 import hashlib
 import http.client
 import os
 import re
 import shutil
+import stat
+import sys
 import threading
 import time
 import urllib.error
@@ -51,6 +58,16 @@ PINNED = re.compile(re.escape(HUB) + r"[A-Za-z0-9][\w.\-]*/[\w.\-]+/resolve/[0-9
 SHA256 = re.compile(r"[0-9a-f]{64}")
 LOCKED_TRIES = 20  # Windows: a file a virus scanner or ComfyUI's folder scan holds open is retried this often
 LOCKED_PAUSE_S = 0.25
+NO_FOLLOW = getattr(os, "O_NOFOLLOW", 0)  # POSIX: open() refuses a link as the name itself; os.open on Windows has none
+BINARY = getattr(os, "O_BINARY", 0)  # Windows: os.open is in text mode without it (line ends and Ctrl+Z translated)
+PROBE_SUFFIX = ".continuo-probe"  # the names a folder is tried with, before the first byte, for a way to place a file
+NO_HARD_LINKS = frozenset({errno.EPERM, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP})  # a file system without them
+AT_FDCWD = -100  # Linux <fcntl.h>: a relative path is read from the working folder
+RENAME_NOREPLACE = 1  # Linux <stdio.h>, renameat2: fail with EEXIST instead of replacing the target
+RENAME_EXCL = 0x4  # macOS <stdio.h>, renamex_np: fail with EEXIST instead of replacing the target
+# How a system, its C library or a file system says it has no move that never replaces: ENOSYS (no such call), EINVAL
+# (Linux: a flag the file system does not support), ENOTSUP (macOS: the same) and EOPNOTSUPP (ENOTSUP's twin).
+UNSUPPORTED = frozenset({errno.ENOSYS, errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP})
 
 
 class FetchError(Exception):
@@ -124,6 +141,49 @@ def lock_path(dest: Path) -> Path:
     return dest.with_name(dest.name + LOCK_SUFFIX)
 
 
+def _linked(path: Path) -> FetchError:
+    return FetchError("link", f"{path.name} in {shown(path.parent)} is a link, a second name of another file or no plain file; "
+                      "it was left as it is")
+
+
+def _open_own(path: Path, flags: int, mode: int = 0o644) -> int:
+    """Open ``path`` only as a plain file with one name, never to write through a link: else FetchError("link"), and the
+    name stays as it is. POSIX: O_NOFOLLOW. Windows, whose os.open has no such flag: the name's own entry (os.lstat, which
+    stops at a link or junction) must be a plain file before the open, and the open file must be that entry after it; an
+    open file keeps its name there (CPython opens without FILE_SHARE_DELETE). There a link that appears between the look
+    and an open with O_CREAT can get an empty file made where it points; the handle is then closed unwritten. Without
+    O_CREAT, a name that is not there raises FileNotFoundError."""
+    if not NO_FOLLOW:
+        try:
+            if not stat.S_ISREG(os.lstat(path).st_mode):
+                raise _linked(path)
+        except FileNotFoundError:
+            pass
+    try:
+        fd = os.open(path, flags | NO_FOLLOW | BINARY, mode)
+    except OSError as exc:
+        if NO_FOLLOW and exc.errno in (errno.ELOOP, errno.EMLINK):  # EMLINK: FreeBSD's answer to a link
+            raise _linked(path) from exc
+        raise
+    try:
+        held = os.fstat(fd)
+        own = stat.S_ISREG(held.st_mode) and held.st_nlink <= 1 and (NO_FOLLOW or os.path.samestat(held, os.lstat(path)))
+    except OSError:
+        own = False
+    if not own:
+        os.close(fd)
+        raise _linked(path)
+    return fd
+
+
+def _names(path: Path, own: os.stat_result) -> bool:
+    """Whether ``path`` itself (os.lstat: a link there is not followed) holds the file ``own`` describes."""
+    try:
+        return os.path.samestat(os.lstat(path), own)
+    except OSError:
+        return False
+
+
 def _claim(path: Path) -> int:
     """Claim one destination for the whole download: an exclusive OS lock on ``<name>.continuo-lock``, which a second
     download refuses at once, in this process or another (two Continuo backends on one folder). The system drops the
@@ -131,7 +191,7 @@ def _claim(path: Path) -> int:
     busy = FetchError("busy", "Another download of this file into this folder is running")
     for _attempt in range(3):
         try:
-            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+            fd = _open_own(path, os.O_RDWR | os.O_CREAT)
         except OSError as exc:
             # A lock file that is there (one left read-only) is named with its folder, so a person can remove it.
             where = f"The lock file {path.name} in {shown(path.parent)}" if os.path.lexists(path) else f"The folder {path.parent.name}"
@@ -172,11 +232,14 @@ def _claim(path: Path) -> int:
 
 def _release(fd: int, path: Path) -> None:
     """Give up the claim. On POSIX the name goes while the lock is still held (a download that opened the old name
-    finds it gone and claims anew); on Windows an open name cannot go, so it goes after the lock, if no one opened it."""
+    finds it gone and claims anew); on Windows an open name cannot go, so it goes after the lock, if no one opened it.
+    The name goes only when it was just seen to hold this claim's own file: one that another writer put there stays."""
     try:
+        own = os.fstat(fd)
         if fcntl is not None:
             try:
-                os.unlink(path)
+                if _names(path, own):
+                    os.unlink(path)
             except OSError:
                 pass
         else:
@@ -189,18 +252,10 @@ def _release(fd: int, path: Path) -> None:
         os.close(fd)
     if fcntl is None:
         try:
-            os.unlink(path)
+            if _names(path, own):
+                os.unlink(path)
         except OSError:
             pass  # another download opened it meanwhile and removes it in its turn
-
-
-def _on_disk(part: Path) -> int:
-    """The size of the part as the file system holds it (os.fstat of an open handle), -1 when it is gone."""
-    try:
-        with part.open("rb") as handle:
-            return os.fstat(handle.fileno()).st_size
-    except OSError:
-        return -1
 
 
 def long_path(path: Path | str) -> Path:
@@ -292,35 +347,170 @@ def _range_start(response) -> int | None:  # noqa: ANN001 - an http.client respo
     return int(match.group(1)) if match else None
 
 
-def _publish(part: Path, dest: Path) -> bool:
-    """Put the checked part in place without ever replacing a file that is there. False when the part's own name
-    could not be removed afterwards (a hard link: the file is in place, the part's name stays beside it)."""
+def _drop(part: Path, fd: int) -> None:
+    """Close the part this download holds (``fd``) and remove its name, only when that name was just seen to hold this very
+    file: a file another writer put under the name stays. Windows removes no name of an open file, so the handle closes
+    first."""
     try:
-        os.link(part, dest)
-    except FileExistsError as exc:
-        raise _exists(dest, part, "Another file of this name arrived in the folder meanwhile; it was left as it is") from exc
+        own = os.fstat(fd)
+        if os.name == "nt":
+            os.close(fd)
+            fd = -1
+        if _names(part, own):
+            _when_free(lambda: os.unlink(part))
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+@functools.lru_cache(maxsize=1)
+def _c_library_move():  # noqa: ANN202 - (ctypes, a call of two byte paths) or None
+    """The C library's move that never replaces, with its flag bound: renameat2 with RENAME_NOREPLACE on Linux (glibc 2.28
+    and later), renamex_np with RENAME_EXCL on macOS. None elsewhere, and where the C library has no such call."""
+    try:
+        import ctypes
+        import ctypes.util
+        if sys.platform == "darwin":
+            call = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True).renamex_np
+            call.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+            return ctypes, lambda source, target: call(source, target, RENAME_EXCL)
+        if sys.platform.startswith("linux"):
+            call = ctypes.CDLL(None, use_errno=True).renameat2
+            call.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+            return ctypes, lambda source, target: call(AT_FDCWD, source, AT_FDCWD, target, RENAME_NOREPLACE)
+    except (ImportError, OSError, AttributeError):  # no ctypes, no C library to load, or no such call in it
+        pass
+    return None
+
+
+def _c_move(source: bytes, target: bytes) -> int:
+    """Move ``source`` onto ``target`` with the C library's call that never replaces: 0, or the error number it failed with
+    (ENOSYS where there is no such call)."""
+    found = _c_library_move()
+    if found is None:
+        return errno.ENOSYS
+    ctypes, call = found
+    return 0 if call(source, target) == 0 else (ctypes.get_errno() or errno.EIO)
+
+
+def _move_without_replacing(source: Path, target: Path) -> None:
+    """Move ``source`` onto ``target`` only while nothing is under ``target``: FileExistsError when something is, also when
+    it arrives at that very moment (on a local file system the kernel looks and moves in one step). Windows: a rename,
+    which never replaces. Elsewhere the C library's move (_c_move); where the system, its C library or the file system has
+    none, an OSError whose errno is in UNSUPPORTED."""
+    if os.name == "nt":
+        os.rename(source, target)
+        return
+    code = _c_move(os.fsencode(source), os.fsencode(target))
+    if code:
+        raise OSError(code, os.strerror(code), str(source), None, str(target))
+
+
+def _no_safe_move(folder: Path, link: OSError, move: OSError, outcome: str, *, part_kept: bool) -> FetchError:
+    """Neither way gives a name without replacing: the refusals of the hard link and of the move, and what happened."""
+    link_text, move_text = (exc.strerror or errno.errorcode.get(exc.errno, "refused") for exc in (link, move))
+    return FetchError("no_safe_move", f"Neither a hard link nor a move that never replaces a file works in {shown(folder)} "
+                      f"(hard link: {link_text}; move: {move_text}), so a file could not get its name there without the "
+                      f"risk of replacing another file of that name; {outcome}", part_kept=part_kept)
+
+
+def _no_place(dest: Path) -> tuple[OSError, OSError] | None:
+    """Before any byte is loaded: whether the folder of ``dest`` can give a file its name without replacing one, tried with
+    an empty file of the download's own under short-lived names beside it: a move that never replaces, else a hard link.
+    The refusals of the hard link and of the move when the system said it has neither (NO_HARD_LINKS, UNSUPPORTED); None
+    otherwise, also when a try failed in another way, which proves nothing either way: the final name is still given
+    without replacing. A name is removed only while it still holds that file. None on Windows without a try: its rename
+    never replaces."""
+    if os.name == "nt":
+        return None
+    source, target = (dest.with_name(f".{os.urandom(6).hex()}{PROBE_SUFFIX}") for _name in range(2))
+    try:
+        fd = os.open(source, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except OSError:
-        # A file system without hard links (FAT, exFAT, some shares): claim the name with an empty file of our own,
-        # then move the part onto it.
-        try:
-            fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-        except FileExistsError as exc:
-            raise _exists(dest, part, "Another file of this name arrived in the folder meanwhile; it was left as it is") from exc
+        return None  # nothing could be tried here; making the part says why, if it fails too
+    try:
+        own = os.fstat(fd)
+    finally:
         os.close(fd)
-        try:
-            _when_free(lambda: os.replace(part, dest))  # win_io: exempt (a fresh model file of many GB: _when_free waits longer)
-        except OSError as exc:
-            os.unlink(dest)
-            raise FetchError("locked", "The checked file could not be put in place: another program holds it open",
-                             part_kept=True) from exc
-        return True
     try:
-        _when_free(lambda: os.unlink(part))
-    except FileNotFoundError:
-        return True  # the part's name is gone already: nothing stayed beside the file
-    except OSError:
-        return False
-    return True
+        try:
+            _move_without_replacing(source, target)
+            return None
+        except OSError as exc:
+            moved = exc
+        if moved.errno not in UNSUPPORTED:
+            return None
+        try:
+            os.link(source, target, follow_symlinks=False)
+        except OSError as exc:
+            return (exc, moved) if exc.errno in NO_HARD_LINKS else None
+        return None
+    finally:
+        for name in (source, target):
+            try:
+                if _names(name, own):
+                    os.unlink(name)
+            except OSError:
+                pass
+
+
+def _placed(dest: Path, part: Path, own: os.stat_result) -> None:
+    """The final name holds the checked file; else FetchError("changed"), and what is under the name stays: whose it is
+    cannot be told."""
+    if not _names(dest, own):
+        raise FetchError("changed", "The file now under this name is not the one that was checked; it was left as it is",
+                         part_kept=_names(part, own))
+
+
+def _publish(part: Path, dest: Path, fd: int) -> bool:
+    """Give the checked part, held open as ``fd`` (closed here), its final name without replacing a file that is there,
+    then check that the name holds that very file. A hard link where the file system has them; without, a move that never
+    replaces (_move_without_replacing), also for a file another writer puts under the name at that very moment. Where there
+    is neither, FetchError("no_safe_move"), and the part stays. False when the part's own name could not be removed
+    afterwards (a hard link: the file is in place, the part's name stays beside it)."""
+    taken = "Another file of this name arrived in the folder meanwhile; it was left as it is"
+    held = "The checked file could not be put in place: another program holds it open"
+    try:
+        own = os.fstat(fd)
+        if os.name == "nt":  # Windows neither moves nor removes the name of a file that is open
+            os.close(fd)
+            fd = -1
+        if not _names(part, own):
+            raise FetchError("changed", "Another file took the part's name before the checked file got its final name; "
+                             "nothing was put in place")
+        try:
+            os.link(part, dest, follow_symlinks=False)  # POSIX: a link under the part's name gives its target no new name
+        except FileExistsError as exc:
+            raise _exists(dest, part, taken) from exc
+        except OSError as refused:
+            # A file system without hard links (FAT, exFAT, some shares): a move that never replaces.
+            try:
+                _when_free(lambda: _move_without_replacing(part, dest))
+            except FileExistsError as exc:
+                raise _exists(dest, part, taken) from exc
+            except OSError as exc:
+                if exc.errno == errno.ENOSPC:
+                    raise FetchError("disk_full", "The disk is full; the checked file could not be put in place",
+                                     part_kept=True) from exc
+                if os.name != "nt" and exc.errno in UNSUPPORTED:
+                    raise _no_safe_move(dest.parent, refused, exc, f"the checked file stayed as {part.name}",
+                                        part_kept=True) from exc
+                raise FetchError("locked", held, part_kept=True) from exc
+            _placed(dest, part, own)
+            return True
+        _placed(dest, part, own)
+        if not _names(part, own):
+            return not os.path.lexists(part)  # another writer's file under the part's name stays beside the file
+        try:
+            _when_free(lambda: os.unlink(part))
+        except FileNotFoundError:
+            return True  # the part's name is gone already: nothing stayed beside the file
+        except OSError:
+            return False
+        return True
+    finally:
+        if fd >= 0:
+            os.close(fd)
 
 
 def _subfolders(base: Path, folder: Path) -> None:
@@ -349,8 +539,9 @@ def fetch(url: str, dest: Path, size: int, sha256: str, *, base: Path, stop: thr
     """Download ``url`` to ``dest``: resumed from its part, checked by size and sha256, put in place without replacing.
 
     ``base`` is the folder ComfyUI reads this kind of file from; it must be there, and only the subfolders between it
-    and ``dest`` are created. ``progress`` gets the bytes of the part, ``checking`` the bytes of a kept part read back for
-    its sha256 so far. Returns False when the file is in place but its part's name stayed beside it. Raises FetchError
+    and ``dest`` are created. ``progress`` gets the bytes of the part, ``checking`` the bytes read back for the sha256 so
+    far (a kept part before the request, the whole file before it gets its final name). Returns False when the file is in
+    place but a file under its part's name stayed beside it. Raises FetchError
     with the fact, or Stopped. ``open_url`` replaces the network opener (tests).
     """
     if not pinned(url):
@@ -373,15 +564,75 @@ def fetch(url: str, dest: Path, size: int, sha256: str, *, base: Path, stop: thr
         _release(claim, lock_path(dest))
 
 
+class _Held:
+    """The part's handle (_open_own) while the download holds it: None until a part from before is opened or a new part is
+    made for the first answer's bytes."""
+
+    def __init__(self) -> None:
+        self.fd: int | None = None
+
+    def take(self) -> int:
+        """The handle, handed on to whoever closes it (_drop, _publish)."""
+        fd, self.fd = self.fd, None
+        return fd
+
+
+def _read_held(fd: int, digest, stop: threading.Event | None, checking: Callable[[int], None] | None) -> None:  # noqa: ANN001 - hashlib
+    """Read the held part from its first byte to its end into ``digest``; ``checking`` gets the bytes read so far. Stop
+    holds here too: reading a file of many GB takes a while. The part stays on disk when it cannot be read."""
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        count = 0
+        while True:
+            if stop is not None and stop.is_set():
+                raise Stopped()
+            block = os.read(fd, CHUNK_BYTES)
+            if not block:
+                return
+            digest.update(block)
+            count += len(block)
+            if checking:
+                checking(count)
+    except OSError as exc:
+        raise FetchError("no_read", f"The part on disk could not be read ({exc.strerror or 'refused'})", part_kept=True) from exc
+
+
 def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading.Event | None,
                    progress: Callable[[int], None] | None, checking: Callable[[int], None] | None, open_url: Callable | None) -> bool:
-    """fetch() while it holds the destination's claim."""
+    """fetch() while it holds the destination's claim. The part is held open as a file of the download's own from its
+    first byte read or written to the end: read, written, measured and hashed through that handle, never through its name
+    again; the handle is closed whatever happens."""
+    held = _Held()
+    try:
+        return _fetch_held(held, url, dest, size, sha256, stop, progress, checking, open_url)
+    finally:
+        if held.fd is not None:
+            os.close(held.fd)
+
+
+def _fetch_held(held: _Held, url: str, dest: Path, size: int, sha256: str, stop: threading.Event | None,
+                progress: Callable[[int], None] | None, checking: Callable[[int], None] | None, open_url: Callable | None) -> bool:
+    """_fetch_claimed() with the part's handle in ``held``."""
     part = part_path(dest)
     if dest.exists():
         raise _exists(dest, part, "A file of this name is already in the folder; it was left as it is")
-    have = part.stat().st_size if part.is_file() else 0
+    try:
+        held.fd = _open_own(part, os.O_RDWR)  # a part from before, for Resume
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        raise FetchError("no_write", f"The file could not be written ({exc.strerror or 'refused'})", part_kept=True) from exc
+    have = os.fstat(held.fd).st_size if held.fd is not None else 0
+    # Found out first: not after a transfer of many GB, and not after a part from before was removed for its size.
+    refused = _no_place(dest)
+    if refused:
+        raise _no_safe_move(dest.parent, *refused, "nothing was loaded", part_kept=bool(have))
     if have > size:
-        part.unlink()
+        try:
+            _drop(part, held.take())
+        except OSError as exc:
+            raise FetchError("no_write", f"The oversized part could not be removed ({exc.strerror or 'refused'})",
+                             part_kept=True) from exc
         have = 0
     free = shutil.disk_usage(dest.parent).free
     if free < size - have + SPARE_BYTES:
@@ -389,15 +640,7 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
                          f"{amount(SPARE_BYTES)} stay free beside it", part_kept=bool(have))
     digest = hashlib.sha256()
     if have:
-        read_back = 0
-        with part.open("rb") as handle:
-            for block in iter(lambda: handle.read(CHUNK_BYTES), b""):
-                if stop is not None and stop.is_set():
-                    raise Stopped()  # reading back a part of many GB takes a while; Stop holds here too
-                digest.update(block)
-                read_back += len(block)
-                if checking:
-                    checking(read_back)
+        _read_held(held.fd, digest, stop, checking)
     if progress:
         progress(have)
     # At most two requests: a 206 whose Content-Range does not start at the part's size starts the part over cleanly
@@ -428,12 +671,12 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
             if status == 206 and _range_start(response) != have:
                 if not have or attempt:
                     raise FetchError("range", "Hugging Face sent another part of the file than the one asked for", part_kept=bool(have))
-                have = 0  # another range than the one asked for: drop the part and ask for the whole file
+                have = 0  # another range than the one asked for: the part starts over, with a request for the whole file
                 digest = hashlib.sha256()
                 try:
-                    _when_free(lambda: part.unlink(missing_ok=True))
+                    os.ftruncate(held.fd, 0)  # its old bytes go now, as the page is told
                 except OSError:
-                    pass  # the next part is written anew ("wb") all the same
+                    pass  # the part is cut when the whole file is written all the same
                 if progress:
                     progress(0)
                 continue
@@ -444,7 +687,16 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
             read = getattr(response, "read1", None) or response.read
             window_at, window_bytes = time.monotonic(), 0  # the minimum progress: a trickle does not hold the line
             try:
-                with part.open("ab" if have else "wb") as out:
+                if held.fd is None:
+                    try:
+                        held.fd = _open_own(part, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o666)
+                    except FileExistsError as exc:  # a file another writer put under the part's name meanwhile stays
+                        raise FetchError("changed", "Another file took the part's name during the download; it was left as "
+                                         "it is") from exc
+                if not have:
+                    os.ftruncate(held.fd, 0)  # from zero: the part is written anew
+                os.lseek(held.fd, have, os.SEEK_SET)
+                with open(held.fd, "wb", closefd=False) as out:
                     while True:
                         if stop is not None and stop.is_set():
                             raise Stopped()
@@ -474,25 +726,30 @@ def _fetch_claimed(url: str, dest: Path, size: int, sha256: str, stop: threading
                     raise FetchError("disk_full", "The disk is full", part_kept=True) from exc
                 raise FetchError("no_write", f"The file could not be written ({exc.strerror or 'refused'})", part_kept=True) from exc
             except FetchError as exc:
-                if exc.code == "size":
-                    part.unlink(missing_ok=True)
+                if exc.code == "size" and held.fd is not None:
+                    _drop(part, held.take())
                 raise
         break
     if have != size:
         raise FetchError("short", f"The download ended at {have} of {size} bytes", part_kept=True)
+    if digest.hexdigest() == sha256:
+        # The bytes on disk, not only the bytes received: the part must hold exactly the size on record, and its sha256 is
+        # read once more through the download's own handle, so bytes another writer changed before the end of that reading,
+        # at any length, are found before the file gets its final name.
+        on_disk = os.fstat(held.fd).st_size
+        if on_disk != size:
+            try:
+                _drop(part, held.take())
+            except OSError:
+                pass
+            raise FetchError("size", f"The part on disk holds {on_disk} bytes, not the {size} on record; it was removed")
+        digest = hashlib.sha256()
+        _read_held(held.fd, digest, stop, checking)
     if digest.hexdigest() != sha256:
         try:
-            _when_free(lambda: part.unlink(missing_ok=True))
+            _drop(part, held.take())
         except OSError as exc:
             raise FetchError("sha256", "The file's sha256 differs from the one on record; its part could not be removed: "
                              "another program holds it open", part_kept=True) from exc
         raise FetchError("sha256", "The file's sha256 differs from the one on record; the downloaded data was removed")
-    # The bytes on disk, not only the bytes received: the part must hold exactly the size on record.
-    on_disk = _on_disk(part)
-    if on_disk != size:
-        try:
-            _when_free(lambda: part.unlink(missing_ok=True))
-        except OSError:
-            pass
-        raise FetchError("size", f"The part on disk holds {max(on_disk, 0)} bytes, not the {size} on record; it was removed")
-    return _publish(part, dest)
+    return _publish(part, dest, held.take())
