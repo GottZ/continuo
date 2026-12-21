@@ -19,7 +19,7 @@ function target(args) {
   return { host: typeof b === 'string' ? b : 'localhost', port: a }
 }
 function refuse(where) {
-  const msg = `NET-GUARD: blocked a Node connection to ${where}: checks may only reach 127.0.0.1/localhost (checks/lib/net-guard.cjs)`
+  const msg = `NET-GUARD: blocked a Node connection to ${where} (checks/lib/net-guard.cjs)`
   blocked.push(where)
   process.exitCode = 1
   try { process.stderr.write(msg + '\n') } catch {}
@@ -28,7 +28,8 @@ function refuse(where) {
 const connect = net.Socket.prototype.connect
 net.Socket.prototype.connect = function (...args) {
   const t = target(args)
-  if (t && !LOCAL.has(String(t.host).replace(/^\[|\]$/g, '').toLowerCase())) {
+  const enginePort = process.env.CONTINUO_CHECK_BLOCK_ENGINE_PORTS === '1' && [8188, 8000].includes(Number(t?.port))
+  if (t && (enginePort || !LOCAL.has(String(t.host).replace(/^\[|\]$/g, '').toLowerCase()))) {
     const err = refuse(`${t.host}:${t.port}`)
     process.nextTick(() => this.destroy(err))
     return this

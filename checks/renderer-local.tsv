@@ -1,0 +1,2 @@
+# Check name (without .cjs), tab, reason. Listed checks are only run by explicit name.
+film-suite-page-live	Full mounted page suite; its sections need a separate CI split.

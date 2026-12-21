@@ -109,7 +109,8 @@ PYTHON="${PYTHON:-python}"
 "$NODE_EXE" tools/build.cjs --check
 "$PYTHON" scripts/check-legacy-identity.py
 "$NODE_EXE" checks/model-agnostic.cjs desktop/film-suite/plugin.js
-bash checks/run-bundle-parity.sh --fast
+# FCPXML_DTD: path printed by `python ci/fetch-fcpxml-dtd.py <scratch-folder>` (only fetch once).
+# The renderer runner uses Python 3.11+, the resolved Node packages, Chromium and ffmpeg.
 bash checks/run-bundle-parity.sh
 # Isolate the Hermes home and the local records; keep the Hermes source lookup explicit.
 backend_tests() {
@@ -127,8 +128,9 @@ backend_tests # Full suite, including refreshed baseline.
 ```
 
 Windows bash: native tools need `C:/...` paths, not `/c/...` arguments.
-The full gate evaluates deployment and rebundled artifacts; `--fast` skips only
-page-live and music-map-phase3, not an install gate. Run long checks in the
+The renderer runner checks the repository bundle once without installing anything. `--fast` is accepted for
+compatibility. Use `--list`, `--shard 1/4` or name checks (for example `timeline-ops`). The full mounted page
+suite is a separate release gate; see `checks/renderer-local.tsv` for the exclusions. Run long checks in the
 background with their own log and read the actual PASS/FAIL or pytest summary.
 On Windows, start a `.sh` file with a line `true` (avoids a byte-order-mark issue). The installer never
 restarts or reloads Hermes. Operation paths (routes, tool names, storage layout) stay stable unless every caller is
