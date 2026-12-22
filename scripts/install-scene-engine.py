@@ -127,7 +127,7 @@ def sha256(path: Path) -> str:
 
 def run(cmd: list[str]) -> None:
     print("+", " ".join(cmd), flush=True)
-    subprocess.run(cmd, check=True, env=engine_env.engine_process.child_env(passthrough=engine_env.UV_ENV))
+    subprocess.run(cmd, check=True, env=engine_env.engine_process.child_env(passthrough=engine_env.UV_PASSTHROUGH))
 
 
 def install_packages(uv: str, py: str, cpu_only: bool, runner=None) -> dict:

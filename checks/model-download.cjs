@@ -236,7 +236,8 @@ void runSuite('model-download', async check => {
         // The fast engine: Stop and Close stand where Download was before the second click comes.
         await start.waitFor({ state: 'detached' })
         await m.page.mouse.down({ clickCount: 2 }); await m.page.mouse.up({ clickCount: 2 })
-        await m.page.waitForTimeout(300)
+        // The click is handled and drawn.
+        await m.page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
         assert.equal(await row.getAttribute('data-state', { timeout: 1000 }), 'running')
         assert.equal((await posts(m, '/models/download/start')).length, 1)
         assert.equal((await posts(m, '/models/download/stop')).length, 0)

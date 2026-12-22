@@ -80,7 +80,7 @@ def _load_engine_process():
 engine_process = _load_engine_process()
 
 # uv downloads several GB per engine; this names the folder on a larger disk. It reaches the installers' uv only.
-UV_ENV = ("UV_CACHE_DIR",)
+UV_PASSTHROUGH = ("UV_CACHE_DIR",)
 
 
 class EnvError(SystemExit):
@@ -88,7 +88,7 @@ class EnvError(SystemExit):
 
 
 def _run(argv: list) -> subprocess.CompletedProcess:
-    return subprocess.run([str(a) for a in argv], capture_output=True, text=True, env=engine_process.child_env(passthrough=UV_ENV))
+    return subprocess.run([str(a) for a in argv], capture_output=True, text=True, env=engine_process.child_env(passthrough=UV_PASSTHROUGH))
 
 
 def _checked(runner: Runner, argv: list, what: str) -> str:

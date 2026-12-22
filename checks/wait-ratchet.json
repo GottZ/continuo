@@ -1,6 +1,6 @@
 {
  "note": "Wait ratchet ledger: waitForTimeout( calls per file under checks/. Counts may only go down; node checks/wait-ratchet.cjs --update lowers them.",
- "total": 2321,
+ "total": 2319,
  "files": {
   "checks/continuation-provenance.cjs": 3,
   "checks/film-suite-page-live.cjs": 3,
@@ -58,7 +58,7 @@
   "checks/page-live/layout.cjs": 7,
   "checks/page-live/load.cjs": 21,
   "checks/page-live/mask.cjs": 30,
-  "checks/page-live/maskb.cjs": 73,
+  "checks/page-live/maskb.cjs": 71,
   "checks/page-live/media-column.cjs": 89,
   "checks/page-live/media-control.cjs": 38,
   "checks/page-live/media-sound.cjs": 28,
