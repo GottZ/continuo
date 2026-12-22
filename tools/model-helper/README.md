@@ -26,8 +26,12 @@ python tools/model-helper/continuo_model_helper.py serve --models /home/artist/C
 - `--state` is the folder for pairings and keys. The default is `%LOCALAPPDATA%\continuo-model-helper` on Windows,
   `~/Library/Application Support/continuo-model-helper` on macOS and `$XDG_STATE_HOME/continuo-model-helper` (else
   `~/.local/state/continuo-model-helper`) elsewhere. Its files have mode 600; a folder the helper makes has mode 700 (on
-  Windows the inherited permissions of its parent, for the default folder the user's profile). Anything that runs as your
-  account can read the keys. One state folder has one `serve` at a time.
+  Windows the inherited permissions of its parent, for the default folder the user's profile). A folder that is there
+  keeps its mode; `serve`, `pair` and `revoke` refuse it when it belongs to another account or when group or others can
+  write to it, as someone else could then put a pairing of their own in it. The message names the folder and what to do.
+  Permissions on Windows, access lists on macOS and the folders above it are not checked: choose a folder that only your
+  account can write to, in one that only you or the system can write to. Anything that runs as your account can read the
+  keys. One state folder has one `serve` at a time.
 
 At start the console shows the helper id, the models folder, the address, the source list and how many of its files are
 offered (pinned, not gated, `.safetensors`), the limit and the paired clients. Then it prints one line for each call it

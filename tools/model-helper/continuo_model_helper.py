@@ -21,6 +21,7 @@ import os
 import queue
 import re
 import secrets
+import shlex
 import shutil
 import socket
 import stat
@@ -158,14 +159,33 @@ def state_folder(given: str | None) -> Path:
     return base / "continuo-model-helper"
 
 
+def others(found: os.stat_result) -> str | None:
+    """Why another account can write to the file or folder ``found`` tells of, or None: it is that account's, or its mode lets
+    group or others write (on Linux the mode shows an access list too, on macOS not). None on Windows: Python tells neither."""
+    if os.name == "nt":
+        return None
+    if found.st_uid != os.geteuid():
+        return f"belongs to another account (uid {found.st_uid})"
+    if found.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        return f"can be written to by group or others (mode {stat.S_IMODE(found.st_mode):o})"
+    return None
+
+
 def made_state(folder: Path) -> Path:
-    """The state folder; one it makes has mode 700 (Windows: inherited permissions). Its files are made with mode 600."""
+    """The state folder; one it makes has mode 700 (Windows: inherited permissions). One that is there keeps its mode, and is
+    refused when another account could put a pairing of its own in it. Its files are made with mode 600."""
     try:
         folder.mkdir(parents=True, mode=0o700)
-    except FileExistsError:  # there already (also made by another pair at this moment): its mode stays
-        return folder
-    if os.name != "nt":
-        os.chmod(folder, 0o700)
+        if os.name != "nt":
+            os.chmod(folder, 0o700)
+    except FileExistsError:  # there already (also made by another pair at this moment)
+        pass
+    found = os.stat(folder)
+    why = others(found)
+    if why:
+        mine = found.st_uid == os.geteuid()
+        fix = f"Run chmod go-w {shlex.quote(str(folder))}, or name another folder" if mine else "Name a folder of your own"
+        raise SystemExit(f"The state folder {folder} {why}, so someone else could put a pairing of their own in it. {fix} with --state")
     return folder
 
 

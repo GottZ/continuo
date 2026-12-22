@@ -15,6 +15,8 @@ import io
 import json
 import os
 import random
+import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -102,7 +104,7 @@ class ModelHelperNameTests(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "helper.json"
-            path.write_bytes(b"")  # made by another process, not written yet
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))  # made by another process, not written yet
             writer = threading.Timer(0.2, lambda: path.write_text('{"helper": "0123abcd"}', encoding="utf-8"))
             writer.start()
             self.assertEqual(self.H.helper_id(Path(tmp)), "0123abcd")
@@ -202,6 +204,46 @@ class ModelHelperServeTests(HelperCase):
         again = self.pair()  # the same name again: a new pairing, the old key is gone
         self.assertNotEqual(again, key)
         self.assertNotIn(key.encode(), (self.state / "pairings.json").read_bytes())
+
+    @unittest.skipIf(os.name == "nt", "POSIX owners and file modes")
+    def test_a_state_folder_another_account_owns_or_can_write_to_is_refused_with_the_folder_and_the_fix(self) -> None:
+        self.state = self.tmp.resolve() / "state folder"  # the space: the fix is a command to paste
+        self.pair()
+        actions = {"pair": lambda: self.pair("laptop"), "serve": self.serve,
+                   "revoke": lambda: self.H.revoke(self.state, "workstation", self.fetch, say=self.console.append)}
+        for mode in (0o775, 0o757, 0o1777):  # the sticky bit keeps names from being replaced, not from being made
+            os.chmod(self.state, mode)
+            before = snapshot(self.state)
+            for name, action in actions.items():
+                with self.subTest(name, mode=oct(mode)):
+                    with self.assertRaises(SystemExit) as caught:
+                        action()
+                    said = str(caught.exception)
+                    self.assertIn(f"The state folder {self.state} can be written to by group or others (mode {mode:o})", said)
+                    self.assertIn(f"Run chmod go-w {shlex.quote(str(self.state))}, or name another folder with --state", said)
+                    self.assertEqual(snapshot(self.state), before)
+                    self.assertEqual(stat.S_IMODE(os.stat(self.state).st_mode), mode)  # the person's to change, not the helper's
+        with mock.patch.object(os, "geteuid", return_value=os.geteuid() + 1):  # run by an account the folder does not belong to
+            os.chmod(self.state, 0o700)
+            for name, action in actions.items():
+                with self.subTest(name, owner="another"):
+                    with self.assertRaises(SystemExit) as caught:
+                        action()
+                    said = str(caught.exception)
+                    self.assertIn(f"The state folder {self.state} belongs to another account (uid {os.stat(self.state).st_uid})", said)
+                    self.assertIn("Name a folder of your own with --state", said)
+                    self.assertNotIn("chmod", said)
+                    self.assertEqual(snapshot(self.state), before)
+        # The command the message names is enough, and a link to a folder of one's own is that folder.
+        os.chmod(self.state, 0o777)
+        with self.assertRaises(SystemExit) as caught:
+            self.serve()
+        subprocess.run(shlex.split(re.search(r"Run (chmod .+), or name", str(caught.exception))[1]), check=True, timeout=60)
+        link = self.tmp / "link"
+        link.symlink_to(self.state)
+        for folder in (self.state, link):
+            self.assertEqual(self.H.made_state(folder), folder)
+        self.serve()
 
     def test_no_key_session_key_or_signature_reaches_the_console_and_each_request_has_one_line(self) -> None:
         sent_before = Client.sent
