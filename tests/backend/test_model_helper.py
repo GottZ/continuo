@@ -287,23 +287,32 @@ class ModelHelperServeTests(HelperCase):
     @unittest.skipIf(os.name == "nt", "POSIX owners, file modes, links and pipes")
     def test_a_name_in_the_state_folder_that_is_no_file_of_this_account_is_named_and_not_used(self) -> None:
         # A link leads to a file of this account whose content can be another's, a pipe holds its reader, a lock file of
-        # another account can be held by it for good.
+        # another account can be held by it for good. A second name of a file is as a link.
+        self.state = self.tmp.resolve() / "state"  # serve names it so, also where the temp folder is behind a link
         self.pair()
         pairings, planted = self.state / "pairings.json", self.tmp / "saved by this account.json"
         os.replace(pairings, planted)
         run = lambda *args: subprocess.run([sys.executable, str(HELPER_PATH), *args, "--state", str(self.state)],  # noqa: E731
                                            capture_output=True, text=True, timeout=30)
-        for make in (lambda: pairings.symlink_to(planted), lambda: os.mkfifo(pairings, 0o600)):
-            make()
-            why = "pairings.json is no plain file and is not used (remove it and pair again)"
+        why = "pairings.json is no plain file of one name and is not used (remove it and pair again)"
+        for kind in ("link", "second name", "pipe"):
+            if kind == "link":
+                pairings.symlink_to(planted)
+            elif kind == "second name":
+                os.link(planted, pairings)
+            else:
+                os.mkfifo(pairings, 0o600)
+                held = os.open(pairings, os.O_RDWR | os.O_NONBLOCK)
+                self.addCleanup(os.close, held)
+                os.write(held, planted.read_bytes())
+            # No subtests: a command that waits for the pipe ends the test here, before serve would wait in this process.
             for args in (("clients",), ("revoke", "workstation"), ("pair", "--name", "laptop")):
-                with self.subTest(args[0], mode=oct(os.lstat(pairings).st_mode)):
-                    done = run(*args)
-                    self.assertEqual(done.returncode, 1)
-                    self.assertIn(why, done.stdout + done.stderr)
+                done = run(*args)
+                self.assertEqual((kind, args[0], done.returncode), (kind, args[0], 1), done.stdout)
+                self.assertIn(why, done.stdout + done.stderr)
             helper = self.serve()
             self.assertEqual(helper.pairings, None)
-            self.assertIn("the pairing file is no plain file and is not used", self.console[-2])
+            self.assertIn("the pairing file is no plain file of one name and is not used", self.console[-2])
             self.stop_serve(helper)
             pairings.unlink()
         os.replace(planted, pairings)
@@ -837,7 +846,7 @@ class ModelHelperRevokeTests(HelperCase):
         key = self.pair()
         client = self.client(key=key)
         path, kept = self.state / "pairings.json", self.tmp / "pairings.kept"
-        faults = ["content", "no right to read it", *(["a link to itself", "a pipe"] if os.name != "nt" else [])]
+        faults = ["content", "no right to read it", *(["a link to itself", "a pipe", "no folder"] if os.name != "nt" else [])]
         for fault in faults:
             with self.subTest(fault), self.opened():
                 self.hub.hold_after = 131072
@@ -859,6 +868,9 @@ class ModelHelperRevokeTests(HelperCase):
                     path.symlink_to(path.name)
                 elif fault == "a pipe":
                     os.mkfifo(path, 0o600)
+                elif fault == "no folder":
+                    self.state.rename(self.tmp / "state.kept")
+                    self.state.write_bytes(b"")
                 else:
                     broken = mock.patch.object(self.H, "open", side_effect=PermissionError(errno.EACCES, "Permission denied"), create=True)
                 with broken:
@@ -866,7 +878,9 @@ class ModelHelperRevokeTests(HelperCase):
                     looks.start()
                     looks.join(20)
                     if looks.is_alive():  # it waits for a writer of the pipe, and holds the helper's lock
-                        os.close(os.open(path, os.O_RDWR))
+                        writer = os.open(path, os.O_RDWR)
+                        os.replace(kept, path)
+                        os.close(writer)
                         self.fail("the look waits for the pairing file")
                 self.assertTrue(job.stop.is_set())
                 self.assertEqual(client.status(started["job"])[:3], (401, {"code": "no_session"}, False))
@@ -879,6 +893,9 @@ class ModelHelperRevokeTests(HelperCase):
                 self.assertLess(job.done_bytes, 300_000)
                 self.assertFalse(self.dest(LORA).exists())
                 # The pairing was not revoked: once the file can be read again, its client finds the job, and how it ended.
+                if fault == "no folder":
+                    self.state.unlink()
+                    (self.tmp / "state.kept").rename(self.state)
                 os.replace(kept, path)
                 self.assertEqual(client.session()[0], 200)
                 status, out, _signed = client.status(started["job"])

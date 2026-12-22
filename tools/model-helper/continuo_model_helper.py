@@ -218,14 +218,14 @@ def hold(path: Path, wait_s: float) -> int | None:
 
 def read_doc(path: Path, passing: bool = False) -> dict | None:
     """A JSON object from ``path`` (open, read, close); {} when there is no such file; None when it cannot be read: its
-    content, no right to read it, no plain file (a link, a pipe), or another account could have written it (one put there
-    while the state folder was open to others stays when the folder's mode is mended). With ``passing``, any other fault of
-    the system (no free file handle, ...) is raised."""
+    content, no right to read it, no plain file of one name (a link, a pipe), or another account could have written it (one
+    put there while the state folder was open to others stays when the folder's mode is mended). With ``passing``, any other
+    fault of the system (no free file handle, ...) is raised."""
     for attempt in range(5):
         try:
             with open(path, "rb", opener=lambda name, flags: os.open(name, flags | PLAIN)) as handle:
                 found = os.fstat(handle.fileno())
-                if not stat.S_ISREG(found.st_mode) or others(found):
+                if not plain(found) or others(found):
                     return None
                 doc = json.loads(handle.read().decode("utf-8"))
             return doc if isinstance(doc, dict) else None
@@ -241,13 +241,17 @@ def read_doc(path: Path, passing: bool = False) -> dict | None:
     return None
 
 
+def plain(found: os.stat_result) -> bool:  # a second name may lead to a file of this account with another's content, as a link may
+    return stat.S_ISREG(found.st_mode) and (os.name == "nt" or found.st_nlink <= 1)
+
+
 def taken(path: Path) -> str | None:
-    """Why the file ``path`` of the state folder is not used, for a message, or None: no plain file, or see others()."""
+    """Why the file ``path`` of the state folder is not used, for a message, or None: see plain() and others()."""
     if os.name == "nt":
         return None
     with contextlib.suppress(OSError):
         found = os.lstat(path)
-        why = others(found) if stat.S_ISREG(found.st_mode) else "is no plain file"
+        why = others(found) if plain(found) else "is no plain file of one name"
         if why:
             return f"{why} and is not used (remove it{' and pair again' if path.name in ('helper.json', 'pairings.json') else ''})"
     return None
