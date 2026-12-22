@@ -3,7 +3,8 @@
 // - a raised block on a flat depth casts a shadow away from the light, none towards it; Shadows 0,
 //   no depth pass and a light from behind cast none; fill and exposure stay (the lit side is unchanged)
 // - a softer light makes a wider penumbra
-// - cost per frame (render + readback, requestAnimationFrame timing) at 2 MP and 9 MP: >= 30 fps at 2 MP
+// - cost per frame (render + readback, requestAnimationFrame timing) at 2 MP and 9 MP: >= 30 fps at 2 MP.
+//   Measured on a GPU only: a software renderer (hosted CI) says nothing about it and needs minutes for one size
 const path = require('path'), os = require('os'), fs = require('fs')
 const { runSuite, ROOT, NM } = require('./lib/mount.cjs')
 const esbuild = require(path.join(NM, 'esbuild'))
@@ -56,7 +57,9 @@ void runSuite('relight-shadows', async check => {
       console.log('penumbra: ' + JSON.stringify(r))
       if (!(r.hard.top > 20 && r.soft.top > 10 && r.soft.w >= r.hard.w + 20)) throw new Error('the penumbra does not widen ' + JSON.stringify(r))
     })
-    for (const [label, W, H] of [['2 MP', 1920, 1080], ['9 MP', 4000, 2250]]) {
+    const software = /SwiftShader|llvmpipe|softpipe/i.test(info)
+    if (software) console.log('NOT MEASURED: cost per frame, this browser draws without a GPU')
+    for (const [label, W, H] of software ? [] : [['2 MP', 1920, 1080], ['9 MP', 4000, 2250]]) {
       await check(`cost per frame at ${label} (${W} x ${H}, three lights, shadows on)`, async () => {
         const r = await page.evaluate(([W, H]) => new Promise(resolve => {
           const S = scene(W, H), ms = []; let n = 0, t0 = 0
