@@ -105,7 +105,9 @@ head and body must arrive within 10 s, however slowly they come, and hold at mos
 with no answer and no console line.
 When the system cannot read the pairing file for a moment (no free file handle and the like), no session ends: calls
 get the unsigned `503 try_again` and use no `seq` (a start that meets it under its lock gets it signed). A pairing file
-whose content cannot be read, or that the helper may not read, ends every session until it can be read.
+whose content cannot be read, or that the helper may not read, ends every session and stops every transfer as a revoke
+does: at its next block, with the part kept. Nothing starts until the file can be read. A job stopped so keeps its record,
+so its client finds it `stopped` then.
 
 1. `GET /v1/hello`: `{"protocol", "challenge", "expires_in": 60}`. A challenge counts once.
 2. `POST /v1/session` with `X-CMH-Signature: HMAC(key, "POST /v1/session\n" + body)` and the body `{"client", "challenge",

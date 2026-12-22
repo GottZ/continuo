@@ -376,8 +376,13 @@ class Helper:
             self.passing = False
             if found is None:
                 if self.pairings is not None:
-                    self.say(f"{stamp()} the pairing file cannot be read: every session ended, nothing starts until it can be read")
+                    self.say(f"{stamp()} the pairing file cannot be read: every session ended, every transfer stops, "
+                             "nothing starts until it can be read")
                 self.sessions.clear()
+                for job in self.active:  # no session is left to stop it with; its record stays, as its pairing may be there again
+                    if not job.stop.is_set():
+                        job.stop.set()
+                        self.say(f"{stamp()} {job.client} {job.key}: the transfer stops at its next block")
             else:
                 for pid in {s["pairing"] for s in self.sessions.values()} | {j.pairing for j in [*self.jobs.values(), *self.active]}:
                     if pid not in found:

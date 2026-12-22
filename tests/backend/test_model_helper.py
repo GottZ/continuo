@@ -717,6 +717,54 @@ class ModelHelperRevokeTests(HelperCase):
         helper.look()
         self.assertEqual(Client(self.port, "workstation", key).session()[0], 200)
 
+    def test_a_pairing_file_that_cannot_be_read_stops_the_transfer_and_its_part_stays(self) -> None:
+        # The session is gone, so nobody could stop the transfer from Continuo any more: serve stops it, as for a revoke.
+        helper = self.serve(look=False)
+        key = self.pair()
+        client = self.client(key=key)
+        path = self.state / "pairings.json"
+        good = path.read_bytes()
+        for fault in ("content", "no right to read it"):
+            with self.subTest(fault), self.opened():
+                self.hub.hold_after = 131072
+                self.hub.held.clear()
+                self.hub.release.clear()
+                status, started, _signed = client.start(self.item(LORA))
+                self.assertEqual(status, 202, started)
+                self.assertTrue(self.hub.held.wait(10))
+                job = helper.active[0]
+                if fault == "content":
+                    path.write_bytes(b"{not json")
+                    helper.look()
+                else:
+                    with mock.patch.object(self.H, "open", side_effect=PermissionError(errno.EACCES, "Permission denied"), create=True):
+                        helper.look()
+                        helper.look()
+                self.assertTrue(job.stop.is_set())
+                self.assertEqual(client.status(started["job"])[:3], (401, {"code": "no_session"}, False))
+                self.assertEqual(helper.ledger.reserved, 300_000 - job.written)  # kept while the writer has not stopped
+                self.hub.release.set()
+                self.wait_until(lambda: not helper.active)
+                self.assertEqual(helper.ledger.reserved, 0)
+                part = self.fetch.part_path(self.dest(LORA))
+                self.assertEqual(part.stat().st_size, job.done_bytes)
+                self.assertLess(job.done_bytes, 300_000)
+                self.assertFalse(self.dest(LORA).exists())
+                # The pairing was not revoked: once the file can be read again, its client finds the job, and how it ended.
+                path.write_bytes(good)
+                self.assertEqual(client.session()[0], 200)
+                status, out, _signed = client.status(started["job"])
+                self.assertEqual((status, out["state"], out["done_bytes"]), (200, "stopped", job.done_bytes))
+                self.hub.hold_after = None
+                status, out, _signed = client.start(self.item(LORA))
+                self.assertEqual((status, client.wait(out["job"])["state"]), (202, "done"))
+                self.assertEqual(self.hub.requests[-1]["range"], f"bytes={job.done_bytes}-")
+                self.assertEqual(self.dest(LORA).read_bytes(), self.data[LORA])
+                self.dest(LORA).unlink()
+        lines = [line for line in self.console if f"workstation {LORA}: the transfer stops at its next block" in line]
+        self.assertEqual(len(lines), 2)  # once for each transfer, not once for each look
+        self.assertNotIn(f"{LORA} revoked", "\n".join(self.console))
+
 
 class ModelHelperCommandTests(unittest.TestCase):
     @staticmethod
