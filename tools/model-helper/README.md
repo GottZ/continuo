@@ -18,8 +18,8 @@ python tools/model-helper/continuo_model_helper.py serve --models /home/artist/C
 ```
 
 - `--models` is ComfyUI's models folder. The helper does not start when it holds none of ComfyUI's model folders.
-- `--port` is the port on 127.0.0.1 (default 8190). The helper listens on 127.0.0.1 only; there is no option for another
-  address.
+- `--port` is the port on 127.0.0.1 (default 8190). When another program has it, `serve` says so and does not start. The
+  helper listens on 127.0.0.1 only; there is no option for another address.
 - `--max-bytes` is the most this run writes (default `100GB`, 100 000 000 000 bytes). Every byte written to a part
   counts, a retry and a restart from zero too. A start books the whole file and is refused with `limit` when the booking
   does not fit. The count starts at zero with each run.

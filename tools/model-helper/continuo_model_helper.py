@@ -880,7 +880,11 @@ def start_serve(args: argparse.Namespace, say=print) -> tuple[Server, Helper, in
         raise SystemExit(f"Another serve runs on the state folder {state}")
     try:
         helper = Helper(fetch, load_catalog(), models, state, args.max_bytes, say)
-        server = Server(helper, args.port)
+        try:
+            server = Server(helper, args.port)
+        except (OSError, OverflowError) as exc:  # another program has it, the system does not allow it, or it is no port number
+            why = "is taken" if getattr(exc, "errno", None) == errno.EADDRINUSE else f"cannot be used ({getattr(exc, 'strerror', None) or exc})"
+            raise SystemExit(f"Port {args.port} of 127.0.0.1 {why}; name another one with --port") from exc
     except BaseException:
         os.close(lock)
         raise

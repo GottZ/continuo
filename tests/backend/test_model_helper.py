@@ -17,6 +17,7 @@ import os
 import random
 import re
 import shlex
+import socket
 import stat
 import subprocess
 import sys
@@ -170,6 +171,23 @@ class ModelHelperServeTests(HelperCase):
         with self.assertRaises(SystemExit) as caught:
             self.serve(models=empty)
         self.assertIn("holds none of ComfyUI's model folders", str(caught.exception))
+
+    def test_a_port_it_cannot_listen_on_is_named_in_one_sentence_with_the_option_for_another(self) -> None:
+        run = lambda port: subprocess.run([sys.executable, str(HELPER_PATH), "serve", "--models", str(self.models), "--state",  # noqa: E731
+                                           str(self.state), "--port", str(port)], capture_output=True, text=True, timeout=60)
+        with socket.create_server(("127.0.0.1", 0)) as other:  # another program has it
+            taken = other.getsockname()[1]
+            for port, why in ((taken, "is taken"), (70000, "cannot be used (bind(): port must be 0-65535.)")):
+                with self.subTest(port=port):
+                    ended = run(port)
+                    self.assertEqual((ended.returncode, ended.stdout), (1, ""))
+                    self.assertEqual(ended.stderr, f"Port {port} of 127.0.0.1 {why}; name another one with --port\n")
+        for fault in (errno.EACCES, errno.EADDRNOTAVAIL):  # no right to it, or no such address: whatever else the system says
+            with self.subTest(errno.errorcode[fault]), mock.patch("http.server.HTTPServer.server_bind", side_effect=OSError(fault, "Said so")):
+                with self.assertRaises(SystemExit) as caught:
+                    self.serve()
+                self.assertEqual(str(caught.exception), "Port 0 of 127.0.0.1 cannot be used (Said so); name another one with --port")
+        self.serve()  # each of them left the state folder's lock free
 
     def test_a_path_or_name_the_outputs_encoding_does_not_have_is_shown_by_its_code_and_ends_nothing(self) -> None:
         # The output in a file has the code page on Windows, and a print of another character raises there. On Linux a name
