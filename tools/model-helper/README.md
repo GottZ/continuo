@@ -40,7 +40,9 @@ At start the console shows the helper id, the models folder, the address, the so
 offered (pinned, not gated, `.safetensors`), the limit and the paired clients. Then it prints one line for each call it
 reads whole: time, client, call, file key and answer code. It never prints a key, a session key, a signature or a request
 body. The console is written by a thread of its own, so a paused console (text selected in a Windows console) holds no
-request or transfer; while it is paused, at most 10 000 lines wait and later ones are dropped.
+request or transfer; while it is paused, at most 10 000 lines wait and later ones are dropped. With the output in a file,
+a character that its encoding does not have is written as its code: on Windows with a Western code page, `Ł` in a path
+is `\u0141`.
 
 ## Pairing
 

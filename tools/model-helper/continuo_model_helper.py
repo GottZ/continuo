@@ -965,6 +965,10 @@ def clients(state: Path, say=print) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # A path or name may hold a character that the output's encoding lacks (a file on Windows has the code page). It is printed
+    # as \u0141 then, where a strict print raises and ends the command or serve's printing thread. stderr does so by itself.
+    with contextlib.suppress(AttributeError):  # there is no output (pythonw), or a caller put another one in its place
+        sys.stdout.reconfigure(errors="backslashreplace")
     common = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     common.add_argument("--state", help="the helper's state folder (pairings and keys); default: a folder of your profile")
     parser = argparse.ArgumentParser(prog="continuo_model_helper.py", description=__doc__.split("\n\n")[0], allow_abbrev=False)
