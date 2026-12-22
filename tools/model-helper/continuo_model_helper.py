@@ -213,10 +213,14 @@ def hold(path: Path, wait_s: float) -> int | None:
 
 def read_doc(path: Path, passing: bool = False) -> dict | None:
     """A JSON object from ``path`` (open, read, close); {} when there is no such file; None when it cannot be read: its
-    content, or no right to read it. With ``passing``, any other fault of the system (no free file handle, ...) is raised."""
+    content, no right to read it, or another account could have written it (one put there while the state folder was open to
+    others stays when the folder's mode is mended). With ``passing``, any other fault of the system (no free file handle,
+    ...) is raised."""
     for attempt in range(5):
         try:
             with open(path, "rb") as handle:
+                if others(os.fstat(handle.fileno())):
+                    return None
                 doc = json.loads(handle.read().decode("utf-8"))
             return doc if isinstance(doc, dict) else None
         except FileNotFoundError:
@@ -229,6 +233,14 @@ def read_doc(path: Path, passing: bool = False) -> dict | None:
             else:
                 return None
     return None
+
+
+def unread(path: Path) -> str:
+    """Why read_doc gave None for ``path``, for a message."""
+    with contextlib.suppress(OSError):
+        if why := others(os.stat(path)):
+            return f"{why} and is not used (remove it and pair again)"
+    return "cannot be read"
 
 
 def write_whole(path: Path, doc: dict, fetch) -> None:  # noqa: ANN001 - model_fetch
@@ -283,7 +295,7 @@ def change_pairings(state: Path, fetch, name: str, key: str | None = None) -> in
     try:
         pairings = pairings_of(read_doc(state / "pairings.json"))
         if pairings is None:
-            raise SystemExit(f"{state / 'pairings.json'} cannot be read; nothing was changed")
+            raise SystemExit(f"{state / 'pairings.json'} {unread(state / 'pairings.json')}; nothing was changed")
         kept = {pid: entry for pid, entry in pairings.items() if entry["name"] != name}
         if key is not None:
             kept[token("p_")] = {"name": name, "key": key}
@@ -378,7 +390,7 @@ class Helper:
         self.active: list[Job] = []  # transfers whose fetch() has not returned, revoked ones too
         self.bindings, self.passing = read_doc(state / "bindings.json"), False
         if self.bindings is None:
-            raise SystemExit(f"{state / 'bindings.json'} cannot be read; serve does not start")
+            raise SystemExit(f"{state / 'bindings.json'} {unread(state / 'bindings.json')}; serve does not start")
         self.look()
 
     def look(self) -> bool:
@@ -396,8 +408,8 @@ class Helper:
             self.passing = False
             if found is None:
                 if self.pairings is not None:
-                    self.say(f"{stamp()} the pairing file cannot be read: every session ended, every transfer stops, "
-                             "nothing starts until it can be read")
+                    self.say(f"{stamp()} the pairing file {unread(self.state / 'pairings.json')}: every session ended, "
+                             "every transfer stops, nothing starts until it can be read")
                 self.sessions.clear()
                 for job in self.active:  # no session is left to stop it with; its record stays, as its pairing may be there again
                     if not job.stop.is_set():
@@ -929,7 +941,7 @@ def clients(state: Path, say=print) -> bool:
         bound = bindings.get(pid)
         say(f"{entry['name']}  {pid}" + (f"  bound to engine {bound.get('engine')}, models {bound.get('models')}" if isinstance(bound, dict) else ""))
     if pairings is None:
-        say(f"{state / 'pairings.json'} cannot be read")
+        say(f"{state / 'pairings.json'} {unread(state / 'pairings.json')}")
     return pairings is not None
 
 

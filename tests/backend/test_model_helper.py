@@ -245,6 +245,45 @@ class ModelHelperServeTests(HelperCase):
             self.assertEqual(self.H.made_state(folder), folder)
         self.serve()
 
+    @unittest.skipIf(os.name == "nt", "POSIX owners and file modes")
+    def test_a_pairing_file_another_account_owns_or_can_write_to_is_not_used(self) -> None:
+        # One put there while the state folder was open to others is still there after the folder's mode is mended.
+        helper = self.serve(look=False)
+        key = self.pair()
+        client, path = self.client(key=key), self.state / "pairings.json"
+        written = path.read_bytes()
+        with mock.patch.object(os, "geteuid", return_value=os.geteuid() + 1):
+            self.assertEqual(client.call("POST", "/v1/check", {"files": [self.item(VAE)]})[:3], (401, {"code": "no_session"}, False))
+            self.assertEqual(client.session()[:2], (401, {"code": "not_paired"}))
+        uid = os.stat(path).st_uid
+        self.assertIn(f"the pairing file belongs to another account (uid {uid}) and is not used (remove it and pair again): "
+                      "every session ended", "\n".join(self.console))
+        self.assertEqual(client.session()[0], 200)
+        for mode in (0o620, 0o602):
+            with self.subTest(oct(mode)):
+                os.chmod(path, mode)
+                helper.look()
+                self.assertEqual(client.session()[:2], (401, {"code": "not_paired"}))
+                why = f"{path} can be written to by group or others (mode {mode:o}) and is not used (remove it and pair again)"
+                lines: list = []
+                self.assertFalse(self.H.clients(self.state, say=lines.append))
+                self.assertEqual(lines, [why])
+                for action in (lambda: self.pair("laptop"), lambda: self.H.revoke(self.state, "workstation", self.fetch, say=lines.append)):
+                    with self.assertRaises(SystemExit) as caught:
+                        action()
+                    self.assertEqual(str(caught.exception), f"{why}; nothing was changed")
+                self.assertEqual(path.read_bytes(), written)
+        self.stop_serve(helper)
+        os.chmod(path, 0o600)
+        os.chmod(self.state / "bindings.json", 0o666)
+        with self.assertRaises(SystemExit) as caught:
+            self.serve()
+        self.assertIn("bindings.json can be written to by group or others (mode 666) and is not used", str(caught.exception))
+        path.unlink()  # what the message says is enough
+        (self.state / "bindings.json").unlink()
+        self.serve()
+        self.client()
+
     def test_no_key_session_key_or_signature_reaches_the_console_and_each_request_has_one_line(self) -> None:
         sent_before = Client.sent
         self.serve()
