@@ -3,7 +3,7 @@ subprocess per job with JSON in/out, and turn its output into studio.scene-map/1
 
 No torch here: torch lives only in the engine's own uv venv (``scripts/install-scene-engine.py``). The runner
 exits after each job, so the GPU memory it held is released by the OS; ``nvidia-smi`` memory.used is recorded
-before and after. GPU only when the artist's ComfyUI queue is empty, else CPU. Engine absent -> the answer
+before and after. CPU while the artist's ComfyUI works on a job, else GPU. Engine absent -> the answer
 says "Not installed" (``engine.state == "not_installed"``), never a silent fallback.
 """
 from __future__ import annotations
@@ -104,7 +104,8 @@ def choose_device(queue: str) -> str:
     # macOS (PR #2 by @ShawnCRMer): Apple Silicon has no CUDA; its GPU is Metal (torch "mps"), shared with ComfyUI
     # the same way. Elsewhere unchanged.
     gpu = "mps" if local_data.is_macos() else "cuda"
-    return gpu if queue == "empty" else "cpu"
+    # As for the song map (AUD-065): a ComfyUI that is not running leaves the GPU free.
+    return "cpu" if queue == "busy" else gpu
 
 
 class _Lock:

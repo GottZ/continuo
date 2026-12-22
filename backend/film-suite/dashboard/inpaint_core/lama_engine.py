@@ -2,7 +2,7 @@
 
 Pattern of the Suite's owned engines (scene_core/scene_engine.py): locate the record ``engine.json`` written by
 ``scripts/install-lama-engine.py``, run ONE subprocess per job with JSON in/out (``lama_runner.py``), exit
-releases the GPU.  No torch here.  GPU only when the artist's ComfyUI queue is empty, else CPU.
+releases the GPU.  No torch here.  CPU while the artist's ComfyUI works on a job, else GPU.
 
 Reference: Krita AI Diffusion Remove = ``FillMode.inpaint`` pre-fill with big-lama before diffusion
 (ai_diffusion/backend/workflow.py 913-915, 961-962; resources.py 821).  An absent record or a failing run is a
@@ -92,7 +92,8 @@ def choose_device(queue: str) -> str:
     # macOS (PR #2 by @ShawnCRMer): Apple Silicon has no CUDA; its GPU is Metal (torch "mps"), shared with ComfyUI
     # the same way. Elsewhere unchanged.
     gpu = "mps" if local_data.is_macos() else "cuda"
-    return gpu if queue == "empty" else "cpu"
+    # As for the song map (AUD-065): a ComfyUI that is not running leaves the GPU free.
+    return "cpu" if queue == "busy" else gpu
 
 
 def missing() -> InpaintEngineError:

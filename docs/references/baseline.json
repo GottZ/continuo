@@ -1,6 +1,6 @@
 {
   "schema": "studio.source-baseline/1",
-  "captured_at": "2026-12-21",
+  "captured_at": "2026-12-22",
   "installed_plugin_id": "film-suite",
   "sources": {
     "desktop": {
@@ -677,7 +677,7 @@
       "repository_directory": "backend/film-suite/dashboard/inpaint_core",
       "files": {
         "__init__.py": "d3c5f7f94bb284efca832dcfa5179b8e06eb444497404f06f25a131968352897",
-        "lama_engine.py": "27adf9b323e30342f3f63fe495164b38482edbbb7f9e319bff7ab92993a20d2b",
+        "lama_engine.py": "54fec66563c170c6c7b49ad8583095160f80cb7762ff283b4658f1e61ce01f6a",
         "lama_runner.py": "6b980cb90156a48e2d47af6b613099bc4525d3a7392853527bf1ae87793a593c"
       }
     },
@@ -912,7 +912,7 @@
       "files": {
         "__init__.py": "7ee6de1708daaf1a5a780bcdb53fbbd894678fa422f4102469046c9fd380e028",
         "camera_flow.py": "edd7ba0a243a98c1fdeb48c3361afb6282164825b94e5ebcbc9681eea2280c8a",
-        "scene_engine.py": "3a44619ddf5330aba72a008e1f2f59f0d7f5852409c600c92a05b6d877670bff",
+        "scene_engine.py": "bf44e1e1201c27309c666bb175601e5ab866d00053f89971e573fb32654a857f",
         "scene_runner.py": "f3e718bbbf5d19099d48f7f12f6fa9e3c8e13152eb9b5f28a6e3918b11163603",
         "sync_eval.py": "19131d19aeaca5124c7d7af40b609767a0de198e4b12ed2c3699ce8f7d5eaa83"
       }

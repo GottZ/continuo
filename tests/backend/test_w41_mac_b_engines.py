@@ -60,10 +60,10 @@ def _expected(engine: str, platform_name: str, queue: str, forced: str | None) -
     gpu = "mps" if platform_name == "darwin" else "cuda"
     if platform_name == "darwin" and engine == "beat":
         return "cpu"  # his measurement: no faster on Metal, identical beats
-    if engine == "song":
-        # AUD-065 (w45-s16, the artist): ComfyUI not running leaves the GPU free; only a busy queue sends the map to the CPU.
-        return "cpu" if queue == "busy" else gpu
-    return gpu if queue == "empty" else "cpu"
+    if engine == "beat":
+        return gpu if queue == "empty" else "cpu"  # under a second per minute of audio on the CPU
+    # AUD-065 (w45-s16, the artist): ComfyUI not running leaves the GPU free; only a busy queue sends the job to the CPU.
+    return "cpu" if queue == "busy" else gpu
 
 
 @pytest.mark.parametrize("platform_name", ["win32", "linux", "darwin"])

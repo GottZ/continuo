@@ -115,19 +115,19 @@ After updating, restart Hermes and the desktop app together so both use the same
 ### macOS
 
 A contributor ran Continuo on macOS 26.5 on an Apple M4 Pro: the Sample film from Script to Deliver, beat tracking, object
-removal, speech detection and one image model through ComfyUI; the song and scene engines installed. Not run on a Mac so far:
+removal, speech detection and one image model through ComfyUI; song and scene analysis on short synthetic files, called without the app. Not run on a Mac so far:
 the Continuo pane inside Hermes Desktop, video, the larger image models, and song or scene analysis on real material. Reports
 are welcome, see [Feedback](#feedback).
 
 - **ffmpeg:** `brew install ffmpeg`.
-- The optional Beat, Song and Scene installers need `uv` on `PATH`. On macOS, run `brew install uv` or use [Astral’s installer](https://docs.astral.sh/uv/getting-started/installation/).
+- The optional Beat, Song and Scene installers need `uv` on `PATH`. On macOS, run `brew install uv` or use [Astral’s installer](https://docs.astral.sh/uv/getting-started/installation/). `UV_CACHE_DIR` moves uv's download folder, for example to an external disk.
 - **Machine-local records** (approved folders, analysis caches, job records) live in
   `~/Library/Application Support/hermes/film-suite/` unless `LOCALAPPDATA` is set, not in the temp folder macOS empties.
   On the default case-insensitive disk that `hermes` folder is also Hermes Desktop's own data folder (`Hermes`):
   removing it to reset Desktop also removes Continuo's records and the engines installed below it.
 - **Engines** install from their own macOS hash locks (`scripts/engine-locks/ENGINE.macos.txt`: the same package
-  versions, torch without the CUDA tag). `--cpu-only` is ignored on macOS. The engines use the GPU (`mps`) when
-  ComfyUI's queue is empty, except Beat This!, which stays on the CPU (the contributor measured it no faster on Metal,
+  versions, torch without the CUDA tag). `--cpu-only` is ignored on macOS. The engines use the GPU (`mps`) unless
+  ComfyUI is working on a job, except Beat This!, which stays on the CPU (the contributor measured it no faster on Metal,
   with identical beats); `FILM_SUITE_BEAT_DEVICE`, `FILM_SUITE_SONG_DEVICE`, `FILM_SUITE_SCENE_DEVICE` or
   `FILM_SUITE_INPAINT_DEVICE` set to `mps` or `cpu` overrides.
 - **ComfyUI folder** (models and custom nodes): Hermes Settings › Plugins › Continuo › ComfyUI folder names it; empty,
