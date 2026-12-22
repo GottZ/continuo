@@ -54,7 +54,8 @@ Helper id: 4f1c9a2e
 
 The key is 24 characters of Crockford base32 (120 random bits; dashes, spaces and case do not matter). It is shown once
 and kept only in the state folder. Hand it to the person in a way you trust; they enter it in Continuo's Download dialog
-and compare the helper id with the one shown here.
+and compare the helper id with the one shown here. The Continuo side, with this field in the Download dialog, is not there
+yet; it comes with the second pull request.
 
 The first session of a pairing binds it to the engine Continuo names (ComfyUI's address there) and to the models folder of
 this `serve`. A session for another engine, or under a `serve` with another `--models`, is refused with `engine_changed`;
