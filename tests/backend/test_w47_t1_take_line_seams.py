@@ -23,6 +23,14 @@ ALIVE = lambda _token: True  # noqa: E731 - the owner process still runs (hung, 
 
 
 class _T1(LineRouteFixture):
+    def released_step_ends(self):
+        """A step the starter gave up on still runs once it is released: wait for it, or it writes into the folder the
+        fixture is deleting (Linux: Directory not empty)."""
+        for thread in threading.enumerate():
+            if thread.name == 'fs-video-line-step':
+                thread.join(30)
+                self.assertFalse(thread.is_alive(), 'the released step did not end')
+
     def second_on_the_line(self, prefix):
         """Take A ran and ended; take B waits at the head (its id answered)."""
         a = self.submit(f'{prefix}-a')
@@ -336,6 +344,7 @@ class TestH9HungWorker(_T1):
                 self.assertTrue(self.api._vq_run_step())
         finally:
             release.set()
+            self.released_step_ends()
         self.assertEqual(self.prompts(), before + 1)
         self.assertEqual(self.api._vq_get(job)['state'], 'started')
 
@@ -356,6 +365,8 @@ class TestH9HungWorker(_T1):
             self.assertEqual(self.api._vq_get(job)['state'], 'waiting')
         finally:
             release.set()
+            self.released_step_ends()
+        self.assertEqual(self.api._vq_get(job)['state'], 'waiting')  # its late write missed
 
     def test_a_wake_replaces_a_starter_with_a_stale_heartbeat_and_the_old_one_leaves(self):
         gate, inside = threading.Event(), threading.Event()
