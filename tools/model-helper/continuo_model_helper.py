@@ -56,6 +56,9 @@ REQUEST_S = 10.0  # a request's head and body arrive within this, however slowly
 REQUEST_MAX = 16384  # bytes of a request's head and body
 CONSOLE_MAX = 10_000  # console lines that wait while the console is held (a selection on Windows); later ones are dropped
 BINARY = getattr(os, "O_BINARY", 0)
+PLAIN = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)  # a link is not followed, a pipe not waited for
+# What an open answers that does not pass by itself: no right to read it, or no plain file under the name.
+LASTING = frozenset({errno.EACCES, errno.EPERM, errno.EISDIR, errno.ELOOP, errno.EMLINK, errno.ENOTDIR, errno.ENXIO, errno.EOPNOTSUPP})
 # A plain model file in a model folder, the rule of _dl_plain (routes/generation/model_download_1.py) and
 # checks/model-sources.cjs, kept alike by tests/fixtures/model-file-names.json: a folder of generation/model_catalog.py's
 # FOLDER_KINDS or checkpoints, 1 to 3 name parts. Only .safetensors of these: no file type that can carry code is offered.
@@ -191,6 +194,8 @@ def made_state(folder: Path) -> Path:
 
 def hold(path: Path, wait_s: float) -> int | None:
     """An exclusive OS lock on ``path`` (the system drops it when the process ends), waiting up to ``wait_s``."""
+    if why := taken(path):  # another account that owns the file could hold it for good
+        raise SystemExit(f"{path} {why}")
     fd = os.open(path, os.O_RDWR | os.O_CREAT | BINARY, 0o600)
     deadline = time.monotonic() + wait_s
     while True:
@@ -213,13 +218,14 @@ def hold(path: Path, wait_s: float) -> int | None:
 
 def read_doc(path: Path, passing: bool = False) -> dict | None:
     """A JSON object from ``path`` (open, read, close); {} when there is no such file; None when it cannot be read: its
-    content, no right to read it, or another account could have written it (one put there while the state folder was open to
-    others stays when the folder's mode is mended). With ``passing``, any other fault of the system (no free file handle,
-    ...) is raised."""
+    content, no right to read it, no plain file (a link, a pipe), or another account could have written it (one put there
+    while the state folder was open to others stays when the folder's mode is mended). With ``passing``, any other fault of
+    the system (no free file handle, ...) is raised."""
     for attempt in range(5):
         try:
-            with open(path, "rb") as handle:
-                if others(os.fstat(handle.fileno())):
+            with open(path, "rb", opener=lambda name, flags: os.open(name, flags | PLAIN)) as handle:
+                found = os.fstat(handle.fileno())
+                if not stat.S_ISREG(found.st_mode) or others(found):
                     return None
                 doc = json.loads(handle.read().decode("utf-8"))
             return doc if isinstance(doc, dict) else None
@@ -228,19 +234,27 @@ def read_doc(path: Path, passing: bool = False) -> dict | None:
         except (OSError, ValueError) as exc:
             if os.name == "nt" and isinstance(exc, PermissionError):  # a file that is being replaced refuses an open for a moment
                 time.sleep(0.05 * (attempt + 1))
-            elif passing and isinstance(exc, OSError) and not isinstance(exc, (PermissionError, IsADirectoryError)):
+            elif passing and isinstance(exc, OSError) and exc.errno not in LASTING:
                 raise
             else:
                 return None
     return None
 
 
-def unread(path: Path) -> str:
-    """Why read_doc gave None for ``path``, for a message."""
+def taken(path: Path) -> str | None:
+    """Why the file ``path`` of the state folder is not used, for a message, or None: no plain file, or see others()."""
+    if os.name == "nt":
+        return None
     with contextlib.suppress(OSError):
-        if why := others(os.stat(path)):
-            return f"{why} and is not used (remove it and pair again)"
-    return "cannot be read"
+        found = os.lstat(path)
+        why = others(found) if stat.S_ISREG(found.st_mode) else "is no plain file"
+        if why:
+            return f"{why} and is not used (remove it{' and pair again' if path.name in ('helper.json', 'pairings.json') else ''})"
+    return None
+
+
+def unread(path: Path) -> str:  # why read_doc gave None for it
+    return taken(path) or "cannot be read"
 
 
 def write_whole(path: Path, doc: dict, fetch) -> None:  # noqa: ANN001 - model_fetch
@@ -270,7 +284,8 @@ def helper_id(state: Path) -> str:
             if re.fullmatch(r"[0-9a-f]{8}", found):
                 return found
             time.sleep(0.05)
-        raise SystemExit(f"{path} holds no helper id; remove it to make a new one (every client is then paired again)") from None
+        raise SystemExit(f"{path} " + (taken(path) or "holds no helper id; remove it to make a new one (every client is then "
+                                                     "paired again)")) from None
     with os.fdopen(fd, "wb") as out:
         out.write(json.dumps({"helper": (made := secrets.token_hex(4))}).encode("utf-8"))
     return made

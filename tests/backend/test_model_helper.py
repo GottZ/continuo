@@ -278,11 +278,44 @@ class ModelHelperServeTests(HelperCase):
         os.chmod(self.state / "bindings.json", 0o666)
         with self.assertRaises(SystemExit) as caught:
             self.serve()
-        self.assertIn("bindings.json can be written to by group or others (mode 666) and is not used", str(caught.exception))
+        self.assertIn("bindings.json can be written to by group or others (mode 666) and is not used (remove it); serve", str(caught.exception))
         path.unlink()  # what the message says is enough
         (self.state / "bindings.json").unlink()
         self.serve()
         self.client()
+
+    @unittest.skipIf(os.name == "nt", "POSIX owners, file modes, links and pipes")
+    def test_a_name_in_the_state_folder_that_is_no_file_of_this_account_is_named_and_not_used(self) -> None:
+        # A link leads to a file of this account whose content can be another's, a pipe holds its reader, a lock file of
+        # another account can be held by it for good.
+        self.pair()
+        pairings, planted = self.state / "pairings.json", self.tmp / "saved by this account.json"
+        os.replace(pairings, planted)
+        run = lambda *args: subprocess.run([sys.executable, str(HELPER_PATH), *args, "--state", str(self.state)],  # noqa: E731
+                                           capture_output=True, text=True, timeout=30)
+        for make in (lambda: pairings.symlink_to(planted), lambda: os.mkfifo(pairings, 0o600)):
+            make()
+            why = "pairings.json is no plain file and is not used (remove it and pair again)"
+            for args in (("clients",), ("revoke", "workstation"), ("pair", "--name", "laptop")):
+                with self.subTest(args[0], mode=oct(os.lstat(pairings).st_mode)):
+                    done = run(*args)
+                    self.assertEqual(done.returncode, 1)
+                    self.assertIn(why, done.stdout + done.stderr)
+            helper = self.serve()
+            self.assertEqual(helper.pairings, None)
+            self.assertIn("the pairing file is no plain file and is not used", self.console[-2])
+            self.stop_serve(helper)
+            pairings.unlink()
+        os.replace(planted, pairings)
+        for name, action, again in (("pairings.lock", self.pair, ""), ("serve.lock", self.serve, ""), ("helper.json", self.pair, " and pair again")):
+            with self.subTest(name):
+                path = self.state / name
+                os.chmod(path, 0o666)
+                with self.assertRaises(SystemExit) as caught:
+                    action()
+                self.assertEqual(str(caught.exception), f"{path} can be written to by group or others (mode 666) and is not used (remove it{again})")
+                path.unlink()
+                action()
 
     def test_no_key_session_key_or_signature_reaches_the_console_and_each_request_has_one_line(self) -> None:
         sent_before = Client.sent
@@ -803,9 +836,9 @@ class ModelHelperRevokeTests(HelperCase):
         helper = self.serve(look=False)
         key = self.pair()
         client = self.client(key=key)
-        path = self.state / "pairings.json"
-        good = path.read_bytes()
-        for fault in ("content", "no right to read it"):
+        path, kept = self.state / "pairings.json", self.tmp / "pairings.kept"
+        faults = ["content", "no right to read it", *(["a link to itself", "a pipe"] if os.name != "nt" else [])]
+        for fault in faults:
             with self.subTest(fault), self.opened():
                 self.hub.hold_after = 131072
                 self.hub.held.clear()
@@ -814,13 +847,27 @@ class ModelHelperRevokeTests(HelperCase):
                 self.assertEqual(status, 202, started)
                 self.assertTrue(self.hub.held.wait(10))
                 job = helper.active[0]
+                with mock.patch.object(self.H, "open", side_effect=OSError(errno.EMFILE, "Too many open files"), create=True):
+                    self.assertFalse(helper.look())
+                self.assertFalse(job.stop.is_set())  # a fault that passes stops nothing
+                os.replace(path, kept)
+                broken = contextlib.nullcontext()
                 if fault == "content":
+                    os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
                     path.write_bytes(b"{not json")
-                    helper.look()
+                elif fault == "a link to itself":
+                    path.symlink_to(path.name)
+                elif fault == "a pipe":
+                    os.mkfifo(path, 0o600)
                 else:
-                    with mock.patch.object(self.H, "open", side_effect=PermissionError(errno.EACCES, "Permission denied"), create=True):
-                        helper.look()
-                        helper.look()
+                    broken = mock.patch.object(self.H, "open", side_effect=PermissionError(errno.EACCES, "Permission denied"), create=True)
+                with broken:
+                    looks = threading.Thread(target=lambda: (helper.look(), helper.look()), daemon=True)
+                    looks.start()
+                    looks.join(20)
+                    if looks.is_alive():  # it waits for a writer of the pipe, and holds the helper's lock
+                        os.close(os.open(path, os.O_RDWR))
+                        self.fail("the look waits for the pairing file")
                 self.assertTrue(job.stop.is_set())
                 self.assertEqual(client.status(started["job"])[:3], (401, {"code": "no_session"}, False))
                 self.assertEqual(helper.ledger.reserved, 300_000 - job.written)  # kept while the writer has not stopped
@@ -832,7 +879,7 @@ class ModelHelperRevokeTests(HelperCase):
                 self.assertLess(job.done_bytes, 300_000)
                 self.assertFalse(self.dest(LORA).exists())
                 # The pairing was not revoked: once the file can be read again, its client finds the job, and how it ended.
-                path.write_bytes(good)
+                os.replace(kept, path)
                 self.assertEqual(client.session()[0], 200)
                 status, out, _signed = client.status(started["job"])
                 self.assertEqual((status, out["state"], out["done_bytes"]), (200, "stopped", job.done_bytes))
@@ -843,7 +890,7 @@ class ModelHelperRevokeTests(HelperCase):
                 self.assertEqual(self.dest(LORA).read_bytes(), self.data[LORA])
                 self.dest(LORA).unlink()
         lines = [line for line in self.console if f"workstation {LORA}: the transfer stops at its next block" in line]
-        self.assertEqual(len(lines), 2)  # once for each transfer, not once for each look
+        self.assertEqual(len(lines), len(faults))  # once for each transfer, not once for each look
         self.assertNotIn(f"{LORA} revoked", "\n".join(self.console))
 
 

@@ -29,8 +29,9 @@ python tools/model-helper/continuo_model_helper.py serve --models /home/artist/C
   Windows the inherited permissions of its parent, for the default folder the user's profile). A folder that is there
   keeps its mode; `serve`, `pair` and `revoke` refuse it when it belongs to another account or when group or others can
   write to it, as someone else could then put a pairing of their own in it. The message names the folder and what to do.
-  A file in it that belongs to another account, or that group or others can write to, counts as one that cannot be read:
-  one put there while the folder was open to others is still there when its mode is mended. Remove it and pair again.
+  On Linux and macOS a file in it is not used when it belongs to another account, when group or others can write to it, or
+  when it is a link or no plain file: one put there while the folder was open to others is still there when its mode is
+  mended. The message names the file to remove.
   Permissions on Windows, access lists on macOS and the folders above it are not checked: choose a folder that only your
   account can write to, in one that only you or the system can write to. Anything that runs as your account can read the
   keys. One state folder has one `serve` at a time.
